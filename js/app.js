@@ -126,14 +126,14 @@ async function quoteOk() {
 const fmtRate = r => r >= 100 ? fmt(Math.round(r)) : r.toFixed(r >= 1 ? 2 : 6);
 const fullBrawl = (t, rate = px.rate) => t.pls / rate;                    // $BRAWL value of the PLS price
 const brawlPrice = (t, rate = px.rate) => Math.max(1, Math.round(fullBrawl(t, rate) * (1 - FEES.brawlDiscount)));
-const priceOf = (t, cur = S.payWith) => cur === 'BRAWL' ? B(brawlPrice(t)) : P(t.pls);
-const canPay = (t, n = 1) => S.payWith === 'BRAWL' ? S.brawl >= brawlPrice(t) * n : S.pls >= t.pls * n;
+const priceOf = (t, cur = S.payWith) => !t.pls ? 'Free' : cur === 'BRAWL' ? B(brawlPrice(t)) : P(t.pls);
+const canPay = (t, n = 1) => !t.pls || (S.payWith === 'BRAWL' ? S.brawl >= brawlPrice(t) * n : S.pls >= t.pls * n);
 function pay(t) {
   if (S.payWith === 'BRAWL') { S.brawl -= brawlPrice(t); return { cur: 'BRAWL', amt: brawlPrice(t) }; }
   S.pls -= t.pls; return { cur: 'PLS', amt: t.pls };
 }
 function refund(paid) { if (!paid) return; if (paid.cur === 'BRAWL') S.brawl += paid.amt; else S.pls += paid.amt; }
-const paidLabel = paid => paid ? (paid.cur === 'BRAWL' ? B(paid.amt) : P(paid.amt)) : '';
+const paidLabel = paid => paid?.amt ? (paid.cur === 'BRAWL' ? B(paid.amt) : P(paid.amt)) : '';
 // A settled pot of `entries` (all valued at the tier's PLS price). PLS entries
 // were swapped to $BRAWL; 10% is burned, 15% kept by the treasury (minus the
 // $BRAWL discount it covers), 75% paid as prizes.
@@ -153,9 +153,11 @@ function priceLine() {
   return `<p style="margin:0"><span class="pulse-dot"></span><b>Live price: 1 $BRAWL = ${fmtRate(px.rate)} PLS</b> <button class="chip" data-act="price">Refresh</button><br><span class="muted">From the PulseX pool (${P(px.liq)} liquidity), checked ${new Date(px.at).toLocaleTimeString()}. Re-checked when you tap Enter.</span></p>`;
 }
 function payToggle() {
+  if (!FEES.paidLive) return `<p class="muted" style="margin:0">Free entry until $BRAWL launches. No prizes yet: you play for XP, levels and Collection Cup wins.</p>`;
   return `${priceLine()}<div class="seg" role="group" aria-label="Pay with"><button class="${S.payWith === 'PLS' ? 'on' : ''}" data-act="pay-with" data-c="PLS">Pay in PLS</button><button class="${S.payWith === 'BRAWL' ? 'on' : ''}" data-act="pay-with" data-c="BRAWL">Pay in $BRAWL · ${Math.round(FEES.brawlDiscount * 100)}% off</button></div>`;
 }
 function burnCard() {
+  if (!FEES.paidLive) return '';
   const o = cloud.signedIn() && S.ecoOnline, e = o ? { plsIn: Number(o.pls_in), bought: Number(o.bought), burned: Number(o.burned) } : S.eco;
   return `<section class="card"><h2 style="font-size:20px">Buyback &amp; burn <span class="muted" style="font-size:13px">(test)</span></h2>
 <div class="grid3" style="margin-top:6px"><div class="card dark"><div class="big" style="font-size:20px">${fmt(Math.round(e.plsIn))}</div><b style="font-size:11px">PLS used to buy $BRAWL</b></div>
@@ -236,7 +238,7 @@ let walletMenu = false;
 const short = n => n >= 1e6 ? (Math.round(n / 1e5) / 10) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'K' : fmt(n);
 function header() {
   return `<header class="top"><button class="logo" data-act="go" data-v="home" aria-label="Brawl home">BRAWL<b>.</b></button>
-  <div class="chips"><span class="chip dark" title="Test balances until the token and contracts are connected: ${fmt(S.brawl)} $BRAWL and ${fmt(S.pls)} PLS">${fmt(S.brawl)} $BRAWL · ${short(S.pls)} PLS · test</span>${installEvt ? '<button class="chip install" data-act="install">⬇ Install</button>' : ''}
+  <div class="chips">${FEES.paidLive ? `<span class="chip dark" title="Test balances until the token and contracts are connected: ${fmt(S.brawl)} $BRAWL and ${fmt(S.pls)} PLS">${fmt(S.brawl)} $BRAWL · ${short(S.pls)} PLS · test</span>` : ''}${installEvt ? '<button class="chip install" data-act="install">⬇ Install</button>' : ''}
   ${S.wallet ? `<div class="wmenu"><button class="chip wbtn" data-act="wallet-menu" aria-haspopup="true" aria-expanded="${walletMenu}"><i class="wdot"></i>${esc(chain.short(S.wallet))} ▾</button>
     ${walletMenu ? `<div class="wpop" role="menu">
       <div class="muted" style="font-size:12px;overflow-wrap:anywhere">${esc(S.wallet)}</div>
@@ -270,7 +272,7 @@ const VIEWS = {
   <div class="body">
     <h1>${tn.phase === 'entry' ? 'Entries open' : 'Next tournament'} · ${clock(nx.start)}</h1>
     <p style="margin:0">${tn.phase === 'entry' ? `Entries close in <b class="cd" data-to="${tn.entryEnds}">${left(tn.entryEnds)}</b>.` : `Entries open in <b class="cd" data-to="${nx.start}">${left(nx.start)}</b>.`} A tournament every 3 hours. Build pods of 3 NFTs and enter each one: your pod faces 3 other players' pods, one per round.</p>
-    <button class="btn y" data-act="go" data-v="tour">${tn.phase === 'entry' ? `Enter a pod · from ${P(FEES.tiers[0].pls)}` : 'See tournaments'}</button>
+    <button class="btn y" data-act="go" data-v="tour">${tn.phase === 'entry' ? `Enter a pod · ${priceOf(FEES.tiers[0])}` : 'See tournaments'}</button>
   </div>
 </section>
 ${ok ? '' : `<p class="card dark" style="margin:0;font-weight:800">Every fight needs a PulseChain NFT. ${fighters().length ? 'Add one to your team in Roster.' : 'Connect a wallet below to bring yours.'}</p>`}
@@ -278,7 +280,7 @@ ${ok ? '' : `<p class="card dark" style="margin:0;font-weight:800">Every fight n
   <div class="grid2">
     <button class="mode" data-act="quick" ${ok ? '' : 'disabled'}><span class="big">Practice</span><small>Against the computer</small><b>Free · just for fun</b></button>
     <button class="mode" data-act="go" data-v="versus"><span class="big">Versus</span><small>1v1 · 2v2 · 3v3</small><b>${S.vs.open ? 'Waiting…' : 'Find a rival'}</b></button>
-    <button class="mode" data-act="go" data-v="tour"><span class="big">Tourney</span><small>Every 3 hours</small><b>From ${P(FEES.tiers[0].pls)}</b></button>
+    <button class="mode" data-act="go" data-v="tour"><span class="big">Tourney</span><small>Every 3 hours</small><b>${FEES.paidLive ? 'From ' + P(FEES.tiers[0].pls) : 'Free entry'}</b></button>
     <button class="mode" data-act="go" data-v="cup"><span class="big">Cup</span><small>Collection leaderboard</small><b>Weekly prize</b></button>
   </div>
 </section>
@@ -350,13 +352,13 @@ ${f.traits?.length ? `<section class="card"><h2 style="font-size:22px">Traits</h
 <section class="win" style="background:${won ? 'var(--k)' : '#2a0718'}">${heroBurst()}
   <h1>${won ? 'VICTORY' : 'DEFEAT'}</h1><p>${esc(r.title)} · vs ${esc(r.opp)}</p></section>
 <div class="grid3">
-  <div class="card"><div class="big" style="font-size:26px;color:var(--r)">${r.vs ? (r.vs.paid ? (won ? '+' + fmt(r.vs.payout) : '−' + fmt(r.vs.paid.amt)) : '0') : r.points ? '+' + r.points : '0'}</div><b style="font-size:12px">${r.vs ? (r.vs.paid ? (won ? '$BRAWL' : r.vs.paid.cur === 'PLS' ? 'PLS' : '$BRAWL') : 'No stakes') : r.points ? 'Pod points' : 'No stakes'}</b></div>
+  <div class="card"><div class="big" style="font-size:26px;color:var(--r)">${r.vs ? (r.vs.paid?.amt ? (won ? '+' + fmt(r.vs.payout) : '−' + fmt(r.vs.paid.amt)) : '0') : r.points ? '+' + r.points : '0'}</div><b style="font-size:12px">${r.vs ? (r.vs.paid?.amt ? (won ? '$BRAWL' : r.vs.paid.cur === 'PLS' ? 'PLS' : '$BRAWL') : 'No stakes') : r.points ? 'Pod points' : 'No stakes'}</b></div>
   <div class="card"><div class="big" style="font-size:26px">${r.tour ? 'R' + r.round : '+' + r.xp}</div><b style="font-size:12px">${r.tour ? 'of 3' : 'XP each'}</b></div>
   <div class="card"><div class="big" style="font-size:26px">${r.rounds}</div><b style="font-size:12px">Rounds</b></div>
 </div>
 ${r.mvp ? `<section class="card dark"><b style="color:var(--y);font-size:12px">${won ? 'MVP' : 'Best on your side'}</b><div class="big" style="font-size:24px">${esc(r.mvp.name)}</div><div class="muted">${r.mvp.kos} knockouts · ${fmt(r.mvp.dmg)} damage</div></section>` : ''}
 ${r.levelUps?.length ? `<p class="card" style="margin:0;font-weight:800">Level up: ${r.levelUps.map(esc).join(', ')}</p>` : ''}
-<p class="muted" style="margin:0">${won ? 'This win counts for your collections in the Collection Cup.' : ''} ${r.tour ? 'XP and $BRAWL are paid when the tournament finishes.' : r.online ? `XP is added by the server${r.tour ? '' : ' straight away'}.` + (r.vs?.paid ? ` Winner takes ${B(r.vs.payout)}.` : '') : r.vs ? (r.vs.paid ? `Winner takes ${B(r.vs.payout)}. ${Math.round(FEES.split.burn * 100)}% of the pot was bought back and burned, ${Math.round(FEES.split.treasury * 100)}% went to the treasury.` : 'Free versus fights earn XP.') : 'Practice fights are just for fun: XP comes from real fights.'}</p>
+<p class="muted" style="margin:0">${won ? 'This win counts for your collections in the Collection Cup.' : ''} ${r.tour ? (FEES.paidLive ? 'XP and $BRAWL are paid when the tournament finishes.' : 'XP is added when the tournament finishes.') : r.online ? `XP is added by the server${r.tour ? '' : ' straight away'}.` + (r.vs?.paid ? ` Winner takes ${B(r.vs.payout)}.` : '') : r.vs ? (r.vs.paid ? `Winner takes ${B(r.vs.payout)}. ${Math.round(FEES.split.burn * 100)}% of the pot was bought back and burned, ${Math.round(FEES.split.treasury * 100)}% went to the treasury.` : 'Free versus fights earn XP.') : 'Practice fights are just for fun: XP comes from real fights.'}</p>
 <div class="row">${r.tour ? `<button class="btn" data-act="go" data-v="tour">Back to tournament</button>` : r.vs ? `<button class="btn alt" data-act="go" data-v="home">Home</button><button class="btn" data-act="go" data-v="versus">Versus again</button>` : `<button class="btn alt" data-act="go" data-v="home">Home</button><button class="btn" data-act="quick">Practice again</button>`}</div>`;
   },
 
@@ -376,14 +378,14 @@ ${r.levelUps?.length ? `<p class="card" style="margin:0;font-weight:800">Level u
   <p>${head[1]} <span class="cd" data-to="${head[2]}">${left(head[2])}</span></p>
 </section>
 <section class="card" style="display:flex;flex-direction:column;gap:8px">
-  <div class="seg" role="group" aria-label="Tier">${FEES.tiers.map(t => `<button class="${t.id === tier.id ? 'on' : ''}" data-act="tier" data-t="${t.id}">${t.name}<br><span style="font-weight:600;font-size:12px">${fmt(t.pls / 1000)}K PLS</span></button>`).join('')}</div>
-  ${payToggle()}
-  <p class="muted" style="margin:0">${tier.name} entry: <b>${P(tier.pls)}</b> or <b>${B(brawlPrice(tier))}</b>. Group of 4 prizes: ${FEES.places.map((_, i) => B(tourPrize(tier, i))).join(' / ')}.</p>
+  ${FEES.paidLive ? `  <div class="seg" role="group" aria-label="Tier">\${FEES.tiers.map(t => \`<button class="\${t.id === tier.id ? 'on' : ''}" data-act="tier" data-t="\${t.id}">\${t.name}<br><span style="font-weight:600;font-size:12px">\${fmt(t.pls / 1000)}K PLS</span></button>\`).join('')}</div>
+  \${payToggle()}
+  <p class="muted" style="margin:0">\${tier.name} entry: <b>\${P(tier.pls)}</b> or <b>\${B(brawlPrice(tier))}</b>. Group of 4 prizes: \${FEES.places.map((_, i) => B(tourPrize(tier, i))).join(' / ')}.</p>` : `<p style="margin:0"><b>Free entry</b> until $BRAWL launches. Pods are grouped by power, 4 to a group, and play 3 rounds. No prizes yet: you play for XP, levels and Collection Cup wins.</p>`}
 </section>
 <div class="grid3">
-  <div class="card"><div class="big" style="font-size:26px">${fmt(fldT.total)}</div><b style="font-size:12px">${tier.name} pods${tn.phase === 'entry' ? ' so far' : ''}</b></div>
+  <div class="card"><div class="big" style="font-size:26px">${fmt(fldT.total)}</div><b style="font-size:12px">${FEES.paidLive ? tier.name + ' pods' : 'Pods'}${tn.phase === 'entry' ? ' so far' : ''}</b></div>
   <div class="card"><div class="big" style="font-size:26px">${fmt(fldT.pods)}</div><b style="font-size:12px">Groups of 4</b></div>
-  <div class="card"><div class="big" style="font-size:22px">${fmt(Math.round(nT * fullBrawl(tier) * FEES.split.prizes))}</div><b style="font-size:12px">$BRAWL prizes</b></div>
+  ${FEES.paidLive ? `<div class="card"><div class="big" style="font-size:22px">${fmt(Math.round(nT * fullBrawl(tier) * FEES.split.prizes))}</div><b style="font-size:12px">$BRAWL prizes</b></div>` : `<div class="card"><div class="big" style="font-size:26px">3</div><b style="font-size:12px">Rounds each</b></div>`}
 </div>
 ${online ? podsCard(tn, entered) : signInCard('Tournaments')}
 ${burnCard()}
@@ -395,10 +397,10 @@ ${mine.length ? `<section class="sec"><h2>Your entries (${mine.length})</h2><div
 ${online ? tourHistOnline(tn) : ''}${!online && S.tourHist.length ? `<section class="card"><h2 style="font-size:20px">Your results</h2>${S.tourHist.slice(0, 8).map(h => `<div class="kv"><span>${esc(h.when)} · ${esc(h.team)}</span><b>${h.refund ? 'Refunded' : ['1st', '2nd', '3rd', '4th'][h.place] + ' · +' + fmt(h.payout)}</b></div>`).join('')}</section>` : ''}
 <section class="card"><h2 style="font-size:20px">How it works</h2>
 <div class="kv"><span>Every 3 hours: 1 hour to enter, 1 hour of play (a round every 20 minutes), then 1 hour cooldown.</span></div>
-<div class="kv"><span>A pod is 3 of your NFTs. Build as many pods as you have NFTs for (10 NFTs = 3 pods), then enter each pod yourself in one tier: ${FEES.tiers.map(t => `${t.name} ${P(t.pls)}`).join(', ')}. Paying in $BRAWL is ${Math.round(FEES.brawlDiscount * 100)}% cheaper.</span></div>
+<div class="kv"><span>A pod is 3 of your NFTs. Build as many pods as you have NFTs for (10 NFTs = 3 pods), then enter each pod yourself${FEES.paidLive ? ` in one tier: ${FEES.tiers.map(t => `${t.name} ${P(t.pls)}`).join(', ')}. Paying in $BRAWL is ${Math.round(FEES.brawlDiscount * 100)}% cheaper` : `. Entry is free until $BRAWL launches; paid tiers with $BRAWL prizes come after launch`}.</span></div>
 <div class="kv"><span>When entries close, your pod is matched with 3 other players' pods of similar power. Each round it fights one of them: 3 points for a win, 1 for a loss.</span></div>
-<div class="kv"><span>Pods are matched within their tier. PLS entries are swapped to $BRAWL. Each group's pot: ${Math.round(FEES.split.prizes * 100)}% prizes in $BRAWL (1st ${Math.round(FEES.places[0] * 100)}%, 2nd ${Math.round(FEES.places[1] * 100)}%, 3rd ${Math.round(FEES.places[2] * 100)}%, 4th ${Math.round(FEES.places[3] * 100)}%), ${Math.round(FEES.split.burn * 100)}% bought-back $BRAWL burned, ${Math.round(FEES.split.treasury * 100)}% treasury.</span></div></section>
-<p class="muted" style="margin:0">${online ? 'Online: real players. Groups that are short of players are filled with computer pods of similar power; they win no prizes.' : 'Offline: rivals are computer-run. Connect a wallet and sign in to play real players.'}</p>`;
+${FEES.paidLive ? `<div class="kv"><span>Pods are matched within their tier. PLS entries are swapped to $BRAWL. Each group's pot: \${Math.round(FEES.split.prizes * 100)}% prizes in $BRAWL (1st \${Math.round(FEES.places[0] * 100)}%, 2nd \${Math.round(FEES.places[1] * 100)}%, 3rd \${Math.round(FEES.places[2] * 100)}%, 4th \${Math.round(FEES.places[3] * 100)}%), \${Math.round(FEES.split.burn * 100)}% bought-back $BRAWL burned, \${Math.round(FEES.split.treasury * 100)}% treasury.</span></div>` : '<div class="kv"><span>After launch, paid tiers split each pot: 75% prizes in $BRAWL, 10% burned, 15% treasury.</span></div>'}</section>
+<p class="muted" style="margin:0">${online ? 'Online: real players. Groups that are short of players are filled with computer pods of similar power.' : 'Offline: rivals are computer-run. Connect a wallet and sign in to play real players.'}</p>`;
   },
 
   versus() {
@@ -419,7 +421,7 @@ ${open ? `<section class="card" style="display:flex;flex-direction:column;gap:8p
   : `<section class="card" style="display:flex;flex-direction:column;gap:10px">
   <h2 style="font-size:22px">Post an entry</h2>
   <div class="seg" role="group" aria-label="Fight size">${[1, 2, 3].map(n => `<button class="${vsSize === n ? 'on' : ''}" data-act="vs-size" data-n="${n}" ${all.length < n ? 'disabled' : ''}>${n}v${n}</button>`).join('')}</div>
-  <div class="seg" role="group" aria-label="Stake">${CONFIG.versus.stakes.map(st => `<button class="${vsStake === st ? 'on' : ''}" data-act="vs-stake" data-n="${st}">${st === 'free' ? 'Free' : tierOf(st).name + '<br><span style="font-weight:600;font-size:12px">' + priceOf(tierOf(st)) + '</span>'}</button>`).join('')}</div>
+  <div class="seg" role="group" aria-label="Stake" ${CONFIG.versus.stakes.length < 2 ? 'hidden' : ''}>${CONFIG.versus.stakes.map(st => `<button class="${vsStake === st ? 'on' : ''}" data-act="vs-stake" data-n="${st}">${st === 'free' ? 'Free' : tierOf(st).name + '<br><span style="font-weight:600;font-size:12px">' + priceOf(tierOf(st)) + '</span>'}</button>`).join('')}</div>
   ${payToggle()}
   <div class="grid3">${Array.from({ length: vsSize }, (_, i) => sel[i] ? `<button class="mini" data-act="vs-pick" data-k="${esc(sel[i].key)}">${pic(sel[i])}<b>${esc(sel[i].name)}</b><span>Tap to remove</span></button>` : '<div class="empty">Pick below</div>').join('')}</div>
   <button class="btn" data-act="vs-post" ${sel.length !== vsSize || (vsStake !== 'free' && !canPay(tierOf(vsStake))) ? 'disabled' : ''}>Post ${vsSize}v${vsSize} entry${vsStake !== 'free' ? ' · ' + priceOf(tierOf(vsStake)) : ''}</button>
@@ -692,7 +694,7 @@ ${mine ? `<section class="card" style="display:flex;flex-direction:column;gap:8p
   : `<section class="card" style="display:flex;flex-direction:column;gap:10px">
   <h2 style="font-size:22px">Post an entry</h2>
   <div class="seg" role="group" aria-label="Fight size">${[1, 2, 3].map(n => `<button class="${vsSize === n ? 'on' : ''}" data-act="vs-size" data-n="${n}" ${all.length < n ? 'disabled' : ''}>${n}v${n}</button>`).join('')}</div>
-  <div class="seg" role="group" aria-label="Stake">${CONFIG.versus.stakes.map(st => `<button class="${vsStake === st ? 'on' : ''}" data-act="vs-stake" data-n="${st}">${st === 'free' ? 'Free' : tierOf(st).name + '<br><span style="font-weight:600;font-size:12px">' + priceOf(tierOf(st)) + '</span>'}</button>`).join('')}</div>
+  <div class="seg" role="group" aria-label="Stake" ${CONFIG.versus.stakes.length < 2 ? 'hidden' : ''}>${CONFIG.versus.stakes.map(st => `<button class="${vsStake === st ? 'on' : ''}" data-act="vs-stake" data-n="${st}">${st === 'free' ? 'Free' : tierOf(st).name + '<br><span style="font-weight:600;font-size:12px">' + priceOf(tierOf(st)) + '</span>'}</button>`).join('')}</div>
   ${payToggle()}
   <div class="grid3">${Array.from({ length: vsSize }, (_, i) => sel[i] ? `<button class="mini" data-act="vs-pick" data-k="${esc(sel[i].key)}">${pic(sel[i])}<b>${esc(sel[i].name)}</b><span>Tap to remove</span></button>` : '<div class="empty">Pick below</div>').join('')}</div>
   <button class="btn" data-act="vso-post" ${sel.length !== vsSize || (vsStake !== 'free' && !canPay(tierOf(vsStake))) ? 'disabled' : ''}>Post ${vsSize}v${vsSize} entry${vsStake !== 'free' ? ' · ' + priceOf(tierOf(vsStake)) : ''}</button>
@@ -721,7 +723,7 @@ async function vsoTake(id) {
   if (!list) { vsSize = e.size; vsPick = vsPick ? vsPick.slice(0, e.size) : null; render(); return toast(`This is a ${e.size}v${e.size}: pick ${e.size} NFT${e.size > 1 ? 's' : ''} above, then tap Fight.`); }
   try {
     const r = await cloud.fn('vs_take', { id, keys: list.map(f => f.key), cur: S.payWith });
-    const paid = e.stake === 'free' ? null : (S.payWith === 'BRAWL' ? { cur: 'BRAWL', amt: brawlPrice(tierOf(e.stake)) } : { cur: 'PLS', amt: tierOf(e.stake).pls });
+    const paid = e.stake === 'free' || !tierOf(e.stake).pls ? null : (S.payWith === 'BRAWL' ? { cur: 'BRAWL', amt: brawlPrice(tierOf(e.stake)) } : { cur: 'PLS', amt: tierOf(e.stake).pls });
     vsOn.boardAt = 0;
     replay(r.match, 'B', `Versus ${e.size}v${e.size}`, { vs: { paid, payout: r.match.winner === 'B' ? r.payout : 0 } });
   } catch (err) { toast(err.message); vsOnlineLoad(true); }
@@ -843,7 +845,7 @@ async function enterTourney(podId, checked = false) {
   const paid = pay(tier);
   const snap = p.f.map(withStats).map(m => ({ f: JSON.parse(JSON.stringify(m.f)), s: m.s }));
   rec.entries.push({ eid: `${S.wallet || 'guest'}-${Date.now().toString(36)}`, podId: p.id, podName: p.name, tier: tier.id, paid, rate: px.rate, keys: [...p.keys], snap, power: teamPower(p.f), settled: false });
-  persist(); toast(`${p.name} entered in ${tier.name} (${paidLabel(paid)}). Matching starts at ${clock(tn.entryEnds)}.`); render();
+  persist(); toast(`${p.name} entered${paidLabel(paid) ? ` in ${tier.name} (${paidLabel(paid)})` : ''}. Matching starts at ${clock(tn.entryEnds)}.`); render();
 }
 const tourOn = { at: 0, tickAt: 0, entries: {}, matches: {} };
 function tourOnlineLoad(tn) {
@@ -862,7 +864,7 @@ function tourOnlineLoad(tn) {
 }
 function entryCardOnline(tn, e) {
   const tier = tierOf(e.tier), names = e.snap.map(m => esc(m.f.name)).join(', ');
-  const head = `<b>${esc(e.pod_name || 'Pod')}</b> <span class="tag">${tier.name}</span> <span class="muted">· ${paidLabel(e.paid)}</span><div class="muted">${names}</div>`;
+  const head = `<b>${esc(e.pod_name || 'Pod')}</b> <span class="tag">${tier.name}</span>${paidLabel(e.paid) ? ` <span class="muted">· ${paidLabel(e.paid)}</span>` : ''}<div class="muted">${names}</div>`;
   if (e.status === 'entered') return `<div class="card">${head}<p class="muted" style="margin:6px 0 0">Matched with other players' pods when entries close at ${clock(tn.entryEnds)}.</p></div>`;
   const ms = (tourOn.matches[e.tournament_id] || []).filter(m => m.a_entry === e.id || m.b_entry === e.id);
   const rows = [1, 2, 3].map(r => {
@@ -871,13 +873,13 @@ function entryCardOnline(tn, e) {
     const meA = m.a_entry === e.id, won = (m.winner === 'A') === meA, opp = (meA ? m.b_label : m.a_label) || 'Rival';
     return `<div class="kv"><span>Round ${r} vs ${esc(opp)}: <b style="color:${won ? 'var(--y)' : 'var(--r)'}">${won ? 'Won' : 'Lost'}</b></span><button class="chip" data-act="tour-watch" data-t="${e.tournament_id}" data-m="${esc(m.id)}" data-e="${esc(e.id)}">Watch</button></div>`;
   }).join('');
-  const final = ms.length >= 3 && e.place !== null ? `<p style="margin:6px 0 0;font-weight:800">Finished ${['1st', '2nd', '3rd', '4th'][e.place]} · ${e.points} pts · ${e.payout > 0 ? '+' + B(e.payout) + (e.status === 'settled' ? ' paid' : ' (paid when the hour ends)') : 'no prize'}</p>` : '';
+  const final = ms.length >= 3 && e.place !== null ? `<p style="margin:6px 0 0;font-weight:800">Finished ${['1st', '2nd', '3rd', '4th'][e.place]} · ${e.points} pts · ${e.payout > 0 ? '+' + B(e.payout) + (e.status === 'settled' ? ' paid' : ' (paid when the hour ends)') : FEES.paidLive ? 'no prize' : 'free entry'}</p>` : '';
   return `<div class="card">${head}${rows}${final}</div>`;
 }
 function tourHistOnline(tn) {
   const old = Object.entries(tourOn.entries).filter(([t]) => Number(t) !== tn.start).flatMap(([, l]) => l).filter(e => e.status === 'settled').slice(-8).reverse();
   if (!old.length) return '';
-  return `<section class="card"><h2 style="font-size:20px">Your results</h2>${old.map(e => `<div class="kv"><span>${clock(Number(e.tournament_id))} · ${tierOf(e.tier).name} · ${esc(e.pod_name || 'Pod')}</span><b>${['1st', '2nd', '3rd', '4th'][e.place] ?? '–'} · +${fmt(e.payout || 0)}</b></div>`).join('')}</section>`;
+  return `<section class="card"><h2 style="font-size:20px">Your results</h2>${old.map(e => `<div class="kv"><span>${clock(Number(e.tournament_id))} · ${tierOf(e.tier).name} · ${esc(e.pod_name || 'Pod')}</span><b>${['1st', '2nd', '3rd', '4th'][e.place] ?? '–'}${e.payout > 0 ? ' · +' + fmt(e.payout) : ` · ${e.points ?? 0} pts`}</b></div>`).join('')}</section>`;
 }
 async function enterTourneyOnline(podId) {
   const tn = tourneyAt(), p = pods().find(x => x.id === podId), tier = tierOf(S.tier);
@@ -886,7 +888,7 @@ async function enterTourneyOnline(podId) {
   try {
     const r = await cloud.fn('tour_enter', { tier: tier.id, pod_id: p.id, pod_name: p.name, keys: p.keys, cur: S.payWith });
     tourOn.entries[tn.start] = [...(tourOn.entries[tn.start] || []), r.entry]; cloudLive.countsAt = 0;
-    toast(`${p.name} entered in ${tier.name} (${paidLabel(r.entry.paid)}). Matching starts at ${clock(tn.entryEnds)}.`);
+    toast(`${p.name} entered${paidLabel(r.entry.paid) ? ` in ${tier.name} (${paidLabel(r.entry.paid)})` : ''}. Matching starts at ${clock(tn.entryEnds)}.`);
     onlineRefresh();
   } catch (e) { toast(e.message); }
   render();

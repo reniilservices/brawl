@@ -1,6 +1,6 @@
 // Brawl game settings. Change numbers here to tune the game.
 export const CONFIG = {
-  version: '1.2.0',
+  version: '1.3.0',
   formula: 'Power v2',
   // WalletConnect / Reown project ID (free at dashboard.reown.com). Add your site's
   // domain to the project's allowed domains. Leave empty to use browser wallets only.
@@ -71,7 +71,10 @@ export const CONFIG = {
     brawlDiscount: 0.10,   // paying in $BRAWL costs 10% less; the treasury covers the difference
     split: { prizes: 0.75, burn: 0.10, treasury: 0.15 },
     places: [0.50, 0.28, 0.14, 0.08],  // share of the prize part for 1st–4th in a group
-    demoPLS: 1000000       // test PLS balance
+    demoPLS: 1000000,      // test PLS balance (unused while paidLive is false)
+    // Paid entries stay off until $BRAWL, the escrow contract and legal advice are in place.
+    // While false, Versus and tournaments are free, with no prizes, burn or balances shown.
+    paidLive: false
   },
   // Every fight needs at least one PulseChain NFT.
   token: {
@@ -91,3 +94,10 @@ export const CONFIG = {
   formMaxTx: 120,          // transactions checked for real sales
   cacheHours: 24
 };
+
+// Free play until launch: one free tournament tier and free Versus only.
+if (!CONFIG.fees.paidLive) {
+  CONFIG.fees.paidTiers = CONFIG.fees.tiers;
+  CONFIG.fees.tiers = [{ id: 'free', name: 'Free', pls: 0 }];
+  CONFIG.versus.stakes = ['free'];
+}

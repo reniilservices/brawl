@@ -1,4 +1,4 @@
-# Brawl — v1.2.0
+# Brawl — v1.3.0
 
 Styled in PulseChain colours: near-black base with the neon cyan → blue → purple → magenta → pink gradient from the PulseChain logo. Colours live in `css/brawl.css` (top of the file).
 
@@ -172,3 +172,9 @@ Brawl links to [PulseMarket](https://pulsemarket.app) for checking NFTs (`CONFIG
 - Wallet: `https://pulsemarket.app/{address}/collected`
 
 Buy links list PulseMarket and Mintra (`CONFIG.markets`); PulseScan stays as the explorer link.
+
+## Free play until launch
+
+`CONFIG.fees.paidLive` is `false`: Versus and tournaments are free, with no balances, prizes, burn or treasury shown,
+and the server only accepts free entries. Set it to `true` (and redeploy the Edge Function) once $BRAWL, the escrow
+contract and legal advice are in place; the Bronze/Silver/Gold tiers in `fees.tiers` then come back.

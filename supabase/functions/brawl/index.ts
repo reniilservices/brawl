@@ -63,6 +63,7 @@ async function team(owner: string, keys: string[]) {
 const power = (snap: any[]) => snap.reduce((a, m) => a + m.s.power, 0);
 
 async function charge(owner: string, t: any, cur: string) {
+  if (!t.pls) return null;   // free entry (paid entries are off until launch)
   const paid = priceOf(t, cur);
   const ok = must(await db.rpc('bal_debit', { p: owner, cur: paid.cur, amt: paid.amt }));
   if (!ok) throw new Fail(`Not enough ${paid.cur === 'PLS' ? 'PLS' : '$BRAWL'} (test balance).`);
@@ -72,6 +73,7 @@ const refund = (owner: string, paid: any) => paid ? db.rpc('bal_credit', { p: ow
 
 // Pot of `entries` valued at the tier price; PLS entries are bought back as $BRAWL.
 async function potSplit(t: any, paidList: any[]) {
+  if (!t.pls) return 0;
   const pot = fullBrawl(t) * paidList.length;
   const plsN = paidList.filter(p => p.cur === 'PLS').length;
   const discount = paidList.filter(p => p.cur === 'BRAWL').reduce((a, p) => a + (fullBrawl(t) - p.amt), 0);
@@ -95,6 +97,7 @@ async function vsPost(uid: string, b: any) {
   const open = must(await db.from('versus_entries').select('id').eq('owner', uid).eq('status', 'open')) as any[];
   if (open.length) throw new Fail('You already have an open Versus entry.');
   const snap = await team(uid, b.keys);
+  if (!CONFIG.versus.stakes.includes(b.stake)) throw new Fail(F.paidLive ? 'Unknown stake.' : 'Only free fights until $BRAWL launches.');
   const t = b.stake === 'free' ? null : tierOf(b.stake);
   if (b.stake !== 'free' && !t) throw new Fail('Unknown stake.');
   const paid = t ? await charge(uid, t, b.cur) : null;
