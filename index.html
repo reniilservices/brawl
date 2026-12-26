@@ -113,10 +113,6 @@
   <span class="muted">Brawl is a game. Nothing here is financial advice.</span>
 </footer>
 
-<script type="module">
-  import { posterSVG } from './js/body.js';
-  document.getElementById('poster').innerHTML = posterSVG();
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
-</script>
+<script type="module" src="js/landing.js"></script>
 </body>
 </html>

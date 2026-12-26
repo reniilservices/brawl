@@ -140,19 +140,23 @@ export async function resolveMeta(contract, id) {
 // A handful of real NFTs per showcase collection for the logged-out home banner.
 // Uses PulseScan's metadata when it has it, otherwise reads tokenURI on-chain.
 export async function showcase(list, per = 8) {
-  const k = 'showcase:' + list.map(x => x.contract).join(','), c = cacheGet(k);
+  const k = 'showcase2:' + list.map(x => x.contract + (x.ids || []).join('.')).join(','), c = cacheGet(k);
   if (c && c.length) return c;
   const out = [];
   for (const col of list) {
     try {
-      const j = await api(`/tokens/${col.contract}/instances`);
-      const items = (j.items || []).slice(0, 30);
+      // Chosen token numbers (when given) are read one by one; otherwise the newest page.
+      const j = col.ids?.length
+        ? { items: (await Promise.all(col.ids.slice(0, per).map(id => api(`/tokens/${col.contract}/instances/${id}`, 2).catch(() => null)))).filter(Boolean) }
+        : await api(`/tokens/${col.contract}/instances`);
+      const layer = m => (m?.attributes || []).some(t => String(t.trait_type).toLowerCase() === 'composed' && String(t.value).toLowerCase() === 'false');
+      const items = (j.items || []).filter(it => !layer(it.metadata)).slice(0, 30);
       const withImg = items.filter(it => metaImages(it.metadata).length || it.image_url);
       let picked = withImg.slice(0, per).map(it => ({ id: it.id, name: it.metadata?.name, images: [...metaImages(it.metadata), it.image_url].filter(Boolean) }));
       if (picked.length < per) {
         const rest = items.filter(it => !withImg.includes(it)).slice(0, per - picked.length);
         const metas = await Promise.all(rest.map(it => resolveMeta(col.contract, it.id).catch(() => null)));
-        rest.forEach((it, i) => { const im = metaImages(metas[i]); if (im.length) picked.push({ id: it.id, name: metas[i].name, images: im }); });
+        rest.forEach((it, i) => { const im = metaImages(metas[i]); if (im.length && !layer(metas[i])) picked.push({ id: it.id, name: metas[i].name, images: im }); });
       }
       picked.forEach(p => out.push({ key: `${col.contract}:${p.id}`, contract: col.contract, tokenId: p.id, name: p.name || `#${p.id}`, collection: col.name, images: p.images, image: p.images[0], showcase: true }));
     } catch {}

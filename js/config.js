@@ -1,6 +1,6 @@
 // Brawl game settings. Change numbers here to tune the game.
 export const CONFIG = {
-  version: '1.1.0',
+  version: '1.1.2',
   formula: 'Power v2',
   // WalletConnect / Reown project ID (free at dashboard.reown.com). Add your site's
   // domain to the project's allowed domains. Leave empty to use browser wallets only.
@@ -39,8 +39,8 @@ export const CONFIG = {
   // Shown in the home banner before a wallet is connected: real NFTs read live
   // from these PulseChain collections (add more contracts any time).
   heroShowcase: [
-    { contract: '0x4c8dd48784d4bcb1011a8027bdd83f7447411efd', name: 'Mintra Punks' },
-    { contract: '0x66f8a148da90d3b028abe9e83e446a35a4da7d75', name: 'HeartHeads' }
+    { contract: '0xf886f928e317cfd4085137a7a755c23d87f81908', name: 'Pulse Punks', ids: [1307, 9999, 4201, 777, 2023, 5555, 8888, 369] },
+    { contract: '0x66f8a148da90d3b028abe9e83e446a35a4da7d75', name: 'HeartHeads' }   // newest tokens; trait layers are skipped
   ],
   heroHideCollections: ['Real Chats', 'HexToysSingleNFT', 'Pulse Ape Yacht Club'],
   // Versus: 1v1, 2v2 or 3v3. Winner takes both stakes minus the treasury cut.

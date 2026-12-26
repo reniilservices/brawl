@@ -1,4 +1,4 @@
-# Brawl — v1.1.0
+# Brawl — v1.1.2
 
 Styled in PulseChain colours: near-black base with the neon cyan → blue → purple → magenta → pink gradient from the PulseChain logo. Colours live in `css/brawl.css` (top of the file).
 
@@ -57,7 +57,7 @@ To test on your own computer: in this folder run `python -m http.server 8000`, t
 
 ## Site layout
 
-- `/` (`index.html`, `css/landing.css`): landing page with Play links.
+- `/` (`index.html`, `css/landing.css`, `js/landing.js`): landing page with Play links. Its banner is built from the same live showcase NFTs as the game's banner.
 - `/play` (`play.html`): the game. Netlify serves `/play` from `play.html` (see `netlify.toml`); the installed app opens straight into the game.
 
 ## Online play (Supabase)
@@ -101,7 +101,7 @@ Battles play as a crash-style line race (`js/race.js`). Each team's line climbs 
 
 ## Home banner
 
-The home banner is built from the player's own NFT pictures: a tilted wall of their NFT cards behind, and two of them (team first, then strongest) facing off in front of a VS burst. NFTs from `CONFIG.heroHideCollections` (Real Chats, HexToysSingleNFT, Pulse Ape Yacht Club) start hidden; any NFT can be shown or hidden from its fighter page. Before a wallet is connected, the banner shows real NFTs read live from `CONFIG.heroShowcase` (Mintra Punks and HeartHeads to start; add contracts to show more), or this device's last wallet if it was disconnected. The drawn poster (`posterSVG()` in `js/body.js`) only shows if none of those load.
+The home banner is built from the player's own NFT pictures: a tilted wall of their NFT cards behind, and two of them (team first, then strongest) facing off in front of a VS burst. NFTs from `CONFIG.heroHideCollections` (Real Chats, HexToysSingleNFT, Pulse Ape Yacht Club) start hidden; any NFT can be shown or hidden from its fighter page. Before a wallet is connected, the banner shows real NFTs read live from `CONFIG.heroShowcase` (PulsePunks, starting with #1307, facing HeartHeads; trait-layer NFTs are skipped; add contracts or token numbers to change it), or this device's last wallet if it was disconnected. The drawn poster (`posterSVG()` in `js/body.js`) only shows if none of those load.
 
 ## NFT images
 
