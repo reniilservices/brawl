@@ -89,3 +89,4 @@ main{max-width:1180px;margin:0 auto;padding:0 20px}
 @keyframes bobl{50%{transform:translateY(calc(-50% - 6px)) rotate(-6deg)}}
 @keyframes bobr{50%{transform:translateY(calc(-50% - 6px)) rotate(6deg)}}
 @media (prefers-reduced-motion:reduce){.collage .face{animation:none}}
+.faq details a,details p a{color:var(--c);font-weight:700}

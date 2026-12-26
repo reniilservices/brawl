@@ -1,4 +1,4 @@
-# Brawl — v1.1.2
+# Brawl — v1.2.0
 
 Styled in PulseChain colours: near-black base with the neon cyan → blue → purple → magenta → pink gradient from the PulseChain logo. Colours live in `css/brawl.css` (top of the file).
 
@@ -163,3 +163,12 @@ The free Workers plan covers a lot of image requests a day; the Worker caches ea
 3. Sign-in with the wallet (sign a message, no email).
 4. A scheduled job that refreshes Power v2 collection numbers and buyers for every registered collection each week.
 5. Move rewards to the server: the server runs `simulate()` itself, so results can't be faked.
+
+## NFT links
+
+Brawl links to [PulseMarket](https://pulsemarket.app) for checking NFTs (`CONFIG.info` in `js/config.js`):
+- NFT page: `https://pulsemarket.app/token/{contract}/{id}`: owner, mint, transfers and sales history
+- Collection page: `https://pulsemarket.app/collection/{contract}`: supply, owners, floor and volume
+- Wallet: `https://pulsemarket.app/{address}/collected`
+
+Buy links list PulseMarket and Mintra (`CONFIG.markets`); PulseScan stays as the explorer link.

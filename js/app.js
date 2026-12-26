@@ -241,6 +241,7 @@ function header() {
     ${walletMenu ? `<div class="wpop" role="menu">
       <div class="muted" style="font-size:12px;overflow-wrap:anywhere">${esc(S.wallet)}</div>
       <button role="menuitem" data-act="wallet-copy">Copy address</button>
+      <a role="menuitem" href="${esc(CONFIG.info.owner.replace('{address}', S.wallet))}" target="_blank" rel="noopener">My NFTs on ${esc(CONFIG.info.name)} ↗</a>
       <a role="menuitem" href="${esc(CONFIG.explorer)}/address/${esc(S.wallet)}" target="_blank" rel="noopener">View on PulseScan ↗</a>
       <button role="menuitem" data-act="scan">Rescan NFTs</button>
       ${cloud.enabled() ? (cloud.signedIn() ? '<div class="muted" style="font-size:12px;padding:4px 8px">✓ Progress saved online</div>' : '<button role="menuitem" data-act="cloud-in">Save progress online (free signature)</button>') : ''}
@@ -307,7 +308,7 @@ ${fighters().length ? '' : '<p class="card" style="margin:0">No fighters yet. Re
 ${S.wallet ? `<section class="sec"><h2>In your wallet</h2>
   ${busy ? `<p class="card" style="margin:0;font-weight:800">${esc(busy)}</p>` : ''}
   ${unreg.length ? `<p class="muted" style="margin:0 0 8px">${unreg.length} NFTs not registered yet.</p>
-  <div class="list">${unreg.slice(0, 40).map(n => `<div class="item"><div class="pic" style="background:var(--k)">${imgTag([...(n.images || []), n.image].filter(Boolean))}</div><span><span class="nm">${esc(n.meta?.name || '#' + n.tokenId)}</span><br><span style="font-size:12px;font-weight:600">${esc(n.collection)}</span></span><button class="btn" style="min-height:40px;font-size:14px" data-act="register" data-c="${esc(n.contract)}" data-t="${esc(n.tokenId)}" ${busy ? 'disabled' : ''}>Register</button></div>`).join('')}</div>
+  <div class="list">${unreg.slice(0, 40).map(n => `<div class="item"><div class="pic" style="background:var(--k)">${imgTag([...(n.images || []), n.image].filter(Boolean))}</div><span><span class="nm">${esc(n.meta?.name || '#' + n.tokenId)}</span><br><span style="font-size:12px;font-weight:600">${esc(n.collection)}</span> <a href="${esc(CONFIG.info.item.replace('{contract}', n.contract).replace('{id}', n.tokenId))}" target="_blank" rel="noopener" style="font-size:12px;font-weight:700;color:var(--c)">Check ↗</a></span><button class="btn" style="min-height:40px;font-size:14px" data-act="register" data-c="${esc(n.contract)}" data-t="${esc(n.tokenId)}" ${busy ? 'disabled' : ''}>Register</button></div>`).join('')}</div>
   <div class="row" style="margin-top:8px"><button class="btn" data-act="register-all" ${busy ? 'disabled' : ''}>Register all (${Math.min(unreg.length, 40)})</button></div>`
   : `<p class="muted" style="margin:0">${S.found.length ? 'Every NFT found is registered.' : 'No NFTs scanned yet.'}</p>`}
   <div class="row" style="margin-top:8px"><button class="btn alt" data-act="scan" ${busy ? 'disabled' : ''}>Rescan wallet</button><button class="btn alt" data-act="forms" ${busy ? 'disabled' : ''}>Refresh power data</button></div>
@@ -332,6 +333,7 @@ ${S.wallet ? `<section class="sec"><h2>In your wallet</h2>
   </div>
 </section>
 ${powerCard(f, pp, col)}
+${nftInfoLinks(f)}
 ${f.traits?.length ? `<section class="card"><h2 style="font-size:22px">Traits</h2>${f.traits.map(t => `<div class="kv"><span>${esc(t.type)}: ${esc(t.value)}</span><b>${t.share === null ? '–' : (t.share * 100).toFixed(t.share < .1 ? 1 : 0) + '%'}</b></div>`).join('')}</section>` : ''}
 <div class="row">
   <button class="btn alt" data-act="train" data-k="${esc(f.key)}" ${S.brawl < T.train || f.level >= CONFIG.maxLevel ? 'disabled' : ''}>Train · ${B(T.train)}</button>
@@ -472,7 +474,7 @@ ${rows.slice(0, 12).map((r, k) => {
 <div class="kv"><span>Treasury in this test: ${B(S.treasury)}</span></div>
 <div class="kv"><span>NFTs inside a collection are ranked by Cup points: ${CONFIG.cup.perWin} per win plus power ÷ ${CONFIG.cup.powerDiv}.</span></div>
 <div class="kv"><span>Buyers is unique buyers this week from real sales. It shows revival but doesn't change fighter strength.</span></div></section>
-<p class="muted" style="margin:0">Rival collections are computer-run until online play launches. Your wins are saved on this device. Buy links open the marketplace: Brawl doesn't sell NFTs or take a cut.</p>`;
+<p class="muted" style="margin:0">Rival collections are computer-run until online play launches. Your wins are saved on this device. Check and buy links open PulseMarket, Mintra or PulseScan: Brawl doesn't sell NFTs or take a cut.</p>`;
   }
 };
 
@@ -556,8 +558,17 @@ const realNFT = c => /^0x[0-9a-f]{40}$/i.test(c || '');
 function buyLinks(n) {
   if (!realNFT(n.contract)) return '';
   const fill = u => u.replace('{contract}', n.contract).replace('{id}', n.tokenId);
-  const ms = CONFIG.markets.map(m => `<a class="chip" href="${esc(fill(m.item || m.collection))}" target="_blank" rel="noopener">${m.item ? "Buy" : "Find"} on ${esc(m.name)}</a>`).join('');
-  return `<span class="links">${ms}<a class="chip" href="${esc(fill(CONFIG.nftPage))}" target="_blank" rel="noopener">PulseScan</a></span>`;
+  const check = `<a class="chip" href="${esc(fill(CONFIG.info.item))}" target="_blank" rel="noopener">Check on ${esc(CONFIG.info.name)}</a>`;
+  const ms = CONFIG.markets.filter(m => m.name !== CONFIG.info.name).map(m => `<a class="chip" href="${esc(fill(m.item || m.collection))}" target="_blank" rel="noopener">${m.item ? "Buy" : "Find"} on ${esc(m.name)}</a>`).join('');
+  return `<span class="links">${check}${ms}<a class="chip" href="${esc(fill(CONFIG.nftPage))}" target="_blank" rel="noopener">PulseScan</a></span>`;
+}
+// Links for a fighter's own page: the NFT and its collection on PulseMarket, plus PulseScan.
+function nftInfoLinks(f) {
+  if (!realNFT(f.contract)) return '';
+  const fill = u => u.replace('{contract}', f.contract).replace('{id}', f.tokenId);
+  return `<section class="card"><h2 style="font-size:22px">Check this NFT</h2>
+<p class="muted" style="margin:0 0 8px">See its owner, mint date, transfers and sales, and its collection's floor and holders.</p>
+<div class="links"><a class="chip" href="${esc(fill(CONFIG.info.item))}" target="_blank" rel="noopener">NFT on ${esc(CONFIG.info.name)} ↗</a><a class="chip" href="${esc(fill(CONFIG.info.collection))}" target="_blank" rel="noopener">Collection on ${esc(CONFIG.info.name)} ↗</a><a class="chip" href="${esc(fill(CONFIG.nftPage))}" target="_blank" rel="noopener">PulseScan ↗</a></div></section>`;
 }
 
 // ---------- battles ----------

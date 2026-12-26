@@ -1,6 +1,6 @@
 // Brawl game settings. Change numbers here to tune the game.
 export const CONFIG = {
-  version: '1.1.2',
+  version: '1.2.0',
   formula: 'Power v2',
   // WalletConnect / Reown project ID (free at dashboard.reown.com). Add your site's
   // domain to the project's allowed domains. Leave empty to use browser wallets only.
@@ -17,8 +17,11 @@ export const CONFIG = {
   minSalePLS: 1000,
 
   // Where players can buy an NFT. {contract} and {id} are filled in.
-  // Add a marketplace here when its links are confirmed.
+  // PulseMarket: the main place to check an NFT (owner, mint, transfers and sales history)
+  // and its collection (supply, owners, floor). Add a marketplace here when its links are confirmed.
+  info: { name: 'PulseMarket', collection: 'https://pulsemarket.app/collection/{contract}', item: 'https://pulsemarket.app/token/{contract}/{id}', owner: 'https://pulsemarket.app/{address}/collected' },
   markets: [
+    { name: 'PulseMarket', collection: 'https://pulsemarket.app/collection/{contract}', item: 'https://pulsemarket.app/token/{contract}/{id}' },
     { name: 'Mintra', collection: 'https://app.mintra.ai/collection/{contract}', item: 'https://app.mintra.ai/nft/{contract}/{id}' }
   ],
   nftPage: 'https://scan.pulsechain.com/token/{contract}/instance/{id}',
