@@ -1,10 +1,13 @@
 // Brawl game settings. Change numbers here to tune the game.
 export const CONFIG = {
-  version: '0.8.5',
+  version: '0.9.0',
   formula: 'Power v2',
   // WalletConnect / Reown project ID (free at dashboard.reown.com). Add your site's
   // domain to the project's allowed domains. Leave empty to use browser wallets only.
   walletConnectProjectId: '',
+  // Online save (Supabase). The publishable key is meant to be public; the
+  // database's row-level security decides what each player can read and write.
+  supabase: { url: 'https://cozufbqnjgmmaeluslza.supabase.co', key: 'sb_publishable_1PhjIuHW_njugp2dInLNJQ_h_bAVuig' },
   chainId: 369,
   chainHex: '0x171',
   rpc: 'https://rpc.pulsechain.com',

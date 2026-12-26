@@ -1,4 +1,4 @@
-# Brawl — MVP v0.8.5
+# Brawl — MVP v0.9.0
 
 Styled in PulseChain colours: near-black base with the neon cyan → blue → purple → magenta → pink gradient from the PulseChain logo. Colours live in `css/brawl.css` (top of the file).
 
@@ -54,6 +54,10 @@ To test on your own computer: in this folder run `python -m http.server 8000`, t
 - Or take one of the open entries from other players: it uses the NFTs you picked (same number as the entry).
 - The winner takes 75% of both stakes (10% burned, 15% treasury). Free fights earn XP. Wins count for the Collection Cup.
 - Until online play launches, rivals and open entries are computer-run, and a posted entry is matched after 8–30 seconds.
+
+## Online save (Supabase)
+
+After connecting, players are asked to sign a free message (Sign-In with Ethereum: no gas, nothing moves). Their fighters, levels, XP and pods then save online and follow them to any device; tournament pages show live counts of real pods entered; and the Collection Cup has a live leaderboard of wins from all players. If they skip the signature, everything still works on that device only. Setup and table details: `supabase/README.md`.
 
 ## Connecting wallets (phones and desktop)
 
@@ -122,6 +126,7 @@ The free Workers plan covers a lot of image requests a day; the Worker caches ea
 | `js/config.js` | Every number to tune: rewards, costs, levels, API addresses |
 | `js/body.js` | Home-screen brawl poster |
 | `js/race.js` | Crash-style battle race chart |
+| `js/cloud.js`, `supabase/` | Online save (Supabase) |
 | `js/wallet.js`, `js/vendor/` | Wallet adapter (Reown AppKit / WalletConnect) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Installable app and offline start |
 | `js/stats.js` | Brawl Power v2 (OpenRarity and on-chain bonuses), classes, skills, Cup points |

@@ -6,6 +6,7 @@ import { fighterSVG, traitHints } from './art.js';
 import { posterSVG } from './body.js';
 import { raceSeries, drawRace } from './race.js';
 import * as wallet from './wallet.js';
+import * as cloud from './cloud.js';
 import { load, save, weekId, cacheGet, cacheSet } from './store.js';
 import { demoNFTs, botTeams, cupRivals, BOT_PLAYERS } from './bots.js';
 import { rng } from './battle.js';
@@ -38,12 +39,40 @@ const fmt = n => Number(n).toLocaleString('en-US');
 // Saves progress. On-chain images can be large; if the browser's storage is full,
 // drop stored image copies that can be re-read from the chain, then try again.
 function persist() {
+  cloudSoon();
   if (save(S)) return;
   S.found.forEach(n => { n.images = (n.images || []).filter(u => !/^data:/i.test(u)); if (/^data:/i.test(n.image || '')) n.image = ''; });
   Object.values(S.tour || {}).forEach(t => t.entries.forEach(e => e.snap.forEach(m => { m.f.images = []; m.f.image = /^data:/i.test(m.f.image || '') ? '' : m.f.image; })));
   if (!save(S)) toast('Browser storage is full: progress may not be saved. Register fewer NFTs.');
 }
 function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2600); }
+
+// ---------- online save ----------
+let cloudTimer = 0, cloudLive = { counts: {}, countsAt: 0, cup: [], cupAt: 0 };
+function cloudSoon() {
+  if (!cloud.signedIn()) return;
+  clearTimeout(cloudTimer);
+  cloudTimer = setTimeout(() => cloud.push(fighters().filter(f => !f.demo), S.pods).catch(e => console.warn('Online save failed', e)), 2500);
+}
+async function cloudMerge() {
+  const { fighters: rows, pods } = await cloud.pull();
+  for (const r of rows) {
+    const loc = S.fighters[r.key];
+    if (!loc) S.fighters[r.key] = { ...r.data, level: r.level, xp: r.xp, wins: r.wins, losses: r.losses };
+    else if (r.xp > (loc.xp || 0)) Object.assign(loc, { level: r.level, xp: r.xp, wins: r.wins, losses: r.losses });
+  }
+  for (const p of pods) if (!S.pods.some(x => x.id === p.id)) S.pods.push({ id: p.id, name: p.name, keys: p.keys });
+  save(S);
+  await cloud.push(fighters().filter(f => !f.demo), S.pods);
+  render();
+}
+async function cloudLogin(provider) {
+  if (!cloud.enabled() || !S.wallet) return;
+  try {
+    if (await cloud.signIn(provider || chain.activeProvider(), S.wallet)) { await cloudMerge(); toast('Signed in: your fighters and progress now save online.'); }
+  } catch (e) { toast(`Online save is off (${e.message}). Progress stays on this device.`); }
+  render();
+}
 
 // ---------- helpers ----------
 const fighters = () => Object.values(S.fighters);
@@ -194,6 +223,7 @@ function header() {
       <button role="menuitem" data-act="wallet-copy">Copy address</button>
       <a role="menuitem" href="${esc(CONFIG.explorer)}/address/${esc(S.wallet)}" target="_blank" rel="noopener">View on PulseScan ↗</a>
       <button role="menuitem" data-act="scan">Rescan NFTs</button>
+      ${cloud.enabled() ? (cloud.signedIn() ? '<div class="muted" style="font-size:12px;padding:4px 8px">✓ Progress saved online</div>' : '<button role="menuitem" data-act="cloud-in">Save progress online (free signature)</button>') : ''}
       <button role="menuitem" class="danger" data-act="wallet-off">Disconnect</button>
     </div>` : ''}</div>` : `<button class="chip connect" data-act="connect">Connect wallet</button>`}
   </div></header>`;
@@ -401,6 +431,7 @@ ${burnCard()}`;
   <h1 style="font-size:40px">Collection Cup</h1>
   <p>Week ${esc(S.cup.week.split('-W')[1])} · every win by an NFT fighter counts for its collection</p>
 </section>
+${cupLiveCard()}
 <p class="muted" style="margin:0">Tap a collection to see its NFTs ranked by Cup points, and where to buy them.</p>
 <div class="table"><div class="tr head"><span>#</span><span>Collection</span><span class="n">Wins</span><span class="n">Buyers</span></div>
 ${rows.slice(0, 12).map((r, k) => {
@@ -480,12 +511,21 @@ ${face(a, 'l')}${face(b, 'r')}
 const heroBurst = () => `<svg viewBox="0 0 400 200" preserveAspectRatio="xMidYMid slice" style="position:absolute;inset:0;width:100%;height:100%" aria-hidden="true"><defs><linearGradient id="bg2" x1="0" x2="1"><stop offset="0" stop-color="#0198ff"/><stop offset=".5" stop-color="#ac0ded"/><stop offset="1" stop-color="#f40b74"/></linearGradient></defs><g fill="url(#bg2)" opacity=".35">${Array.from({ length: 10 }, (_, i) => { const a = i / 10 * Math.PI * 2, b = a + 0.25; return `<path d="M200 100 L${200 + 400 * Math.cos(a)} ${100 + 400 * Math.sin(a)} L${200 + 400 * Math.cos(b)} ${100 + 400 * Math.sin(b)}Z"/>`; }).join('')}</g></svg>`;
 
 // ---------- Collection Cup ----------
+function cupLiveCard() {
+  if (!cloud.enabled()) return '';
+  if (Date.now() - cloudLive.cupAt > 60e3) { cloudLive.cupAt = Date.now(); cloud.cupTop(S.cup.week).then(r => { const ch = JSON.stringify(r) !== JSON.stringify(cloudLive.cup); cloudLive.cup = r || []; if (ch && view === 'cup' && !live) render(); }).catch(() => {}); }
+  const rows = cloudLive.cup;
+  if (!rows.length) return `<section class="card dark"><b>Live leaderboard</b><p class="muted" style="margin:4px 0 0">No real wins yet this week. Sign in with your wallet and win a fight to put your collection on the board.</p></section>`;
+  return `<section class="card dark"><b>Live leaderboard: all players this week</b>
+<div class="list" style="margin-top:8px">${rows.slice(0, 10).map((n, i) => `<div class="item" style="grid-template-columns:auto minmax(0,1fr) auto"><span class="big" style="font-size:22px">${i + 1}</span><span><span class="nm">${esc(n.name || '#' + n.token_id)}</span><br><span style="font-size:12px;font-weight:600">${esc(n.collection || '')}</span>${buyLinks({ contract: n.contract, tokenId: n.token_id })}</span><span class="pw">${n.wins}<small style="display:block;font-size:11px">wins</small></span></div>`).join('')}</div></section>`;
+}
 function cupWin(f) {
   const c = S.cup.collections[f.contract] || (S.cup.collections[f.contract] = { name: f.collection, wins: 0 });
   c.wins++;
   S.cup.nfts = S.cup.nfts || {};
   const n = S.cup.nfts[f.key] || (S.cup.nfts[f.key] = { key: f.key, contract: f.contract, tokenId: f.tokenId, name: f.name, image: f.image, dna: f.dna, cls: f.cls, wins: 0, mine: true });
   n.wins++; n.power = withStats(f).s.power; n.images = f.images; n.traits = f.traits;
+  if (cloud.signedIn() && realNFT(f.contract)) cloud.cupAddWin(S.cup.week, f.key, n.power).then(() => { cloudLive.cupAt = 0; }).catch(() => {});
 }
 const realNFT = c => /^0x[0-9a-f]{40}$/i.test(c || '');
 function buyLinks(n) {
@@ -698,7 +738,15 @@ async function enterTourney(podId, checked = false) {
   const paid = pay(tier);
   const snap = p.f.map(withStats).map(m => ({ f: JSON.parse(JSON.stringify(m.f)), s: m.s }));
   rec.entries.push({ eid: `${S.wallet || 'guest'}-${Date.now().toString(36)}`, podId: p.id, podName: p.name, tier: tier.id, paid, rate: px.rate, keys: [...p.keys], snap, power: teamPower(p.f), settled: false });
+  if (cloud.signedIn()) { cloud.tourEnter(rec.entries[rec.entries.length - 1], tn.id).then(() => { cloudLive.countsAt = 0; }).catch(() => {}); }
   persist(); toast(`${p.name} entered in ${tier.name} (${paidLabel(paid)}). Matching starts at ${clock(tn.entryEnds)}.`); render();
+}
+function liveCountLine(tn) {
+  if (!cloud.enabled()) return '';
+  if (Date.now() - cloudLive.countsAt > 30e3) { cloudLive.countsAt = Date.now(); cloud.tourCounts(tn.id).then(c => { const ch = JSON.stringify(c) !== JSON.stringify(cloudLive.counts[tn.id]); cloudLive.counts[tn.id] = c; if (ch && view === 'tour' && !live) render(); }).catch(() => {}); }
+  const c = cloudLive.counts[tn.id]; if (!c) return '';
+  const n = (c.bronze || 0) + (c.silver || 0) + (c.gold || 0);
+  return `<br><span class="muted">Live: ${fmt(n)} real pod${n === 1 ? '' : 's'} from players online (rivals are computer-run until online play launches)</span>`;
 }
 function podsCard(tn, entered) {
   const list = pods(), canNew = freeFighters().length >= POD, open = tn.phase === 'entry';
@@ -720,7 +768,7 @@ function podsCard(tn, entered) {
   ${p.f.length === POD ? '' : `<p class="muted" style="margin:0">Needs ${POD} NFTs to enter.</p>`}
 </div>`;
   const banner = open
-    ? `<div class="card dark" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span><span class="pulse-dot"></span><b>${fmt(fld.total)} pods entered</b> by all players so far<br><span class="muted">${entered.size} of them yours · entries close in <span class="cd" data-to="${tn.entryEnds}">${left(tn.entryEnds)}</span></span></span></div>`
+    ? `<div class="card dark" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span><span class="pulse-dot"></span><b>${fmt(fld.total)} pods entered</b> by all players so far${liveCountLine(tn)}<br><span class="muted">${entered.size} of them yours · entries close in <span class="cd" data-to="${tn.entryEnds}">${left(tn.entryEnds)}</span></span></span></div>`
     : `<div class="card dark"><b>${fmt(fld.total)} pods</b> from all players are in the ${clock(tn.start)} tournament${tn.phase === 'play' ? ' (playing now)' : ' (finished)'}.<br><span class="muted">Next tournament: ${opens}</span></div>`;
   return `<section class="sec"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2>Your pods (${list.length}/${maxPods()})</h2>${canNew ? '<button class="chip" data-act="pod-new">+ New pod</button>' : ''}</div>
 ${banner}
@@ -795,7 +843,7 @@ async function disconnectWallet() {
   mine.forEach(f => delete S.fighters[f.key]);
   S.team = S.team.filter(k => S.fighters[k]); S.pods = []; vsPick = null;
   S.wallet = null;
-  await wallet.disconnect();
+  await wallet.disconnect(); await cloud.signOut();
   persist(); view = 'home'; render(); window.scrollTo(0, 0);
   toast('Wallet disconnected. Connect it again any time: your fighters keep their levels.');
 }
@@ -934,7 +982,8 @@ document.addEventListener('click', async e => {
   else if (a === 'hide-ios') { S.hideIosHint = true; persist(); render(); }
   else if (a === 'install') { const e = installEvt; installEvt = null; if (e) { e.prompt(); e.userChoice.finally(render); } }
   else if (a === 'skip') { if (!live.done) { live.i = live.res.events.length; step(); } else step(); }
-  else if (a === 'connect') { const old = b.textContent; b.disabled = true; b.textContent = 'Opening wallets…'; try { await useWallet(await wallet.connect()); } catch (err) { toast(err.message || 'Wallet connection cancelled.'); } finally { b.disabled = false; b.textContent = old; } }
+  else if (a === 'connect') { const old = b.textContent; b.disabled = true; b.textContent = 'Opening wallets…'; let addr = null; try { addr = await wallet.connect(); } catch (err) { toast(err.message || 'Wallet connection cancelled.'); } finally { b.disabled = false; b.textContent = old; } if (addr) { cloudLogin(wallet.lastProvider); await useWallet(addr); } }
+  else if (a === 'cloud-in') { cloudLogin(wallet.lastProvider); }
   else if (a === 'scan') scan();
   else if (a === 'register') { const n = S.found.find(x => x.contract === b.dataset.c && x.tokenId === b.dataset.t); if (n) register([n]); }
   else if (a === 'register-all') { const regd = new Set(Object.keys(S.fighters)); register(S.found.filter(n => !regd.has(`${n.contract}:${n.tokenId}`)).slice(0, 40)); }
@@ -959,6 +1008,7 @@ document.addEventListener('submit', e => {
   render();
   settle();
   if (S.wallet && fighters().some(f => !f.demo && !f.p2)) refreshPower(true);
+  if (S.wallet && cloud.enabled()) cloud.resume(S.wallet).then(ok => ok && cloudMerge()).catch(() => {});
   if (CONFIG.heroShowcase?.length) chain.showcase(CONFIG.heroShowcase).then(l => { showcaseList = l; if (view === 'home' && !live && fighters().filter(inHero).length < 2) render(); }).catch(() => {});
   setInterval(() => {
     document.querySelectorAll('.cd').forEach(el => (el.textContent = left(Number(el.dataset.to))));

@@ -18,6 +18,7 @@ const hasWC = () => !!CONFIG.walletConnectProjectId;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let kit = null;
+export let lastProvider = null;   // the wallet the player picked, for Supabase sign-in
 async function loadKit() {
   if (kit) return kit;
   kit = await import('./vendor/walletkit.js');
@@ -68,11 +69,11 @@ function picker() {
           if (w === 'inj') {
             const sel = list.find(x => x.info.uuid === b.dataset.id);
             b.disabled = true; b.querySelector('span').textContent = `Check ${sel.info.name}…`;
-            const a = await chain.connectWallet(sel.provider);
+            const a = await chain.connectWallet(sel.provider); lastProvider = sel.provider;
             close(); resolve(a);
           } else if (w === 'wc') {
             box.remove(); document.removeEventListener('keydown', onKey);
-            const k = await loadKit(); resolve(await k.connect());
+            const k = await loadKit(); const a = await k.connect(); lastProvider = k.provider(); resolve(a);
           }
         } catch (err) { close(err?.message || 'Wallet connection cancelled.'); }
       });
