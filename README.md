@@ -1,4 +1,4 @@
-# Brawl — v1.3.2
+# Brawl — v1.3.3
 
 Live at https://brawlonpulse.xyz (game: https://brawlonpulse.xyz/play).
 

@@ -13,6 +13,10 @@ if (typeof window !== 'undefined') {
   window.addEventListener('eip6963:announceProvider', e => { const d = e.detail; if (d?.info?.uuid && d.provider) found.set(d.info.uuid, d); });
   window.dispatchEvent(new Event('eip6963:requestProvider'));
 }
+const KEY = 'brawl.wallet.pick';   // which wallet app the player picked (rdns or name), kept across reloads
+const remember = v => { try { localStorage.setItem(KEY, v); } catch {} };
+const picked = () => { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } };
+const idOf = info => info.rdns || info.name || '';
 const phone = () => /android|iphone|ipad|ipod/i.test(navigator.userAgent);
 const hasWC = () => !!CONFIG.walletConnectProjectId;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -69,11 +73,11 @@ function picker() {
           if (w === 'inj') {
             const sel = list.find(x => x.info.uuid === b.dataset.id);
             b.disabled = true; b.querySelector('span').textContent = `Check ${sel.info.name}…`;
-            const a = await chain.connectWallet(sel.provider); lastProvider = sel.provider;
+            const a = await chain.connectWallet(sel.provider); lastProvider = sel.provider; remember(idOf(sel.info));
             close(); resolve(a);
           } else if (w === 'wc') {
             box.remove(); document.removeEventListener('keydown', onKey);
-            const k = await loadKit(); const a = await k.connect(); lastProvider = k.provider(); resolve(a);
+            const k = await loadKit(); const a = await k.connect(); lastProvider = k.provider(); remember('walletconnect'); resolve(a);
           }
         } catch (err) { close(err?.message || 'Wallet connection cancelled.'); }
       });
@@ -83,5 +87,25 @@ function picker() {
 }
 
 export async function connect() { return picker(); }
-export async function disconnect() { if (kit) { try { await kit.disconnect(); } catch {} } }
+
+// The wallet to sign in with: the one the player picked, never just window.ethereum
+// (another extension, such as ZKX, can take that over). It must hold `address`.
+// Returns null when it can't be found, so the caller can show the picker again.
+export async function signer(address) {
+  const holds = async p => { try { const a = await p.request({ method: 'eth_accounts' }); return (a || []).some(x => x.toLowerCase() === address.toLowerCase()); } catch { return false; } };
+  if (lastProvider && await holds(lastProvider)) return lastProvider;
+  const want = picked();
+  if (want === 'walletconnect' && hasWC()) { try { const k = await loadKit(); const p = k.provider(); if (p && await holds(p)) return (lastProvider = p); } catch {} return null; }
+  window.dispatchEvent(new Event('eip6963:requestProvider'));
+  await new Promise(r => setTimeout(r, 150));
+  const list = [...found.values()];
+  const hit = list.find(w => want && idOf(w.info) === want);
+  if (hit && await holds(hit.provider)) return (lastProvider = hit.provider);
+  // Not remembered (older save): use the only installed wallet that already holds this address.
+  const holders = []; for (const w of list) if (await holds(w.provider)) holders.push(w);
+  if (holders.length === 1) { remember(idOf(holders[0].info)); return (lastProvider = holders[0].provider); }
+  return null;
+}
+export const forget = () => { lastProvider = null; try { localStorage.removeItem(KEY); } catch {} };
+export async function disconnect() { if (kit) { try { await kit.disconnect(); } catch {} } forget(); }
 export function preload() { if (hasWC()) loadKit().catch(() => {}); }

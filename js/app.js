@@ -83,10 +83,19 @@ function onlineRefresh() {
   if (!cloud.signedIn()) return Promise.resolve();
   return cloud.me().then(r => { S.brawl = Number(r.balance.brawl); S.pls = Number(r.balance.pls); S.ecoOnline = r.eco; save(S); if (!live) render(); }).catch(() => {});
 }
+const shortAddr = a => a ? a.slice(0, 6) + '…' + a.slice(-4) : '';
 async function cloudLogin(provider) {
   if (!cloud.enabled() || !S.wallet) return;
   try {
-    if (await cloud.signIn(provider || chain.activeProvider(), S.wallet)) { await cloudMerge(); await onlineRefresh(); toast('Signed in: you now play real players online.'); }
+    let p = provider || await wallet.signer(S.wallet);
+    if (!p) {
+      // The wallet used before isn't known after a reload: ask which one to sign with.
+      toast('Pick the wallet that holds ' + shortAddr(S.wallet) + ' to sign in.', 4000);
+      const a = await wallet.connect();
+      if (a && a.toLowerCase() !== S.wallet.toLowerCase()) throw new Error(`That wallet is ${shortAddr(a)}, not ${shortAddr(S.wallet)}. Pick the wallet that holds ${shortAddr(S.wallet)}.`);
+      p = wallet.lastProvider;
+    }
+    if (await cloud.signIn(p, S.wallet)) { await cloudMerge(); await onlineRefresh(); toast('Signed in: you now play real players online.'); }
   } catch (e) {
     const m = String(e.message || e);
     if (/URI which is not allowed|signed for another app/i.test(m)) toast(`Sign-in isn't switched on for ${location.host} yet: the site owner needs to add this address in Supabase. You can still play practice fights.`, 9000);
@@ -1158,7 +1167,7 @@ document.addEventListener('click', async e => {
   else if (a === 'install') { const e = installEvt; installEvt = null; if (e) { e.prompt(); e.userChoice.finally(render); } }
   else if (a === 'skip') { if (!live.done) { live.i = live.res.events.length; step(); } else step(); }
   else if (a === 'connect') { const old = b.textContent; b.disabled = true; b.textContent = 'Opening wallets…'; let addr = null; try { addr = await wallet.connect(); } catch (err) { toast(err.message || 'Wallet connection cancelled.'); } finally { b.disabled = false; b.textContent = old; } if (addr) { cloudLogin(wallet.lastProvider); await useWallet(addr); } }
-  else if (a === 'cloud-in') { cloudLogin(wallet.lastProvider); }
+  else if (a === 'cloud-in') { cloudLogin(); }
   else if (a === 'scan') scan();
   else if (a === 'register') { const n = S.found.find(x => x.contract === b.dataset.c && x.tokenId === b.dataset.t); if (n) register([n]); }
   else if (a === 'register-all') { const regd = new Set(Object.keys(S.fighters)); register(S.found.filter(n => !regd.has(`${n.contract}:${n.tokenId}`)).slice(0, 40)); }
