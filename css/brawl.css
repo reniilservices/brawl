@@ -277,3 +277,17 @@ button,.btn,.chip{touch-action:manipulation;-webkit-tap-highlight-color:transpar
 @media (min-width:900px){.collage .wall{grid-template-columns:repeat(9,1fr)} .collage .fname{font-size:13px}}
 .collage .wall{opacity:.8;top:-40%}
 .collage .shade{background:radial-gradient(55% 75% at 50% 50%,rgba(7,6,12,.15),rgba(7,6,12,.45) 70%,rgba(7,6,12,.7)),linear-gradient(90deg,rgba(0,222,249,.12),rgba(172,13,237,.12),rgba(244,11,116,.12))}
+
+/* ---- Wallet picker (v0.8.5) ---- */
+.wpick{position:fixed;inset:0;z-index:100;background:rgba(7,6,12,.72);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px}
+.wpick-card{width:100%;max-width:400px;max-height:88dvh;overflow:auto;background:var(--k);border:2px solid;border-image:var(--pc) 1;padding:16px;display:flex;flex-direction:column;gap:6px;box-shadow:0 20px 60px rgba(0,0,0,.7)}
+.wpick-head{display:flex;justify-content:space-between;align-items:center;font:400 24px Anton,Impact,sans-serif;margin-bottom:4px}
+.wpick-head b{font-weight:400;background:var(--pc);-webkit-background-clip:text;background-clip:text;color:transparent}
+.wpick-x{background:none;border:0;color:var(--p);font-size:20px;cursor:pointer;min-width:44px;min-height:44px}
+.wpick-sub{font:800 12px Inter,sans-serif;color:var(--m);text-transform:uppercase;letter-spacing:.08em;margin-top:8px}
+.wpick-row{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:8px 12px;background:var(--c);border:2px solid var(--line);color:var(--p);font:700 15px Inter,sans-serif;text-align:left;text-decoration:none;cursor:pointer}
+.wpick-row:hover,.wpick-row:focus-visible{border-color:var(--y);outline:none}
+.wpick-row img{border-radius:6px}
+.wpick-row .wpick-go{margin-left:auto;color:var(--y)}
+.wico{display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;background:var(--pc);color:#fff;border-radius:6px;font-size:14px}
+.wpick-note{margin:0;font-size:13px;color:var(--m)}

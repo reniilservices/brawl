@@ -1,4 +1,4 @@
-# Brawl — MVP v0.8.4
+# Brawl — MVP v0.8.5
 
 Styled in PulseChain colours: near-black base with the neon cyan → blue → purple → magenta → pink gradient from the PulseChain logo. Colours live in `css/brawl.css` (top of the file).
 
@@ -57,7 +57,9 @@ To test on your own computer: in this folder run `python -m http.server 8000`, t
 
 ## Connecting wallets (phones and desktop)
 
-Brawl uses **Reown AppKit** (WalletConnect) so players can connect a phone wallet from any browser, without opening Brawl inside a wallet app. On desktop the same window also lists browser-extension wallets and shows a QR code to scan with a phone wallet. Brawl only reads the wallet address; it never asks to sign or move anything.
+Connect wallet opens Brawl's own wallet picker. It lists **every browser wallet installed** (EIP-6963: MetaMask, Rabby, ZKX, Internet Money and others), so one extension can't hide the rest. On a phone with no wallet in the browser it offers links that open Brawl inside MetaMask, Trust Wallet or Coinbase Wallet, plus a copy-link button for other wallet browsers.
+
+With a Project ID, the picker also offers **WalletConnect**: Brawl uses **Reown AppKit** so players can connect a phone wallet from any browser, without opening Brawl inside a wallet app. On desktop the same window also lists browser-extension wallets and shows a QR code to scan with a phone wallet. Brawl only reads the wallet address; it never asks to sign or move anything.
 
 Set it up once (free):
 1. Go to **dashboard.reown.com**, sign up and create a project (type: AppKit / WalletConnect).

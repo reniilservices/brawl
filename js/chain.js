@@ -26,10 +26,14 @@ export async function api(path, tries = 3) {
 }
 
 export function hasWallet() { return typeof window !== 'undefined' && !!window.ethereum; }
+// The wallet the player picked (EIP-6963), used for chain reads when it's on PulseChain.
+let active = null;
+export const activeProvider = () => active || (typeof window !== 'undefined' ? window.ethereum : null);
 
-export async function connectWallet() {
-  if (!hasWallet()) throw new Error('No wallet found. Install MetaMask or Rabby, or paste a wallet address to look around.');
-  const eth = window.ethereum;
+export async function connectWallet(provider) {
+  const eth = provider || window.ethereum;
+  if (!eth) throw new Error('No wallet found. Install MetaMask or Rabby, or paste a wallet address to look around.');
+  active = eth;
   const [account] = await eth.request({ method: 'eth_requestAccounts' });
   try {
     await eth.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: CONFIG.chainHex }] });
@@ -83,7 +87,7 @@ export async function walletNFTs(address, onProgress) {
 async function ethCall(to, data) {
   const params = [{ to, data }, 'latest'];
   if (hasWallet()) {
-    try { if ((await window.ethereum.request({ method: 'eth_chainId' })) === CONFIG.chainHex) return await window.ethereum.request({ method: 'eth_call', params }); } catch {}
+    try { const w = activeProvider(); if (w && (await w.request({ method: 'eth_chainId' })) === CONFIG.chainHex) return await w.request({ method: 'eth_call', params }); } catch {}
   }
   const r = await fetch(CONFIG.rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_call', params }) });
   const j = await r.json();
