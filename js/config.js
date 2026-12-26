@@ -1,6 +1,6 @@
 // Brawl game settings. Change numbers here to tune the game.
 export const CONFIG = {
-  version: '0.8.3',
+  version: '0.8.4',
   formula: 'Power v2',
   // WalletConnect / Reown project ID (free at dashboard.reown.com). Add your site's
   // domain to the project's allowed domains. Leave empty to use browser wallets only.
@@ -33,6 +33,12 @@ export const CONFIG = {
   imageTimeoutMs: 10000,
   // Home banner: built from the player's own NFT pictures. NFTs from these
   // collections start hidden from it (players can show or hide any NFT on its page).
+  // Shown in the home banner before a wallet is connected: real NFTs read live
+  // from these PulseChain collections (add more contracts any time).
+  heroShowcase: [
+    { contract: '0x4c8dd48784d4bcb1011a8027bdd83f7447411efd', name: 'Mintra Punks' },
+    { contract: '0x66f8a148da90d3b028abe9e83e446a35a4da7d75', name: 'HeartHeads' }
+  ],
   heroHideCollections: ['Real Chats', 'HexToysSingleNFT', 'Pulse Ape Yacht Club'],
   // Versus: 1v1, 2v2 or 3v3. Winner takes both stakes minus the treasury cut.
   versus: { stakes: ['free', 'bronze', 'silver', 'gold'], waitSec: [8, 30], boardMinutes: 5 },

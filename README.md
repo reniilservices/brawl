@@ -1,4 +1,4 @@
-# Brawl — MVP v0.8.3
+# Brawl — MVP v0.8.4
 
 Styled in PulseChain colours: near-black base with the neon cyan → blue → purple → magenta → pink gradient from the PulseChain logo. Colours live in `css/brawl.css` (top of the file).
 
@@ -86,7 +86,7 @@ Battles play as a crash-style line race (`js/race.js`). Each team's line climbs 
 
 ## Home banner
 
-The home banner is built from the player's own NFT pictures: a tilted wall of their NFT cards behind, and two of them (team first, then strongest) facing off in front of a VS burst. NFTs from `CONFIG.heroHideCollections` (Real Chats, HexToysSingleNFT, Pulse Ape Yacht Club) start hidden; any NFT can be shown or hidden from its fighter page. Players with fewer than 2 NFTs to show see the drawn poster (`posterSVG()` in `js/body.js`) instead.
+The home banner is built from the player's own NFT pictures: a tilted wall of their NFT cards behind, and two of them (team first, then strongest) facing off in front of a VS burst. NFTs from `CONFIG.heroHideCollections` (Real Chats, HexToysSingleNFT, Pulse Ape Yacht Club) start hidden; any NFT can be shown or hidden from its fighter page. Before a wallet is connected, the banner shows real NFTs read live from `CONFIG.heroShowcase` (Mintra Punks and HeartHeads to start; add contracts to show more), or this device's last wallet if it was disconnected. The drawn poster (`posterSVG()` in `js/body.js`) only shows if none of those load.
 
 ## NFT images
 

@@ -454,11 +454,21 @@ ${S.demo ? '' : `<p class="muted" style="margin:10px 0 6px">Just want to see how
 const inHero = f => !f.demo && !(S.heroShow || []).includes(f.key) ? !((S.heroHide || []).includes(f.key) || CONFIG.heroHideCollections.some(c => c.toLowerCase() === String(f.collection).toLowerCase())) : !f.demo;
 function heroArt() {
   const seen = new Set(), list = fighters().filter(inHero).filter(f => { const k = (f.images || [])[0] || f.image || f.key; if (seen.has(k)) return false; seen.add(k); return true; });
-  if (list.length < 2) return posterSVG();
+  if (list.length < 2) {
+    // No wallet NFTs yet: this device's last wallet (if disconnected), else the showcase collections.
+    const stashed = Object.values(S.stash || {}).flatMap(st => Object.values(st.fighters || {})).filter(inHero);
+    const show = stashed.length >= 2 ? stashed : showcaseList;
+    if (show.length < 2) return posterSVG();
+    return collageHTML(show, show[0], show.find(f => f.collection !== show[0].collection) || show[1]);
+  }
   const team = teamF().filter(f => list.includes(f));
   const byPower = [...list].sort((a, b) => withStats(b).s.power - withStats(a).s.power);
   const [a, b] = [...new Set([...team, ...byPower])].slice(0, 2);
-  const wall = Array.from({ length: 24 }, (_, i) => list[i % list.length]);
+  return collageHTML(list, a, b);
+}
+let showcaseList = [];
+function collageHTML(list, a, b) {
+  const wall = Array.from({ length: 24 }, (_, i) => list[(i * 7) % list.length]);
   const face = (f, side) => `<div class="face ${side}"><div class="fpic">${pic(f)}</div><span class="fname">${esc(f.name)}</span></div>`;
   return `<div class="collage" aria-hidden="true">
 <div class="wall">${wall.map(f => `<div class="tile">${pic(f)}</div>`).join('')}</div>
@@ -949,6 +959,7 @@ document.addEventListener('submit', e => {
   render();
   settle();
   if (S.wallet && fighters().some(f => !f.demo && !f.p2)) refreshPower(true);
+  if (CONFIG.heroShowcase?.length) chain.showcase(CONFIG.heroShowcase).then(l => { showcaseList = l; if (view === 'home' && !live && fighters().filter(inHero).length < 2) render(); }).catch(() => {});
   setInterval(() => {
     document.querySelectorAll('.cd').forEach(el => (el.textContent = left(Number(el.dataset.to))));
     checkImages();
