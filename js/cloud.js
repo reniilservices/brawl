@@ -54,9 +54,9 @@ export async function pull() {
 export async function push(fighters, pods) {
   const c = await client();
   const now = new Date().toISOString();
+  // Level, XP, wins and losses are set by the server only, so they're not sent.
   if (fighters.length) must(await c.from('fighters').upsert(fighters.map(f => ({
-    owner: user.id, key: f.key, contract: f.contract, token_id: String(f.tokenId), data: f,
-    level: f.level, xp: f.xp, wins: f.wins || 0, losses: f.losses || 0, updated_at: now
+    owner: user.id, key: f.key, contract: f.contract, token_id: String(f.tokenId), data: f, updated_at: now
   })), { onConflict: 'owner,key' }));
   if (pods.length) must(await c.from('pods').upsert(pods.map(p => ({ owner: user.id, id: p.id, name: p.name, keys: p.keys, updated_at: now })), { onConflict: 'owner,id' }));
   const keep = pods.map(p => p.id);
@@ -64,6 +64,41 @@ export async function push(fighters, pods) {
   if (keep.length) del = del.not('id', 'in', `(${keep.map(k => `"${k}"`).join(',')})`);
   must(await del);
 }
+
+// ---------- game server (Edge Function) ----------
+export async function fn(action, body = {}) {
+  const c = await client();
+  const { data, error } = await c.functions.invoke('brawl', { body: { action, ...body } });
+  if (error) {
+    let msg = error.message;
+    try { const j = await error.context.json(); if (j?.error) msg = j.error; } catch {}
+    throw new Error(msg);
+  }
+  return data;
+}
+export const me = () => fn('me');
+export const tick = () => fn('tick');
+export async function vsOpen() {
+  const c = await client();
+  return must(await c.from('versus_entries').select('id,owner,size,stake,power,created_at').eq('status', 'open').neq('owner', user.id).order('created_at', { ascending: false }).limit(30));
+}
+export async function vsMine() {
+  const c = await client();
+  return must(await c.from('versus_entries').select('*').eq('owner', user.id).in('status', ['open', 'matched']).order('created_at', { ascending: false }).limit(5));
+}
+export async function match(id) {
+  const c = await client();
+  return must(await c.from('matches').select('*').eq('id', id).single());
+}
+export async function myTour(ids) {
+  const c = await client();
+  return must(await c.from('tour_entries').select('*').eq('owner', user.id).in('tournament_id', ids).order('created_at'));
+}
+export async function tourMatches(tid) {
+  const c = await client();
+  return must(await c.from('matches').select('*').eq('tournament_id', tid).order('round'));
+}
+export const uid = () => user?.id;
 
 // ---------- tournaments & Cup ----------
 export async function tourEnter(e, tournamentId) {

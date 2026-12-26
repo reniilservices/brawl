@@ -16,5 +16,12 @@ Phase 1 tables (applied as migrations `brawl_core_schema` and `cup_add_win_signe
 2. Authentication → URL Configuration → Site URL `https://brawlonpls.netlify.app`, and add Redirect URL `https://brawlonpls.netlify.app/**`.
 3. Optional: Authentication → Rate Limits → Web3 sign-ins per 5 minutes (default is fine to start).
 
-## Phase 2 (next)
-Edge Functions + a schedule to: match Versus entries, group tournament pods by power, run fights server-side with the same seeded battle code (`js/battle.js`), write `matches`, and award XP and Cup wins. Then an escrow contract for real entry fees.
+## Phase 2 (live): real players, fights on the server
+Edge Function `brawl` (`supabase/functions/brawl/`, run `tools/sync-function.sh` after changing `js/battle.js`, `js/stats.js` or `js/config.js`, then redeploy):
+- `vs_post`, `vs_cancel`, `vs_take`: real Versus. The fight runs on the server when someone takes an entry; both players replay it from the seed.
+- `tour_enter`: charges the entry and stores a server-built snapshot of the pod.
+- `tick` (every 5 minutes via pg_cron, and when players open Tourneys): when entries close, groups pods of 4 by power per tier (short groups are filled with computer pods that win no prizes), runs all 3 rounds, reveals one round every 20 minutes; when play ends, pays prizes, buyback/burn, XP and Cup wins.
+- Fighter base stats and skills are recomputed from NFT DNA on the server; level/XP/wins are server-only (players can't edit them); bonuses are capped at 30%.
+- Test balances (`balances`) live on the server for signed-in players. Tables added: balances, eco, tournaments.
+
+Next: verify NFT ownership on-chain on the server, live $BRAWL price on the server, then the escrow contract for real entry fees.

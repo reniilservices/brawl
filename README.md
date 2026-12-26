@@ -1,4 +1,4 @@
-# Brawl — MVP v0.9.0
+# Brawl — v1.0.0
 
 Styled in PulseChain colours: near-black base with the neon cyan → blue → purple → magenta → pink gradient from the PulseChain logo. Colours live in `css/brawl.css` (top of the file).
 
@@ -54,6 +54,10 @@ To test on your own computer: in this folder run `python -m http.server 8000`, t
 - Or take one of the open entries from other players: it uses the NFTs you picked (same number as the entry).
 - The winner takes 75% of both stakes (10% burned, 15% treasury). Free fights earn XP. Wins count for the Collection Cup.
 - Until online play launches, rivals and open entries are computer-run, and a posted entry is matched after 8–30 seconds.
+
+## Online play (Supabase)
+
+Signed-in players play **real players**: Versus entries are posted and taken by real people, tournaments group real pods every 3 hours, and every fight runs on the Brawl server (`supabase/functions/brawl/`) with the same seeded battle code as the game, so results can't be faked. Levels and XP are set by the server only; practice fights are just for fun. Players who don't sign in keep playing computer rivals on their device.
 
 ## Online save (Supabase)
 

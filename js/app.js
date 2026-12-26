@@ -52,24 +52,31 @@ let cloudTimer = 0, cloudLive = { counts: {}, countsAt: 0, cup: [], cupAt: 0 };
 function cloudSoon() {
   if (!cloud.signedIn()) return;
   clearTimeout(cloudTimer);
-  cloudTimer = setTimeout(() => cloud.push(fighters().filter(f => !f.demo), S.pods).catch(e => console.warn('Online save failed', e)), 2500);
+  cloudTimer = setTimeout(() => cloud.push(cloudFighters(), S.pods).catch(e => console.warn('Online save failed', e)), 2500);
 }
 async function cloudMerge() {
   const { fighters: rows, pods } = await cloud.pull();
   for (const r of rows) {
     const loc = S.fighters[r.key];
+    // The server sets levels and XP, so its numbers win.
     if (!loc) S.fighters[r.key] = { ...r.data, level: r.level, xp: r.xp, wins: r.wins, losses: r.losses };
-    else if (r.xp > (loc.xp || 0)) Object.assign(loc, { level: r.level, xp: r.xp, wins: r.wins, losses: r.losses });
+    else Object.assign(loc, { level: r.level, xp: r.xp, wins: r.wins, losses: r.losses });
   }
   for (const p of pods) if (!S.pods.some(x => x.id === p.id)) S.pods.push({ id: p.id, name: p.name, keys: p.keys });
   save(S);
-  await cloud.push(fighters().filter(f => !f.demo), S.pods);
+  await cloud.push(cloudFighters(), S.pods);
   render();
+}
+const cloudFighters = () => fighters().filter(f => !f.demo).map(f => ({ ...f, col: S.cols[f.contract] || null }));
+// Online balances live on the server.
+function onlineRefresh() {
+  if (!cloud.signedIn()) return Promise.resolve();
+  return cloud.me().then(r => { S.brawl = Number(r.balance.brawl); S.pls = Number(r.balance.pls); S.ecoOnline = r.eco; save(S); if (!live) render(); }).catch(() => {});
 }
 async function cloudLogin(provider) {
   if (!cloud.enabled() || !S.wallet) return;
   try {
-    if (await cloud.signIn(provider || chain.activeProvider(), S.wallet)) { await cloudMerge(); toast('Signed in: your fighters and progress now save online.'); }
+    if (await cloud.signIn(provider || chain.activeProvider(), S.wallet)) { await cloudMerge(); await onlineRefresh(); toast('Signed in: you now play real players online.'); }
   } catch (e) { toast(`Online save is off (${e.message}). Progress stays on this device.`); }
   render();
 }
@@ -139,12 +146,12 @@ function payToggle() {
   return `${priceLine()}<div class="seg" role="group" aria-label="Pay with"><button class="${S.payWith === 'PLS' ? 'on' : ''}" data-act="pay-with" data-c="PLS">Pay in PLS</button><button class="${S.payWith === 'BRAWL' ? 'on' : ''}" data-act="pay-with" data-c="BRAWL">Pay in $BRAWL · ${Math.round(FEES.brawlDiscount * 100)}% off</button></div>`;
 }
 function burnCard() {
-  const e = S.eco;
+  const o = cloud.signedIn() && S.ecoOnline, e = o ? { plsIn: Number(o.pls_in), bought: Number(o.bought), burned: Number(o.burned) } : S.eco;
   return `<section class="card"><h2 style="font-size:20px">Buyback &amp; burn <span class="muted" style="font-size:13px">(test)</span></h2>
 <div class="grid3" style="margin-top:6px"><div class="card dark"><div class="big" style="font-size:20px">${fmt(Math.round(e.plsIn))}</div><b style="font-size:11px">PLS used to buy $BRAWL</b></div>
 <div class="card dark"><div class="big" style="font-size:20px">${fmt(Math.round(e.bought))}</div><b style="font-size:11px">$BRAWL bought back</b></div>
 <div class="card dark"><div class="big" style="font-size:20px;color:var(--r)">${fmt(Math.round(e.burned))}</div><b style="font-size:11px">$BRAWL burned 🔥</b></div></div>
-<p class="muted" style="margin:6px 0 0">From the groups and fights you played in. Every pot: ${Math.round(FEES.split.prizes * 100)}% prizes, ${Math.round(FEES.split.burn * 100)}% burned, ${Math.round(FEES.split.treasury * 100)}% treasury. Treasury: ${B(S.treasury)}. ${isLive() ? 'Live price' : 'Test price'}: 1 $BRAWL = ${fmtRate(px.rate)} PLS.</p></section>`;
+<p class="muted" style="margin:6px 0 0">${o ? 'All players, from real online fights.' : 'From the groups and fights you played in.'} Every pot: ${Math.round(FEES.split.prizes * 100)}% prizes, ${Math.round(FEES.split.burn * 100)}% burned, ${Math.round(FEES.split.treasury * 100)}% treasury. Treasury: ${B(S.treasury)}. ${isLive() ? 'Live price' : 'Test price'}: 1 $BRAWL = ${fmtRate(px.rate)} PLS.</p></section>`;
 }
 
 // ---------- pods ----------
@@ -175,7 +182,10 @@ function imgTag(urls, dna, cls, hints) {
   if (!list.length) return dna ? lostArt(dna, cls, hints) : '<span class="noimg">Art offline</span>';
   return `<img src="${esc(list[0])}" alt="" referrerpolicy="no-referrer" data-t="0" data-alt="${esc(JSON.stringify(list.slice(1)))}"${dna ? ` data-dna="${esc(dna)}" data-cls="${esc(cls)}" data-h="${esc(JSON.stringify(hints || {}))}"` : ''}>`;
 }
+// A stand-in DNA for fighters that have none (server computer pods): same name, same portrait.
+const fakeDna = t => { let h = ''; let x = 2166136261; for (let i = 0; i < 64; i++) { x = Math.imul(x ^ (String(t).charCodeAt(i % String(t).length || 0) || 7) ^ i, 16777619) >>> 0; h += (x & 255).toString(16).padStart(2, '0'); } return h.slice(0, 64); };
 function pic(f, cls = '') {
+  if (!f.dna) f = { ...f, dna: fakeDna(f.key || f.name || 'brawl'), cls: f.cls || 'Warrior' };
   const urls = [...(f.images || []), f.image].filter(Boolean);
   const hints = traitHints(f.traits);
   return `<div class="pic ${cls}">${urls.length ? imgTag(urls, f.dna, f.cls, hints) : f.demo || /^(bot|demo):/.test(String(f.contract)) ? fighterSVG(f.dna, f.cls) : lostArt(f.dna, f.cls, hints)}</div>`;
@@ -255,7 +265,7 @@ const VIEWS = {
 ${ok ? '' : `<p class="card dark" style="margin:0;font-weight:800">Every fight needs a PulseChain NFT. ${fighters().length ? 'Add one to your team in Roster.' : 'Connect a wallet below to bring yours.'}</p>`}
 <section class="sec"><h2>Fight now</h2>
   <div class="grid2">
-    <button class="mode" data-act="quick" ${ok ? '' : 'disabled'}><span class="big">Practice</span><small>One fight, no stakes</small><b>Free · XP only</b></button>
+    <button class="mode" data-act="quick" ${ok ? '' : 'disabled'}><span class="big">Practice</span><small>Against the computer</small><b>Free · just for fun</b></button>
     <button class="mode" data-act="go" data-v="versus"><span class="big">Versus</span><small>1v1 · 2v2 · 3v3</small><b>${S.vs.open ? 'Waiting…' : 'Find a rival'}</b></button>
     <button class="mode" data-act="go" data-v="tour"><span class="big">Tourney</span><small>Every 3 hours</small><b>From ${P(FEES.tiers[0].pls)}</b></button>
     <button class="mode" data-act="go" data-v="cup"><span class="big">Cup</span><small>Collection leaderboard</small><b>Weekly prize</b></button>
@@ -334,12 +344,14 @@ ${f.traits?.length ? `<section class="card"><h2 style="font-size:22px">Traits</h
 </div>
 ${r.mvp ? `<section class="card dark"><b style="color:var(--y);font-size:12px">${won ? 'MVP' : 'Best on your side'}</b><div class="big" style="font-size:24px">${esc(r.mvp.name)}</div><div class="muted">${r.mvp.kos} knockouts · ${fmt(r.mvp.dmg)} damage</div></section>` : ''}
 ${r.levelUps?.length ? `<p class="card" style="margin:0;font-weight:800">Level up: ${r.levelUps.map(esc).join(', ')}</p>` : ''}
-<p class="muted" style="margin:0">${won ? 'This win counts for your collections in the Collection Cup.' : ''} ${r.tour ? 'XP and $BRAWL are paid when the tournament finishes.' : r.vs ? (r.vs.paid ? `Winner takes ${B(r.vs.payout)}. ${Math.round(FEES.split.burn * 100)}% of the pot was bought back and burned, ${Math.round(FEES.split.treasury * 100)}% went to the treasury.` : 'Free versus fights earn XP.') : 'Practice fights earn XP only.'}</p>
+<p class="muted" style="margin:0">${won ? 'This win counts for your collections in the Collection Cup.' : ''} ${r.tour ? 'XP and $BRAWL are paid when the tournament finishes.' : r.online ? `XP is added by the server${r.tour ? '' : ' straight away'}.` + (r.vs?.paid ? ` Winner takes ${B(r.vs.payout)}.` : '') : r.vs ? (r.vs.paid ? `Winner takes ${B(r.vs.payout)}. ${Math.round(FEES.split.burn * 100)}% of the pot was bought back and burned, ${Math.round(FEES.split.treasury * 100)}% went to the treasury.` : 'Free versus fights earn XP.') : 'Practice fights are just for fun: XP comes from real fights.'}</p>
 <div class="row">${r.tour ? `<button class="btn" data-act="go" data-v="tour">Back to tournament</button>` : r.vs ? `<button class="btn alt" data-act="go" data-v="home">Home</button><button class="btn" data-act="go" data-v="versus">Versus again</button>` : `<button class="btn alt" data-act="go" data-v="home">Home</button><button class="btn" data-act="quick">Practice again</button>`}</div>`;
   },
 
   tour() {
-    const now = Date.now(), tn = tourneyAt(now), mine = (S.tour[tn.id]?.entries) || [];
+    const now = Date.now(), tn = tourneyAt(now), online = cloud.signedIn();
+    if (online) tourOnlineLoad(tn);
+    const mine = online ? (tourOn.entries[tn.start] || []).map(e => ({ ...e, podId: e.pod_id, podName: e.pod_name, online: true })) : ((S.tour[tn.id]?.entries) || []);
     const entered = new Map(mine.filter(e => e.podId).map(e => [e.podId, tierOf(e.tier).name]));
     const tier = tierOf(S.tier), fldT = field(tn.id, mine.filter(e => (e.tier || 'bronze') === tier.id).length, tier.id);
     const head = tn.phase === 'entry' ? ['Entries open', 'Entries close in', tn.entryEnds]
@@ -363,21 +375,22 @@ ${r.levelUps?.length ? `<p class="card" style="margin:0;font-weight:800">Level u
 </div>
 ${podsCard(tn, entered)}
 ${burnCard()}
-${mine.length ? `<section class="sec"><h2>Your entries (${mine.length})</h2><div class="list" style="gap:12px">${mine.map((e, i) => entryCard(tn, e, i, mine.length)).join('')}</div></section>` : tn.phase === 'entry' ? '' : `<p class="card" style="margin:0">You're not in this tournament. ${tn.phase === 'play' ? 'Entries for the next one open' : 'The next one opens'} at ${clock(tn.nextStart)}.</p>`}
+${mine.length ? `<section class="sec"><h2>Your entries (${mine.length})</h2><div class="list" style="gap:12px">${mine.map((e, i) => online ? entryCardOnline(tn, e) : entryCard(tn, e, i, mine.length)).join('')}</div></section>` : tn.phase === 'entry' ? '' : `<p class="card" style="margin:0">You're not in this tournament. ${tn.phase === 'play' ? 'Entries for the next one open' : 'The next one opens'} at ${clock(tn.nextStart)}.</p>`}
 <section class="card"><h2 style="font-size:20px">Today (your time)</h2>${today(now).map(t => {
   const st = t.id < tn.id ? 'Done' : t.id === tn.id ? (tn.phase === 'entry' ? 'Entries open' : tn.phase === 'play' ? 'Playing' : 'Cooldown') : 'Upcoming';
   const n = S.tour[t.id]?.entries?.length || 0;
   return `<div class="kv"><span><b>${clock(t.start)}</b> · entries ${clock(t.start)}–${clock(t.entryEnds)}, play to ${clock(t.playEnds)}${n ? ` · you: ${n}` : ''}</span><b style="${t.id === tn.id ? 'color:var(--r)' : ''}">${st}</b></div>`; }).join('')}</section>
-${S.tourHist.length ? `<section class="card"><h2 style="font-size:20px">Your results</h2>${S.tourHist.slice(0, 8).map(h => `<div class="kv"><span>${esc(h.when)} · ${esc(h.team)}</span><b>${h.refund ? 'Refunded' : ['1st', '2nd', '3rd', '4th'][h.place] + ' · +' + fmt(h.payout)}</b></div>`).join('')}</section>` : ''}
+${online ? tourHistOnline(tn) : ''}${!online && S.tourHist.length ? `<section class="card"><h2 style="font-size:20px">Your results</h2>${S.tourHist.slice(0, 8).map(h => `<div class="kv"><span>${esc(h.when)} · ${esc(h.team)}</span><b>${h.refund ? 'Refunded' : ['1st', '2nd', '3rd', '4th'][h.place] + ' · +' + fmt(h.payout)}</b></div>`).join('')}</section>` : ''}
 <section class="card"><h2 style="font-size:20px">How it works</h2>
 <div class="kv"><span>Every 3 hours: 1 hour to enter, 1 hour of play (a round every 20 minutes), then 1 hour cooldown.</span></div>
 <div class="kv"><span>A pod is 3 of your NFTs. Build as many pods as you have NFTs for (10 NFTs = 3 pods), then enter each pod yourself in one tier: ${FEES.tiers.map(t => `${t.name} ${P(t.pls)}`).join(', ')}. Paying in $BRAWL is ${Math.round(FEES.brawlDiscount * 100)}% cheaper.</span></div>
 <div class="kv"><span>When entries close, your pod is matched with 3 other players' pods of similar power. Each round it fights one of them: 3 points for a win, 1 for a loss.</span></div>
 <div class="kv"><span>Pods are matched within their tier. PLS entries are swapped to $BRAWL. Each group's pot: ${Math.round(FEES.split.prizes * 100)}% prizes in $BRAWL (1st ${Math.round(FEES.places[0] * 100)}%, 2nd ${Math.round(FEES.places[1] * 100)}%, 3rd ${Math.round(FEES.places[2] * 100)}%, 4th ${Math.round(FEES.places[3] * 100)}%), ${Math.round(FEES.split.burn * 100)}% bought-back $BRAWL burned, ${Math.round(FEES.split.treasury * 100)}% treasury.</span></div></section>
-<p class="muted" style="margin:0">Rivals are computer-run until online play launches.</p>`;
+<p class="muted" style="margin:0">${online ? 'Online: real players. Groups that are short of players are filled with computer pods of similar power; they win no prizes.' : 'Offline: rivals are computer-run. Connect a wallet and sign in to play real players.'}</p>`;
   },
 
   versus() {
+    if (cloud.signedIn()) return versusOnline();
     const open = S.vs.open, all = fighters();
     if (!vsPick) vsPick = [...teamF(), ...all.filter(f => !S.team.includes(f.key))].slice(0, vsSize).map(f => f.key);
     const sel = vsPick.map(k => S.fighters[k]).filter(Boolean), board = vsBoard();
@@ -610,9 +623,8 @@ async function quickFight() {
   const seed = `practice:${S.wallet || 'guest'}:${Date.now()}`;
   const [opp] = await botTeams(seed, 1, teamPower(t), avgLevel(t), t.length);
   playBattle(t, opp, seed, res => {
-    const won = res.winner === 'A';
-    const r = rewardTeam(won);
-    S.last = { won, points: 0, xp: r.xp, rounds: res.rounds, opp: opp.player, title: 'Practice fight', mvp: mvpFor(res, won), levelUps: r.ups };
+    const won = res.winner === 'A';   // practice is just for fun: no XP (levels come from real fights)
+    S.last = { won, points: 0, xp: 0, rounds: res.rounds, opp: opp.player, title: 'Practice fight', mvp: mvpFor(res, won), levelUps: [] };
     persist(); view = 'results'; render();
   });
 }
@@ -622,6 +634,74 @@ function mvpFor(res, won) {
   res.events.forEach(e => e.hits.forEach(h => { dmg[e.actor] = (dmg[e.actor] || 0) + h.dmg; if (h.ko) kos[e.actor] = (kos[e.actor] || 0) + 1; }));
   const best = res.units.filter(u => u.side === 'A').sort((a, b) => (dmg[b.id] || 0) - (dmg[a.id] || 0))[0];
   return best ? { name: best.name, dmg: dmg[best.id] || 0, kos: kos[best.id] || 0 } : null;
+}
+
+// ---------- versus (online: real players, fights run on the server) ----------
+const vsOn = { board: [], boardAt: 0, mine: null, mineAt: 0, seen: new Set() };
+function vsOnlineLoad(force) {
+  const now = Date.now();
+  if (force || now - vsOn.boardAt > 8e3) { vsOn.boardAt = now; cloud.vsOpen().then(b => { const ch = JSON.stringify(b) !== JSON.stringify(vsOn.board); vsOn.board = b; if (ch && view === 'versus' && !live) render(); }).catch(() => {}); }
+  if (force || now - vsOn.mineAt > 5e3) { vsOn.mineAt = now; cloud.vsMine().then(list => {
+    const open = list.find(e => e.status === 'open') || null;
+    const done = list.find(e => e.status === 'matched' && e.match_id && !vsOn.seen.has(e.id) && !(S.vsSeen || []).includes(e.id));
+    const ch = (open?.id || null) !== (vsOn.mine?.id || null); vsOn.mine = open;
+    if (done && !live) { vsOn.seen.add(done.id); S.vsSeen = [...(S.vsSeen || []).slice(-30), done.id]; persist();
+      cloud.match(done.match_id).then(m => { const won = m.winner === 'A', pot = done.paid ? Math.round(fullBrawl(tierOf(done.stake)) * 2 * FEES.split.prizes) : 0;
+        toast('A rival took your Versus entry. Watch the fight!'); replay(m, 'A', `Versus ${done.size}v${done.size}`, { vs: { paid: done.paid, payout: won ? pot : 0 } }); }).catch(() => {}); }
+    else if (ch && view === 'versus' && !live) render();
+  }).catch(() => {}); }
+}
+const stakeName = st => st === 'free' ? 'Free' : tierOf(st).name + ' · ' + priceOf(tierOf(st));
+function versusOnline() {
+  vsOnlineLoad();
+  const all = fighters(), mine = vsOn.mine;
+  if (!vsPick) vsPick = [...teamF(), ...all.filter(f => !S.team.includes(f.key))].slice(0, vsSize).map(f => f.key);
+  const sel = vsPick.map(k => S.fighters[k]).filter(Boolean);
+  return `<section class="win" style="text-align:left;padding:18px 16px"><span class="tag">Versus · online</span>
+  <h1 style="font-size:40px;margin-top:6px">${mine ? 'Waiting for a rival' : 'Find a rival'}</h1>
+  <p>Real players only. Post an entry and wait for someone to take it, or take an open entry. Fights run on the Brawl server.</p></section>
+${mine ? `<section class="card" style="display:flex;flex-direction:column;gap:8px">
+  <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:20px">${mine.size}v${mine.size}</b><span class="chip dark">${mine.paid ? tierOf(mine.stake).name + ' · ' + paidLabel(mine.paid) : 'Free'}</span></div>
+  <div class="grid3">${mine.snap.map(m => `<div class="mini" style="pointer-events:none">${pic(m.f)}<b>${esc(m.f.name)}</b><span>power ${m.s.power}</span></div>`).join('')}</div>
+  <p style="margin:0;font-weight:800"><span class="pulse-dot"></span> Waiting for a real player… <span class="cd-up" data-from="${Date.parse(mine.created_at)}">${upFor(Date.parse(mine.created_at))}</span></p>
+  <p class="muted" style="margin:0">You can close Brawl: the fight runs when someone takes it, and you'll see it next time you open Versus.</p>
+  <button class="btn alt" data-act="vso-cancel" data-id="${esc(mine.id)}">Cancel entry${mine.paid ? ' · refund ' + paidLabel(mine.paid) : ''}</button></section>`
+  : `<section class="card" style="display:flex;flex-direction:column;gap:10px">
+  <h2 style="font-size:22px">Post an entry</h2>
+  <div class="seg" role="group" aria-label="Fight size">${[1, 2, 3].map(n => `<button class="${vsSize === n ? 'on' : ''}" data-act="vs-size" data-n="${n}" ${all.length < n ? 'disabled' : ''}>${n}v${n}</button>`).join('')}</div>
+  <div class="seg" role="group" aria-label="Stake">${CONFIG.versus.stakes.map(st => `<button class="${vsStake === st ? 'on' : ''}" data-act="vs-stake" data-n="${st}">${st === 'free' ? 'Free' : tierOf(st).name + '<br><span style="font-weight:600;font-size:12px">' + priceOf(tierOf(st)) + '</span>'}</button>`).join('')}</div>
+  ${payToggle()}
+  <div class="grid3">${Array.from({ length: vsSize }, (_, i) => sel[i] ? `<button class="mini" data-act="vs-pick" data-k="${esc(sel[i].key)}">${pic(sel[i])}<b>${esc(sel[i].name)}</b><span>Tap to remove</span></button>` : '<div class="empty">Pick below</div>').join('')}</div>
+  <button class="btn" data-act="vso-post" ${sel.length !== vsSize || (vsStake !== 'free' && !canPay(tierOf(vsStake))) ? 'disabled' : ''}>Post ${vsSize}v${vsSize} entry${vsStake !== 'free' ? ' · ' + priceOf(tierOf(vsStake)) : ''}</button>
+  <details><summary style="cursor:pointer;font-weight:800">Choose NFTs (${sel.length}/${vsSize})</summary><div class="list" style="margin-top:8px">${all.map(f => { const on = vsPick.includes(f.key), { s } = withStats(f);
+    return `<button class="item ${on ? 'on' : ''}" data-act="vs-pick" data-k="${esc(f.key)}">${pic(f)}<span><span class="nm">${esc(f.name)}</span><br><span class="tag">${f.cls}</span> <span style="font-size:12px;font-weight:800">${on ? 'Picked' : 'Lv ' + f.level}</span></span><span class="pw">${s.power}</span></button>`; }).join('') || '<p class="muted">Register NFTs in Roster first.</p>'}</div></details>
+</section>`}
+<section class="sec"><h2>Open entries from players</h2>
+<div class="list">${vsOn.board.map(e => `<div class="item" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="nm">Player</span> <span class="tag">${e.size}v${e.size}</span><br><span style="font-size:12px;font-weight:800">${stakeName(e.stake)} · power ${fmt(e.power)}</span></span>
+<button class="btn" style="min-height:40px;font-size:14px" data-act="vso-take" data-id="${esc(e.id)}" ${all.length < e.size || (e.stake !== 'free' && !canPay(tierOf(e.stake))) ? 'disabled' : ''}>Fight</button></div>`).join('') || '<p class="card dark" style="margin:0">No players waiting right now. Post an entry: when someone takes it, the fight runs even if you\'ve left.</p>'}</div>
+<p class="muted" style="margin:0">Taking an entry uses the NFTs you picked above. The fight is decided on the server, then played back here.</p></section>
+${burnCard()}`;
+}
+async function vsoPost() {
+  const list = vsPicked(vsSize); if (!list) return toast(`Pick ${vsSize} NFT${vsSize > 1 ? 's' : ''} first.`);
+  try { const r = await cloud.fn('vs_post', { size: vsSize, stake: vsStake, keys: list.map(f => f.key), cur: S.payWith }); vsOn.mine = r.entry; toast('Entry posted. Waiting for a real player.'); onlineRefresh(); }
+  catch (e) { toast(e.message); }
+  render();
+}
+async function vsoCancel(id) {
+  try { await cloud.fn('vs_cancel', { id }); vsOn.mine = null; toast('Entry cancelled and refunded.'); onlineRefresh(); } catch (e) { toast(e.message); }
+  render();
+}
+async function vsoTake(id) {
+  const e = vsOn.board.find(x => x.id === id); if (!e) return toast('That entry was taken.');
+  const list = vsPicked(e.size);
+  if (!list) { vsSize = e.size; vsPick = vsPick ? vsPick.slice(0, e.size) : null; render(); return toast(`This is a ${e.size}v${e.size}: pick ${e.size} NFT${e.size > 1 ? 's' : ''} above, then tap Fight.`); }
+  try {
+    const r = await cloud.fn('vs_take', { id, keys: list.map(f => f.key), cur: S.payWith });
+    const paid = e.stake === 'free' ? null : (S.payWith === 'BRAWL' ? { cur: 'BRAWL', amt: brawlPrice(tierOf(e.stake)) } : { cur: 'PLS', amt: tierOf(e.stake).pls });
+    vsOn.boardAt = 0;
+    replay(r.match, 'B', `Versus ${e.size}v${e.size}`, { vs: { paid, payout: r.match.winner === 'B' ? r.payout : 0 } });
+  } catch (err) { toast(err.message); vsOnlineLoad(true); }
 }
 
 // ---------- versus ----------
@@ -686,6 +766,7 @@ async function vsFight(entry, rivalName, k = 0.92 + Math.random() * 0.16) {
 }
 // Your posted entry gets matched (computer-run rival until online play).
 function vsTick() {
+  if (cloud.signedIn()) { if (view === 'versus' || vsOn.mine) vsOnlineLoad(); return; }
   const o = S.vs.open;
   document.querySelectorAll('.cd-up').forEach(el => (el.textContent = upFor(Number(el.dataset.from))));
   if (!o || live || Date.now() < o.matchAt) return;
@@ -727,6 +808,7 @@ ${tn.phase === 'cooldown' ? `<p class="card dark" style="margin:0;font-weight:80
 </div>`;
 }
 async function enterTourney(podId, checked = false) {
+  if (cloud.signedIn()) return enterTourneyOnline(podId);
   const tn = tourneyAt(), p = pods().find(x => x.id === podId);
   if (tn.phase !== 'entry') return toast('Entries are closed. The next tournament opens at ' + clock(tn.nextStart) + '.');
   if (!p || p.f.length !== POD) return toast(`A pod needs exactly ${POD} NFTs. Edit it first.`);
@@ -738,15 +820,60 @@ async function enterTourney(podId, checked = false) {
   const paid = pay(tier);
   const snap = p.f.map(withStats).map(m => ({ f: JSON.parse(JSON.stringify(m.f)), s: m.s }));
   rec.entries.push({ eid: `${S.wallet || 'guest'}-${Date.now().toString(36)}`, podId: p.id, podName: p.name, tier: tier.id, paid, rate: px.rate, keys: [...p.keys], snap, power: teamPower(p.f), settled: false });
-  if (cloud.signedIn()) { cloud.tourEnter(rec.entries[rec.entries.length - 1], tn.id).then(() => { cloudLive.countsAt = 0; }).catch(() => {}); }
   persist(); toast(`${p.name} entered in ${tier.name} (${paidLabel(paid)}). Matching starts at ${clock(tn.entryEnds)}.`); render();
+}
+const tourOn = { at: 0, tickAt: 0, entries: {}, matches: {} };
+function tourOnlineLoad(tn) {
+  const now = Date.now();
+  if (now - tourOn.tickAt > 60e3) { tourOn.tickAt = now; cloud.tick().catch(() => {}); }
+  if (now - tourOn.at < 15e3) return;
+  tourOn.at = now;
+  const ids = [0, 1, 2, 3, 4, 5, 6, 7].map(i => tn.start - i * 3 * 3600e3);
+  cloud.myTour(ids).then(async list => {
+    const by = {}; list.forEach(e => (by[e.tournament_id] = [...(by[e.tournament_id] || []), e]));
+    const ms = {}; for (const t of Object.keys(by)) if (by[t].some(e => e.status !== 'entered')) ms[t] = await cloud.tourMatches(Number(t)).catch(() => []);
+    const ch = JSON.stringify([by, ms]) !== JSON.stringify([tourOn.entries, tourOn.matches]);
+    tourOn.entries = by; tourOn.matches = ms;
+    if (ch && view === 'tour' && !live) render();
+  }).catch(() => {});
+}
+function entryCardOnline(tn, e) {
+  const tier = tierOf(e.tier), names = e.snap.map(m => esc(m.f.name)).join(', ');
+  const head = `<b>${esc(e.pod_name || 'Pod')}</b> <span class="tag">${tier.name}</span> <span class="muted">· ${paidLabel(e.paid)}</span><div class="muted">${names}</div>`;
+  if (e.status === 'entered') return `<div class="card">${head}<p class="muted" style="margin:6px 0 0">Matched with other players' pods when entries close at ${clock(tn.entryEnds)}.</p></div>`;
+  const ms = (tourOn.matches[e.tournament_id] || []).filter(m => m.a_entry === e.id || m.b_entry === e.id);
+  const rows = [1, 2, 3].map(r => {
+    const m = ms.find(x => x.round === r), at = tn.playStarts + (r - 1) * 20 * 6e4;
+    if (!m) return `<div class="kv"><span>Round ${r}</span><b>at ${clock(at)}</b></div>`;
+    const meA = m.a_entry === e.id, won = (m.winner === 'A') === meA, opp = (meA ? m.b_label : m.a_label) || 'Rival';
+    return `<div class="kv"><span>Round ${r} vs ${esc(opp)}: <b style="color:${won ? 'var(--y)' : 'var(--r)'}">${won ? 'Won' : 'Lost'}</b></span><button class="chip" data-act="tour-watch" data-t="${e.tournament_id}" data-m="${esc(m.id)}" data-e="${esc(e.id)}">Watch</button></div>`;
+  }).join('');
+  const final = ms.length >= 3 && e.place !== null ? `<p style="margin:6px 0 0;font-weight:800">Finished ${['1st', '2nd', '3rd', '4th'][e.place]} · ${e.points} pts · ${e.payout > 0 ? '+' + B(e.payout) + (e.status === 'settled' ? ' paid' : ' (paid when the hour ends)') : 'no prize'}</p>` : '';
+  return `<div class="card">${head}${rows}${final}</div>`;
+}
+function tourHistOnline(tn) {
+  const old = Object.entries(tourOn.entries).filter(([t]) => Number(t) !== tn.start).flatMap(([, l]) => l).filter(e => e.status === 'settled').slice(-8).reverse();
+  if (!old.length) return '';
+  return `<section class="card"><h2 style="font-size:20px">Your results</h2>${old.map(e => `<div class="kv"><span>${clock(Number(e.tournament_id))} · ${tierOf(e.tier).name} · ${esc(e.pod_name || 'Pod')}</span><b>${['1st', '2nd', '3rd', '4th'][e.place] ?? '–'} · +${fmt(e.payout || 0)}</b></div>`).join('')}</section>`;
+}
+async function enterTourneyOnline(podId) {
+  const tn = tourneyAt(), p = pods().find(x => x.id === podId), tier = tierOf(S.tier);
+  if (tn.phase !== 'entry') return toast('Entries are closed. The next tournament opens at ' + clock(tn.nextStart) + '.');
+  if (!p || p.f.length !== POD) return toast(`A pod needs exactly ${POD} NFTs. Edit it first.`);
+  try {
+    const r = await cloud.fn('tour_enter', { tier: tier.id, pod_id: p.id, pod_name: p.name, keys: p.keys, cur: S.payWith });
+    tourOn.entries[tn.start] = [...(tourOn.entries[tn.start] || []), r.entry]; cloudLive.countsAt = 0;
+    toast(`${p.name} entered in ${tier.name} (${paidLabel(r.entry.paid)}). Matching starts at ${clock(tn.entryEnds)}.`);
+    onlineRefresh();
+  } catch (e) { toast(e.message); }
+  render();
 }
 function liveCountLine(tn) {
   if (!cloud.enabled()) return '';
-  if (Date.now() - cloudLive.countsAt > 30e3) { cloudLive.countsAt = Date.now(); cloud.tourCounts(tn.id).then(c => { const ch = JSON.stringify(c) !== JSON.stringify(cloudLive.counts[tn.id]); cloudLive.counts[tn.id] = c; if (ch && view === 'tour' && !live) render(); }).catch(() => {}); }
+  if (Date.now() - cloudLive.countsAt > 30e3) { cloudLive.countsAt = Date.now(); cloud.tourCounts(tn.start).then(c => { const ch = JSON.stringify(c) !== JSON.stringify(cloudLive.counts[tn.id]); cloudLive.counts[tn.id] = c; if (ch && view === 'tour' && !live) render(); }).catch(() => {}); }
   const c = cloudLive.counts[tn.id]; if (!c) return '';
   const n = (c.bronze || 0) + (c.silver || 0) + (c.gold || 0);
-  return `<br><span class="muted">Live: ${fmt(n)} real pod${n === 1 ? '' : 's'} from players online (rivals are computer-run until online play launches)</span>`;
+  return `<br><span class="muted">Live: ${fmt(n)} real pod${n === 1 ? '' : 's'} from players online</span>`;
 }
 function podsCard(tn, entered) {
   const list = pods(), canNew = freeFighters().length >= POD, open = tn.phase === 'entry';
@@ -820,6 +947,21 @@ async function watchRound(id, eid, r) {
     const won = m.w === 0;
     S.last = { won, points: won ? 3 : 1, xp: 0, rounds: m.res.rounds, opp: other.player, title: `Tournament ${clock(tourneyById(Number(id)).start)} · round ${r + 1}`, mvp: mvpFor(res, won), levelUps: [], tour: true, round: r + 1 };
     view = 'results'; render();
+  } };
+  view = 'battle'; render(); step();
+}
+// Replays a fight the server already ran: same seed + same snapshots = same fight.
+function replay(m, side, title, extra = {}) {
+  const r0 = simulate(m.a_snap, m.b_snap, m.seed);
+  if (r0.winner !== m.winner) console.warn('Replay differs from server result', m.id);
+  const mineA = side === 'A', res = mineA ? r0 : flip(r0);
+  const A = mineA ? m.a_snap : m.b_snap, Bs = mineA ? m.b_snap : m.a_snap;
+  const opp = (mineA ? m.b_label : m.a_label) || 'Rival player';
+  live = { res, A, B: Bs, opp, i: 0, speed: 1, onDone: () => {
+    const won = res.winner === 'A';
+    S.last = { won, points: extra.tour ? (won ? 3 : 1) : 0, xp: won ? CONFIG.xp.win : CONFIG.xp.loss, rounds: r0.rounds, opp, title, mvp: mvpFor(res, won), levelUps: [], tour: extra.tour, round: extra.round, vs: extra.vs, online: true };
+    persist(); view = 'results'; render();
+    onlineRefresh(); cloudMerge().catch(() => {});
   } };
   view = 'battle'; render(); step();
 }
@@ -952,7 +1094,7 @@ document.addEventListener('click', async e => {
   }
   else if (a === 'quick') quickFight();
   else if (a === 'tour-enter') enterTourney(b.dataset.p);
-  else if (a === 'tour-enter-all') { const tn = tourneyAt(), done = new Set((S.tour[tn.id]?.entries || []).map(e => e.podId)); (async () => { if (!(await quoteOk())) return; for (const p of pods().filter(p => p.f.length === POD && !done.has(p.id))) { if (!canPay(tierOf(S.tier))) break; await enterTourney(p.id, true); } })(); }
+  else if (a === 'tour-enter-all') { const tn = tourneyAt(), done = new Set((cloud.signedIn() ? (tourOn.entries[tn.start] || []).map(e => e.pod_id) : (S.tour[tn.id]?.entries || []).map(e => e.podId))); (async () => { if (!(await quoteOk())) return; for (const p of pods().filter(p => p.f.length === POD && !done.has(p.id))) { if (!canPay(tierOf(S.tier))) break; await enterTourney(p.id, true); } })(); }
   else if (a === 'price') { refreshPrice(true).then(render); }
   else if (a === 'tier') { S.tier = b.dataset.t; persist(); render(); }
   else if (a === 'pay-with') { S.payWith = b.dataset.c; persist(); render(); }
@@ -960,6 +1102,10 @@ document.addEventListener('click', async e => {
   else if (a === 'vs-stake') { vsStake = b.dataset.n; render(); }
   else if (a === 'vs-pick') { if (!vsPick) vsPick = []; const k = b.dataset.k, i = vsPick.indexOf(k); if (i >= 0) vsPick.splice(i, 1); else if (vsPick.length >= vsSize) return toast(`A ${vsSize}v${vsSize} uses ${vsSize} NFT${vsSize > 1 ? 's' : ''}. Remove one first.`); else vsPick.push(k); render(); }
   else if (a === 'vs-post') vsPost();
+  else if (a === 'vso-post') vsoPost();
+  else if (a === 'vso-cancel') vsoCancel(b.dataset.id);
+  else if (a === 'vso-take') vsoTake(b.dataset.id);
+  else if (a === 'tour-watch') { const m = tourOn.matches[b.dataset.t]?.find(x => x.id === b.dataset.m); if (m) replay(m, m.a_entry === b.dataset.e ? 'A' : 'B', `Tournament ${clock(Number(b.dataset.t))} · round ${m.round}`, { tour: true, round: m.round }); }
   else if (a === 'vs-cancel') vsCancel();
   else if (a === 'vs-take') vsTake(b.dataset.id);
   else if (a === 'pod-new') { podEdit = { id: null, keys: [] }; view = 'pod'; render(); window.scrollTo(0, 0); }
@@ -1008,7 +1154,7 @@ document.addEventListener('submit', e => {
   render();
   settle();
   if (S.wallet && fighters().some(f => !f.demo && !f.p2)) refreshPower(true);
-  if (S.wallet && cloud.enabled()) cloud.resume(S.wallet).then(ok => ok && cloudMerge()).catch(() => {});
+  if (S.wallet && cloud.enabled()) cloud.resume(S.wallet).then(ok => ok && cloudMerge().then(onlineRefresh)).catch(() => {});
   if (CONFIG.heroShowcase?.length) chain.showcase(CONFIG.heroShowcase).then(l => { showcaseList = l; if (view === 'home' && !live && fighters().filter(inHero).length < 2) render(); }).catch(() => {});
   setInterval(() => {
     document.querySelectorAll('.cd').forEach(el => (el.textContent = left(Number(el.dataset.to))));
