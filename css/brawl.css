@@ -291,3 +291,23 @@ button,.btn,.chip{touch-action:manipulation;-webkit-tap-highlight-color:transpar
 .wpick-row .wpick-go{margin-left:auto;color:var(--y)}
 .wico{display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;background:var(--pc);color:#fff;border-radius:6px;font-size:14px}
 .wpick-note{margin:0;font-size:13px;color:var(--m)}
+
+/* New pod button: big, gradient, glowing */
+.btn-pod{position:relative;overflow:hidden;display:inline-flex;align-items:center;gap:10px;min-height:52px;padding:0 22px;border:0;cursor:pointer;
+  font:800 18px/1 Inter,sans-serif;color:#fff;letter-spacing:.02em;text-transform:uppercase;text-shadow:0 1px 2px rgba(0,0,0,.45);
+  background:linear-gradient(100deg,#00def9,#2b6bff,#ac0ded,#f40b74,#ac0ded,#2b6bff,#00def9);background-size:300% 100%;
+  box-shadow:0 0 0 2px rgba(255,255,255,.12),0 0 22px rgba(172,13,237,.55),0 0 44px rgba(244,11,116,.25);
+  animation:podflow 4s linear infinite,podglow 2s ease-in-out infinite;transition:transform .15s}
+.btn-pod::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 35%,rgba(255,255,255,.45) 50%,transparent 65%);transform:translateX(-120%);animation:podshine 2.8s ease-in-out infinite}
+.btn-pod:hover{transform:translateY(-2px) scale(1.03)}
+.btn-pod:active{transform:scale(.97)}
+.btn-pod:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.btn-pod .plus{display:grid;place-items:center;flex:none;width:30px;height:30px;font:800 26px/1 Inter,sans-serif;background:rgba(7,6,12,.35);box-shadow:inset 0 0 0 2px rgba(255,255,255,.35)}
+.btn-pod.big{width:100%;min-height:92px;justify-content:center;font-size:clamp(22px,4vw,30px);font-family:Anton,Impact,sans-serif;font-weight:400;letter-spacing:.04em}
+.btn-pod.big .plus{width:56px;height:56px;font-size:44px}
+.btn-pod.big{margin:4px 0}
+.btn-pod.big small{display:block;margin-top:6px;font:700 13px/1.2 Inter,sans-serif;text-transform:none;letter-spacing:0;opacity:.9;text-align:left}
+@keyframes podflow{to{background-position:300% 0}}
+@keyframes podglow{50%{box-shadow:0 0 0 2px rgba(255,255,255,.2),0 0 34px rgba(0,222,249,.6),0 0 64px rgba(244,11,116,.4)}}
+@keyframes podshine{60%,100%{transform:translateX(120%)}}
+@media (prefers-reduced-motion:reduce){.btn-pod,.btn-pod::after{animation:none}}

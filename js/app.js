@@ -935,11 +935,11 @@ function podsCard(tn, entered) {
   const banner = open
     ? `<div class="card dark" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span><span class="pulse-dot"></span><b>${fmt(fld.total)} pod${fld.total === 1 ? '' : 's'} entered</b> by players so far<br><span class="muted">${entered.size} of them yours · entries close in <span class="cd" data-to="${tn.entryEnds}">${left(tn.entryEnds)}</span></span></span></div>`
     : `<div class="card dark"><b>${fmt(fld.total)} pod${fld.total === 1 ? '' : 's'}</b> from players are in the ${clock(tn.start)} tournament${tn.phase === 'play' ? ' (playing now)' : ' (finished)'}.<br><span class="muted">Next tournament: ${opens}</span></div>`;
-  return `<section class="sec"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2>Your pods (${list.length}/${maxPods()})</h2>${canNew ? '<button class="chip" data-act="pod-new">+ New pod</button>' : ''}</div>
+  return `<section class="sec"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><h2>Your pods (${list.length}/${maxPods()})</h2>${canNew && list.length ? '<button class="btn-pod" data-act="pod-new"><span class="plus">+</span>New pod</button>' : ''}</div>
 ${banner}
 ${open && ready.length > 1 ? `<button class="btn y" style="width:100%" data-act="tour-enter-all" ${!canPay(tier, ready.length) ? 'disabled' : ''}>Enter all ${ready.length} pods in ${tier.name} · ${S.payWith === 'BRAWL' ? B(brawlPrice(tier) * ready.length) : P(tier.pls * ready.length)}</button>` : ''}
-${list.length ? `<div class="list" style="gap:12px">${list.map(row).join('')}</div>` : `<p class="card" style="margin:0">${fighters().length >= POD ? `Build a pod of ${POD} NFTs, then enter it.` : `You need at least ${POD} NFT fighters to build a pod. Register more in Roster.`}</p>`}
-<p class="muted" style="margin:0">Enter each pod yourself while entries are open (the first hour of each 3-hour cycle). Every pod is matched with other players' pods when entries close; a pod that can't be matched is refunded.</p></section>`;
+${list.length ? `<div class="list" style="gap:12px">${list.map(row).join('')}</div>` : (canNew ? `<button class="btn-pod big" data-act="pod-new"><span class="plus">+</span><span>Build a pod<small>Pick ${POD} NFT fighters, then enter the tournament</small></span></button>` : `<p class="card" style="margin:0">${fighters().length >= POD ? `Build a pod of ${POD} NFTs, then enter it.` : `You need at least ${POD} NFT fighters to build a pod. Register more in Roster.`}</p>`)}
+<p class="muted" style="margin:0">Enter each pod yourself while entries are open (the first hour of each 3-hour cycle). Every pod is matched with other players' pods when entries close${FEES.paidLive ? "; a pod that can't be matched is refunded" : ''}.</p></section>`;
 }
 
 // Pays out finished tournaments: refunds, prizes, XP, Cup wins.
