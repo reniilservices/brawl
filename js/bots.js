@@ -18,21 +18,6 @@ export const BOT_PLAYERS = ['SaucerKing', 'PeacockMaxi', 'HexHodler', 'FloorSwee
 
 // Demo NFTs let people try Brawl where a wallet can't be read (inside Claude,
 // or with no wallet installed). They are clearly marked and never earn real $BRAWL.
-const DEMO = [
-  { c: 'Neon Peacocks', name: 'Peacock #142', traits: [{ trait_type: 'Armor', value: 'Gold Armor' }, { trait_type: 'Eyes', value: 'Calm' }] },
-  { c: 'Shadow Ninjas', name: 'Ninja #33', traits: [{ trait_type: 'Face', value: 'Mask' }, { trait_type: 'Weapon', value: 'Katana' }] },
-  { c: 'Gray Visitors', name: 'Gray #808', traits: [{ trait_type: 'Eyes', value: 'Laser' }, { trait_type: 'Aura', value: 'Cosmic' }] },
-  { c: 'Street Bums', name: 'Bum #1207', traits: [{ trait_type: 'Hand', value: 'Bat' }] }
-];
-export async function demoNFTs() {
-  const out = [];
-  for (const [i, d] of DEMO.entries()) {
-    const f = await makeFighter({ contract: 'demo:' + d.c, tokenId: [142, 33, 808, 1207][i], meta: { name: d.name, attributes: d.traits }, collection: d.c });
-    f.demo = true;
-    out.push(f);
-  }
-  return out;
-}
 
 async function botFighter(R, level) {
   const c = BOT_COLLECTIONS[Math.floor(R() * BOT_COLLECTIONS.length)];
@@ -71,19 +56,3 @@ export async function botTeams(seed, count, myPower, myLevel, size = 3) {
 }
 
 // Simulated Collection Cup rivals: wins grow through the week.
-export function cupRivals(week) {
-  const now = new Date(), day = (now.getUTCDay() + 6) % 7, frac = (day + now.getUTCHours() / 24) / 7;
-  const R = rng('cup:' + week);
-  return BOT_COLLECTIONS.map(c => {
-    const wins = Math.round((120 + R() * 380) * Math.max(0.05, frac));
-    // a few of the collection's NFTs, ranked by wins (computer-run sample)
-    let leftWins = wins; const nfts = [];
-    for (let i = 0; i < 6 && leftWins > 0; i++) {
-      const w = i === 5 ? leftWins : Math.max(1, Math.round(leftWins * (0.25 + R() * 0.2)));
-      leftWins -= w;
-      const id = 1 + Math.floor(R() * 9999);
-      nfts.push({ key: `bot:${c.name}:${id}`, contract: 'bot:' + c.name, tokenId: String(id), name: `${c.name.split(' ')[1] || c.name} #${id}`, wins: w, dna: Array.from({ length: 32 }, () => Math.floor(R() * 256).toString(16).padStart(2, '0')).join(''), cls: ['Warrior', 'Tank', 'Assassin', 'Mage'][Math.floor(R() * 4)], image: '', power: 240 + Math.floor(R() * 90) });
-    }
-    return { name: c.name, wins, buyers: Math.round(R() * 40), bot: true, nfts };
-  });
-}

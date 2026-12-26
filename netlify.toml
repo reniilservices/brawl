@@ -18,3 +18,13 @@
   for = "/js/vendor/*"
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
+
+# The game lives at /play (play.html); the landing page is the site root.
+[[redirects]]
+  from = "/play"
+  to = "/play.html"
+  status = 200
+[[redirects]]
+  from = "/play/*"
+  to = "/play.html"
+  status = 200

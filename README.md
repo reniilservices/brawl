@@ -1,4 +1,4 @@
-# Brawl — v1.0.0
+# Brawl — v1.1.0
 
 Styled in PulseChain colours: near-black base with the neon cyan → blue → purple → magenta → pink gradient from the PulseChain logo. Colours live in `css/brawl.css` (top of the file).
 
@@ -54,6 +54,11 @@ To test on your own computer: in this folder run `python -m http.server 8000`, t
 - Or take one of the open entries from other players: it uses the NFTs you picked (same number as the entry).
 - The winner takes 75% of both stakes (10% burned, 15% treasury). Free fights earn XP. Wins count for the Collection Cup.
 - Until online play launches, rivals and open entries are computer-run, and a posted entry is matched after 8–30 seconds.
+
+## Site layout
+
+- `/` (`index.html`, `css/landing.css`): landing page with Play links.
+- `/play` (`play.html`): the game. Netlify serves `/play` from `play.html` (see `netlify.toml`); the installed app opens straight into the game.
 
 ## Online play (Supabase)
 

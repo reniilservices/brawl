@@ -8,7 +8,7 @@ import { raceSeries, drawRace } from './race.js';
 import * as wallet from './wallet.js';
 import * as cloud from './cloud.js';
 import { load, save, weekId, cacheGet, cacheSet } from './store.js';
-import { demoNFTs, botTeams, cupRivals, BOT_PLAYERS } from './bots.js';
+import { botTeams, BOT_PLAYERS } from './bots.js';
 import { rng } from './battle.js';
 import * as chain from './chain.js';
 import { imageCandidates } from './images.js';
@@ -28,6 +28,9 @@ let podEdit = null;
 let refreshing = false;
 S.vs = S.vs || { open: null, taken: [] };
 S.pls = S.pls ?? CONFIG.fees.demoPLS;                 // test PLS balance
+// Demo NFTs were removed: clear any left in older saves.
+Object.keys(S.fighters || {}).forEach(k => { if (S.fighters[k]?.demo) delete S.fighters[k]; });
+S.team = (S.team || []).filter(k => S.fighters[k]); delete S.demo;
 S.payWith = S.payWith || 'PLS';                       // how entries are paid: PLS or BRAWL
 S.tier = S.tier || 'bronze';                          // tournament tier being entered
 S.eco = S.eco || { plsIn: 0, bought: 0, burned: 0 };  // buyback & burn tracker (test)   // versus: your posted entry and board entries you took
@@ -48,6 +51,13 @@ function persist() {
 function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2600); }
 
 // ---------- online save ----------
+function signInCard(what) {
+  const btn = !S.wallet ? '<button class="btn" data-act="connect">Connect wallet</button>'
+    : cloud.enabled() ? '<button class="btn" data-act="cloud-in">Sign in to play online (free signature)</button>' : '';
+  return `<section class="card" style="display:flex;flex-direction:column;gap:8px"><h2 style="font-size:22px">Play real players</h2>
+<p style="margin:0">${what} are played online against real players. Connect your wallet and sign a free message (no gas, nothing moves) to join.</p>${btn}
+<p class="muted" style="margin:0">Want to try first? Practice fights against the computer work without signing in.</p></section>`;
+}
 let cloudTimer = 0, cloudLive = { counts: {}, countsAt: 0, cup: [], cupAt: 0 };
 function cloudSoon() {
   if (!cloud.signedIn()) return;
@@ -274,7 +284,7 @@ ${ok ? '' : `<p class="card dark" style="margin:0;font-weight:800">Every fight n
 <section class="sec">
   <div style="display:flex;justify-content:space-between;align-items:baseline"><h2>Your team</h2><button class="chip" data-act="go" data-v="roster">Edit</button></div>
   <div class="grid3">${[0, 1, 2].map(i => t[i] ? `<button class="mini" data-act="fighter" data-k="${esc(t[i].key)}">${pic(t[i])}<b>${esc(t[i].name)}</b><span>${t[i].cls} · ${withStats(t[i]).s.power}</span></button>` : `<button class="empty" data-act="go" data-v="roster">${fighters().length ? 'Add NFT' : 'Empty'}</button>`).join('')}</div>
-  <p class="muted" style="margin:8px 0 0">${t.length ? `Team power ${p}. Opponents are matched to your power, so you can fight with 1, 2 or 3 NFTs. A full team of 3 gives you more skills to work with.` : 'No fighters yet.'}${S.demo ? ' You are using demo NFTs: test only, they never earn real $BRAWL.' : ''}</p>
+  <p class="muted" style="margin:8px 0 0">${t.length ? `Team power ${p}. Opponents are matched to your power, so you can fight with 1, 2 or 3 NFTs. A full team of 3 gives you more skills to work with.` : 'No fighters yet.'}</p>
 </section>
 ${S.wallet ? '' : walletCard()}
 ${iosHint()}`;
@@ -353,7 +363,7 @@ ${r.levelUps?.length ? `<p class="card" style="margin:0;font-weight:800">Level u
     if (online) tourOnlineLoad(tn);
     const mine = online ? (tourOn.entries[tn.start] || []).map(e => ({ ...e, podId: e.pod_id, podName: e.pod_name, online: true })) : ((S.tour[tn.id]?.entries) || []);
     const entered = new Map(mine.filter(e => e.podId).map(e => [e.podId, tierOf(e.tier).name]));
-    const tier = tierOf(S.tier), fldT = field(tn.id, mine.filter(e => (e.tier || 'bronze') === tier.id).length, tier.id);
+    const tier = tierOf(S.tier), rc = realCounts(tn), nT = rc[tier.id] || 0, fldT = { total: nT, pods: Math.ceil(nT / 4) };
     const head = tn.phase === 'entry' ? ['Entries open', 'Entries close in', tn.entryEnds]
       : tn.phase === 'play' ? [`Round ${tn.roundsOpen} of 3`, tn.roundsOpen < 3 ? `Round ${tn.roundsOpen + 1} in` : 'Results in', tn.roundsOpen < 3 ? tn.roundAt(tn.roundsOpen) : tn.playEnds]
       : ['Finished', 'Next tournament opens in', tn.nextStart];
@@ -371,9 +381,9 @@ ${r.levelUps?.length ? `<p class="card" style="margin:0;font-weight:800">Level u
 <div class="grid3">
   <div class="card"><div class="big" style="font-size:26px">${fmt(fldT.total)}</div><b style="font-size:12px">${tier.name} pods${tn.phase === 'entry' ? ' so far' : ''}</b></div>
   <div class="card"><div class="big" style="font-size:26px">${fmt(fldT.pods)}</div><b style="font-size:12px">Groups of 4</b></div>
-  <div class="card"><div class="big" style="font-size:22px">${fmt(Math.round(fldT.pods * CONFIG.podSize * fullBrawl(tier) * FEES.split.prizes))}</div><b style="font-size:12px">$BRAWL prizes</b></div>
+  <div class="card"><div class="big" style="font-size:22px">${fmt(Math.round(nT * fullBrawl(tier) * FEES.split.prizes))}</div><b style="font-size:12px">$BRAWL prizes</b></div>
 </div>
-${podsCard(tn, entered)}
+${online ? podsCard(tn, entered) : signInCard('Tournaments')}
 ${burnCard()}
 ${mine.length ? `<section class="sec"><h2>Your entries (${mine.length})</h2><div class="list" style="gap:12px">${mine.map((e, i) => online ? entryCardOnline(tn, e) : entryCard(tn, e, i, mine.length)).join('')}</div></section>` : tn.phase === 'entry' ? '' : `<p class="card" style="margin:0">You're not in this tournament. ${tn.phase === 'play' ? 'Entries for the next one open' : 'The next one opens'} at ${clock(tn.nextStart)}.</p>`}
 <section class="card"><h2 style="font-size:20px">Today (your time)</h2>${today(now).map(t => {
@@ -391,6 +401,7 @@ ${online ? tourHistOnline(tn) : ''}${!online && S.tourHist.length ? `<section cl
 
   versus() {
     if (cloud.signedIn()) return versusOnline();
+    return `<section class="win" style="text-align:left;padding:18px 16px"><span class="tag">Versus</span><h1 style="font-size:40px;margin-top:6px">Find a rival</h1><p>1v1, 2v2 or 3v3 against real players.</p></section>${signInCard('Versus fights')}`;
     const open = S.vs.open, all = fighters();
     if (!vsPick) vsPick = [...teamF(), ...all.filter(f => !S.team.includes(f.key))].slice(0, vsSize).map(f => f.key);
     const sel = vsPick.map(k => S.fighters[k]).filter(Boolean), board = vsBoard();
@@ -434,25 +445,26 @@ ${burnCard()}`;
   },
 
   cup() {
-    const myNfts = Object.values(S.cup.nfts || {});
-    const mine = Object.entries(S.cup.collections).map(([c, v]) => ({ name: v.name, contract: c, wins: v.wins, buyers: S.forms[c]?.recentBuyers ?? 0, me: true, nfts: myNfts.filter(n => n.contract === c) }));
-    // your wins add to the same collection's total
-    const rivals = cupRivals(S.cup.week).map(r => { const m = mine.find(x => x.name === r.name); return m ? { ...r, wins: r.wins + m.wins, buyers: Math.max(r.buyers, m.buyers), me: true, yours: m.wins, contract: m.contract, nfts: [...r.nfts, ...m.nfts] } : r; });
-    const rows = [...mine.filter(m => !rivals.some(r => r.name === m.name)).map(m => ({ ...m, yours: m.wins })), ...rivals].sort((a, b) => b.wins - a.wins);
+    // Real wins from every signed-in player this week, grouped by collection.
+    cupLiveCard();
+    const by = {};
+    (cloudLive.cup || []).forEach(n => { const c = by[n.contract] || (by[n.contract] = { name: n.collection || 'Unknown collection', contract: n.contract, wins: 0, buyers: S.forms[n.contract]?.recentBuyers ?? 0, nfts: [], me: false, yours: 0 });
+      const mine = !!S.fighters[n.nft_key]; c.wins += n.wins; if (mine) { c.me = true; c.yours += n.wins; }
+      c.nfts.push({ key: n.nft_key, contract: n.contract, tokenId: n.token_id, name: n.name || '#' + n.token_id, image: n.image, images: n.image ? [n.image] : [], wins: n.wins, power: n.power, cls: S.fighters[n.nft_key]?.cls || '', mine }); });
+    const rows = Object.values(by).sort((a, b) => b.wins - a.wins);
     return `
 <section class="win" style="text-align:left;padding:20px 16px">
   <h1 style="font-size:40px">Collection Cup</h1>
   <p>Week ${esc(S.cup.week.split('-W')[1])} · every win by an NFT fighter counts for its collection</p>
 </section>
-${cupLiveCard()}
-<p class="muted" style="margin:0">Tap a collection to see its NFTs ranked by Cup points, and where to buy them.</p>
+${rows.length ? '<p class="muted" style="margin:0">Real wins from all players this week. Tap a collection to see its NFTs ranked by Cup points, and where to buy them.</p>' : `<section class="card dark"><b>No wins yet this week</b><p class="muted" style="margin:4px 0 0">Every real Versus or tournament win counts for its collection. ${cloud.signedIn() ? 'Win a fight to put yours on the board.' : 'Connect your wallet and sign in to compete.'}</p></section>`}
 <div class="table"><div class="tr head"><span>#</span><span>Collection</span><span class="n">Wins</span><span class="n">Buyers</span></div>
 ${rows.slice(0, 12).map((r, k) => {
-  const list = r.nfts.map(n => ({ ...n, power: n.mine && S.fighters[n.key] ? withStats(S.fighters[n.key]).s.power : n.power || 0 })).sort((a, b) => cupScore(b) - cupScore(a) || b.wins - a.wins).slice(0, 10);
+  const list = r.nfts.map(n => ({ ...n, power: n.power || (S.fighters[n.key] ? withStats(S.fighters[n.key]).s.power : 0) })).sort((a, b) => cupScore(b) - cupScore(a) || b.wins - a.wins).slice(0, 10);
   const colLink = realNFT(r.contract) ? CONFIG.markets.map(m => `<a class="chip" href="${esc(m.collection.replace('{contract}', r.contract))}" target="_blank" rel="noopener">Collection on ${esc(m.name)}</a>`).join('') : '';
   return `<details class="cupc ${r.me ? 'me' : ''}"><summary class="tr ${r.me ? 'me' : ''}"><b>${k + 1}</b><span><b>${esc(r.name)}</b>${r.me ? `<br><span style="font-size:12px">Your collection · ${r.yours} of these wins are yours</span>` : ''}</span><span class="n">${fmt(r.wins)}</span><span class="n">${r.buyers}</span></summary>
   <div class="nftrank">${colLink ? `<div class="links" style="margin-bottom:4px">${colLink}</div>` : ''}
-  ${list.length ? list.map((n, i) => `<div class="nr"><b class="rk">${i + 1}</b>${pic(n)}<span><b>${esc(n.name)}</b><br><span class="muted"><b style="color:var(--y)">${fmt(cupScore(n))} pts</b> · ${n.wins} wins · power ${n.power || '–'} · ${n.cls}${n.mine ? ' · yours' : ''}</span>${buyLinks(n) || `<br><span class="muted">${String(n.contract).startsWith('demo:') ? 'Demo NFT: not for sale' : 'Computer-run sample: not for sale'}</span>`}</span></div>`).join('') : '<p class="muted" style="margin:0">No wins recorded for single NFTs yet.</p>'}
+  ${list.length ? list.map((n, i) => `<div class="nr"><b class="rk">${i + 1}</b>${pic(n)}<span><b>${esc(n.name)}</b><br><span class="muted"><b style="color:var(--y)">${fmt(cupScore(n))} pts</b> · ${n.wins} wins · power ${n.power || '–'} · ${n.cls}${n.mine ? ' · yours' : ''}</span>${buyLinks(n) || `<br><span class="muted">Not for sale</span>`}</span></div>`).join('') : '<p class="muted" style="margin:0">No wins recorded for single NFTs yet.</p>'}
   </div></details>`; }).join('')}</div>
 <section class="card"><h2 style="font-size:20px">How prizes work</h2>
 <div class="kv"><span>Every win by an NFT fighter counts for its collection.</span></div>
@@ -489,7 +501,7 @@ function walletCard() {
 <p class="muted" style="margin:6px 0 0">${CONFIG.walletConnectProjectId ? 'Works with phone wallets (Internet Money, MetaMask, Trust, Rabby and more) and browser wallets.' : 'Uses your browser wallet.'}</p>
 <p class="muted" style="margin:10px 0 6px">No wallet here? Paste an address to look around.</p>
 <form data-form="addr" class="row"><input class="addr" id="addr" placeholder="0x…" autocomplete="off" spellcheck="false" aria-label="Wallet address"><button class="btn alt" type="submit">Use address</button></form>
-${S.demo ? '' : `<p class="muted" style="margin:10px 0 6px">Just want to see how it plays?</p><button class="btn alt" data-act="demo" style="width:100%">Try with demo NFTs</button>`}
+
 </section>`;
 }
 
@@ -526,7 +538,7 @@ const heroBurst = () => `<svg viewBox="0 0 400 200" preserveAspectRatio="xMidYMi
 // ---------- Collection Cup ----------
 function cupLiveCard() {
   if (!cloud.enabled()) return '';
-  if (Date.now() - cloudLive.cupAt > 60e3) { cloudLive.cupAt = Date.now(); cloud.cupTop(S.cup.week).then(r => { const ch = JSON.stringify(r) !== JSON.stringify(cloudLive.cup); cloudLive.cup = r || []; if (ch && view === 'cup' && !live) render(); }).catch(() => {}); }
+  if (Date.now() - cloudLive.cupAt > 60e3) { cloudLive.cupAt = Date.now(); cloud.cupTop(S.cup.week, 300).then(r => { const ch = JSON.stringify(r) !== JSON.stringify(cloudLive.cup); cloudLive.cup = r || []; if (ch && view === 'cup' && !live) render(); }).catch(() => {}); }
   const rows = cloudLive.cup;
   if (!rows.length) return `<section class="card dark"><b>Live leaderboard</b><p class="muted" style="margin:4px 0 0">No real wins yet this week. Sign in with your wallet and win a fight to put your collection on the board.</p></section>`;
   return `<section class="card dark"><b>Live leaderboard: all players this week</b>
@@ -868,17 +880,16 @@ async function enterTourneyOnline(podId) {
   } catch (e) { toast(e.message); }
   render();
 }
-function liveCountLine(tn) {
-  if (!cloud.enabled()) return '';
+// Real pod counts per tier for a tournament (public, no sign-in needed).
+function realCounts(tn) {
+  if (!cloud.enabled()) return {};
   if (Date.now() - cloudLive.countsAt > 30e3) { cloudLive.countsAt = Date.now(); cloud.tourCounts(tn.start).then(c => { const ch = JSON.stringify(c) !== JSON.stringify(cloudLive.counts[tn.id]); cloudLive.counts[tn.id] = c; if (ch && view === 'tour' && !live) render(); }).catch(() => {}); }
-  const c = cloudLive.counts[tn.id]; if (!c) return '';
-  const n = (c.bronze || 0) + (c.silver || 0) + (c.gold || 0);
-  return `<br><span class="muted">Live: ${fmt(n)} real pod${n === 1 ? '' : 's'} from players online</span>`;
+  return cloudLive.counts[tn.id] || {};
 }
 function podsCard(tn, entered) {
   const list = pods(), canNew = freeFighters().length >= POD, open = tn.phase === 'entry';
   const mineAll = S.tour[tn.id]?.entries || [], tier = tierOf(S.tier);
-  const fld = { total: FEES.tiers.reduce((a, t) => a + field(tn.id, mineAll.filter(e => (e.tier || 'bronze') === t.id).length, t.id).total, 0) };
+  const rc = realCounts(tn), fld = { total: (rc.bronze || 0) + (rc.silver || 0) + (rc.gold || 0) };
   const ready = list.filter(p => p.f.length === POD && !entered.has(p.id));
   const opens = `Entries open ${clock(tn.nextStart)} · <span class="cd" data-to="${tn.nextStart}">${left(tn.nextStart)}</span>`;
   const enterBtn = p => {
@@ -895,8 +906,8 @@ function podsCard(tn, entered) {
   ${p.f.length === POD ? '' : `<p class="muted" style="margin:0">Needs ${POD} NFTs to enter.</p>`}
 </div>`;
   const banner = open
-    ? `<div class="card dark" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span><span class="pulse-dot"></span><b>${fmt(fld.total)} pods entered</b> by all players so far${liveCountLine(tn)}<br><span class="muted">${entered.size} of them yours · entries close in <span class="cd" data-to="${tn.entryEnds}">${left(tn.entryEnds)}</span></span></span></div>`
-    : `<div class="card dark"><b>${fmt(fld.total)} pods</b> from all players are in the ${clock(tn.start)} tournament${tn.phase === 'play' ? ' (playing now)' : ' (finished)'}.<br><span class="muted">Next tournament: ${opens}</span></div>`;
+    ? `<div class="card dark" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span><span class="pulse-dot"></span><b>${fmt(fld.total)} pod${fld.total === 1 ? '' : 's'} entered</b> by players so far<br><span class="muted">${entered.size} of them yours · entries close in <span class="cd" data-to="${tn.entryEnds}">${left(tn.entryEnds)}</span></span></span></div>`
+    : `<div class="card dark"><b>${fmt(fld.total)} pod${fld.total === 1 ? '' : 's'}</b> from players are in the ${clock(tn.start)} tournament${tn.phase === 'play' ? ' (playing now)' : ' (finished)'}.<br><span class="muted">Next tournament: ${opens}</span></div>`;
   return `<section class="sec"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2>Your pods (${list.length}/${maxPods()})</h2>${canNew ? '<button class="chip" data-act="pod-new">+ New pod</button>' : ''}</div>
 ${banner}
 ${open && ready.length > 1 ? `<button class="btn y" style="width:100%" data-act="tour-enter-all" ${!canPay(tier, ready.length) ? 'disabled' : ''}>Enter all ${ready.length} pods in ${tier.name} · ${S.payWith === 'BRAWL' ? B(brawlPrice(tier) * ready.length) : P(tier.pls * ready.length)}</button>` : ''}
@@ -1134,11 +1145,6 @@ document.addEventListener('click', async e => {
   else if (a === 'register') { const n = S.found.find(x => x.contract === b.dataset.c && x.tokenId === b.dataset.t); if (n) register([n]); }
   else if (a === 'register-all') { const regd = new Set(Object.keys(S.fighters)); register(S.found.filter(n => !regd.has(`${n.contract}:${n.tokenId}`)).slice(0, 40)); }
   else if (a === 'forms') refreshPower();
-  else if (a === 'demo') {
-    for (const f of await demoNFTs()) S.fighters[f.key] = f;
-    S.demo = true; S.team = Object.keys(S.fighters).filter(k => S.fighters[k].demo).slice(0, 3);
-    persist(); toast('Demo NFTs added. Test only: they never earn real $BRAWL.'); render();
-  }
 });
 document.addEventListener('submit', e => {
   const f = e.target.closest('[data-form=addr]'); if (!f) return;

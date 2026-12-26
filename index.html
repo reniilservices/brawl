@@ -3,26 +3,120 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Brawl: PulseChain NFT auto-battler</title>
+<meta name="description" content="Brawl turns your PulseChain NFTs into fighters. Fight real players in Versus and tournaments every 3 hours, and push your collection up the weekly Collection Cup.">
 <meta name="theme-color" content="#07060c">
+<meta property="og:title" content="Brawl: your PulseChain NFTs are fighters now">
+<meta property="og:description" content="Connect your wallet, build pods of 3 NFTs and fight real players. Tournaments every 3 hours. Built on PulseChain.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="icons/icon-512.png">
+<meta name="twitter:card" content="summary">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Brawl">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cdefs%3E%3ClinearGradient id=%22g%22 x1=%220%22 y1=%220%22 x2=%221%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%2300def9%22/%3E%3Cstop offset=%22.5%22 stop-color=%22%23ac0ded%22/%3E%3Cstop offset=%221%22 stop-color=%22%23f40b74%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22url(%23g)%22/%3E%3Ctext x=%2216%22 y=%2224%22 text-anchor=%22middle%22 font-family=%22Impact,sans-serif%22 font-size=%2222%22 fill=%22white%22%3EB%3C/text%3E%3C/svg%3E">
-<title>Brawl</title>
-<meta name="claude:search" content="Brawl, a 3v3 auto-battler game where PulseChain NFTs become fighters. Connect a wallet or try demo NFTs, build pods of three NFTs, fight versus matches and tournaments every three hours, watch battles as racing line charts, and push your collection up the weekly Collection Cup. Works on desktop and installs on phones. Dark arena in PulseChain colours: neon cyan, blue, purple, magenta and pink gradients on near-black.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/brawl.css">
+<link rel="stylesheet" href="css/landing.css">
 </head>
 <body>
-<div id="app" class="app">
-  <header class="top"><div class="logo">BRAWL<b>.</b></div></header>
-  <main class="screen"><p class="loading">Loading the arena…</p></main>
-</div>
-<div id="toast" class="toast" role="status" aria-live="polite"></div>
-<script type="module" src="js/app.js"></script>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <a class="logo" href="./" aria-label="Brawl home">BRAWL<b>.</b></a>
+  <nav aria-label="Sections"><a href="#how">How it works</a><a href="#modes">Modes</a><a href="#power">Power</a><a href="#token">$BRAWL</a><a href="#faq">FAQ</a></nav>
+  <a class="btn" href="play">Play now</a>
+</header>
+
+<main id="main">
+<section class="hero">
+  <div class="hero-copy">
+    <span class="kicker">PulseChain NFT auto-battler</span>
+    <h1>Your NFTs are<br><span class="grad">fighters now.</span></h1>
+    <p class="lead">Connect your wallet and every PulseChain NFT you hold becomes a fighter, with stats read from the chain. Build pods of three, fight real players in Versus and tournaments every three hours, and push your collection up the weekly Collection Cup.</p>
+    <div class="cta"><a class="btn big" href="play">Play Brawl</a><a class="btn ghost big" href="#how">How it works</a></div>
+    <p class="note">Free to try: practice fights work without signing in.</p>
+  </div>
+  <div class="hero-art" id="poster" aria-hidden="true"></div>
+</section>
+
+<section class="strip" aria-label="At a glance">
+  <div><b>1v1 · 2v2 · 3v3</b><span>Versus against real players</span></div>
+  <div><b>Every 3 hours</b><span>Tournaments in Bronze, Silver, Gold</span></div>
+  <div><b>Weekly</b><span>Collection Cup leaderboard</span></div>
+  <div><b>Any NFT</b><span>Every ERC-721 on PulseChain can fight</span></div>
+</section>
+
+<section id="how" class="sec">
+  <h2>How it works</h2>
+  <div class="steps">
+    <article><span class="num">1</span><h3>Connect</h3><p>Connect a wallet (MetaMask, Rabby, ZKX, Internet Money and more) and sign one free message. No gas, nothing moves.</p></article>
+    <article><span class="num">2</span><h3>Register</h3><p>Brawl reads your NFTs from PulseChain. Each one gets locked base stats from its DNA, a class from its traits, and a Power bonus from on-chain facts.</p></article>
+    <article><span class="num">3</span><h3>Build pods</h3><p>Group your NFTs into pods of three. Ten NFTs make three pods. Enter each pod in a tournament, or fight 1v1, 2v2 or 3v3 in Versus.</p></article>
+    <article><span class="num">4</span><h3>Fight</h3><p>Every fight runs on the Brawl server and plays back as a racing line chart: the first line to 2.00× knocks the other team out.</p></article>
+  </div>
+</section>
+
+<section id="modes" class="sec">
+  <h2>Game modes</h2>
+  <div class="cards">
+    <article class="card"><h3>Versus</h3><p>Post an entry or take one from another player. The fight runs the moment someone takes it, even if you've left, and both players watch the same fight.</p></article>
+    <article class="card"><h3>Tournaments</h3><p>Every three hours: one hour to enter, one hour of play with a round every 20 minutes, one hour of cooldown. Your pod meets three others of similar power.</p></article>
+    <article class="card"><h3>Collection Cup</h3><p>Every win counts for the NFT's collection. Each week the board shows which collections are fighting back, with links to buy their NFTs.</p></article>
+    <article class="card"><h3>Practice</h3><p>Fight the computer any time, no wallet sign-in needed. Just for fun: levels and XP come from real fights.</p></article>
+  </div>
+</section>
+
+<section id="power" class="sec split">
+  <div>
+    <h2>Power from the chain, not from hype</h2>
+    <p>Most NFT games rank by recent sales, which punishes the very collections that need a second life. Brawl's Power bonus needs no trading at all.</p>
+    <p class="muted">The bonus is capped at 30%, so skill and team choice still matter.</p>
+  </div>
+  <ul class="facts">
+    <li><b>Rarity</b><span>OpenRarity score within its own collection</span></li>
+    <li><b>Genesis</b><span>Early token numbers</span></li>
+    <li><b>Veteran</b><span>How long ago it was minted</span></li>
+    <li><b>OG</b><span>When the collection launched</span></li>
+    <li><b>Scarcity</b><span>Smaller supply counts for more</span></li>
+    <li><b>Community</b><span>Number of holders, minus whale concentration</span></li>
+  </ul>
+</section>
+
+<section id="token" class="sec">
+  <h2>$BRAWL</h2>
+  <div class="cards three">
+    <article class="card"><h3>Enter in PLS or $BRAWL</h3><p>Tiers of 25,000, 50,000 and 100,000 PLS. Paying in $BRAWL costs 10% less.</p></article>
+    <article class="card"><h3>Buyback &amp; burn</h3><p>PLS entries are swapped to $BRAWL. Every pot is split 75% prizes, 10% burned, 15% treasury.</p></article>
+    <article class="card"><h3>Prizes in $BRAWL</h3><p>Group winners and Versus winners are paid in $BRAWL, at the price locked when they entered.</p></article>
+  </div>
+  <p class="muted center">$BRAWL hasn't launched yet. Until it does, the game uses test balances, and nothing you win has real value.</p>
+</section>
+
+<section id="faq" class="sec faq">
+  <h2>FAQ</h2>
+  <details><summary>Do I need to buy anything to play?</summary><p>No. Any PulseChain NFT you already hold can fight, and practice fights are free.</p></details>
+  <details><summary>Is it safe to connect my wallet?</summary><p>Brawl only reads your address and asks you to sign a free sign-in message. It never asks you to approve spending or move tokens.</p></details>
+  <details><summary>Which NFTs work?</summary><p>Any ERC-721 NFT on PulseChain. If an NFT's picture is no longer hosted online, it fights with a "Lost art" portrait drawn from its traits.</p></details>
+  <details><summary>Can I play on my phone?</summary><p>Yes. Brawl works in any mobile browser, and you can add it to your home screen to use it like an app. Open it in your wallet app's browser, or connect a phone wallet.</p></details>
+  <details><summary>Can people cheat?</summary><p>Fights run on the Brawl server with a recorded seed, so every result can be replayed and checked. Levels and XP are set by the server only.</p></details>
+  <details><summary>When does $BRAWL launch?</summary><p>Not announced yet. Follow the game for news.</p></details>
+</section>
+
+<section class="final">
+  <h2>Bring your NFTs back to life.</h2>
+  <a class="btn big" href="play">Play Brawl</a>
+</section>
+</main>
+
+<footer class="foot">
+  <span class="logo small">BRAWL<b>.</b></span>
+  <span>Built on PulseChain · <a href="play">Play</a> · <a href="#faq">FAQ</a></span>
+  <span class="muted">Brawl is a game. Nothing here is financial advice.</span>
+</footer>
+
+<script type="module">
+  import { posterSVG } from './js/body.js';
+  document.getElementById('poster').innerHTML = posterSVG();
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
 </body>
 </html>

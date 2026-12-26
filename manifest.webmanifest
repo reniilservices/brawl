@@ -2,7 +2,7 @@
   "name": "Brawl — PulseChain NFT auto-battler",
   "short_name": "Brawl",
   "description": "Turn your PulseChain NFTs into fighters: versus fights, tournaments every 3 hours and the weekly Collection Cup.",
-  "start_url": "./",
+  "start_url": "./play",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
