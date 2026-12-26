@@ -19,6 +19,19 @@
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
 
+# One address for everyone: the old Netlify address forwards to the custom domain,
+# so wallet sign-in always uses brawlonpulse.xyz.
+[[redirects]]
+  from = "https://brawlonpls.netlify.app/*"
+  to = "https://brawlonpulse.xyz/:splat"
+  status = 301
+  force = true
+[[redirects]]
+  from = "https://www.brawlonpulse.xyz/*"
+  to = "https://brawlonpulse.xyz/:splat"
+  status = 301
+  force = true
+
 # The game lives at /play (play.html); the landing page is the site root.
 [[redirects]]
   from = "/play"

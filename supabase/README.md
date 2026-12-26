@@ -13,7 +13,7 @@ Phase 1 tables (applied as migrations `brawl_core_schema` and `cup_add_win_signe
 
 ## One-time dashboard settings (required for sign-in)
 1. Authentication → Sign In / Providers → **Web3 Wallet** → enable **Ethereum**.
-2. Authentication → URL Configuration → Site URL `https://brawlonpls.netlify.app`, and add Redirect URL `https://brawlonpls.netlify.app/**`.
+2. Authentication → URL Configuration → Site URL `https://brawlonpulse.xyz`, and add Redirect URLs `https://brawlonpulse.xyz/**` and `https://brawlonpls.netlify.app/**`.
 3. Optional: Authentication → Rate Limits → Web3 sign-ins per 5 minutes (default is fine to start).
 
 ## Phase 2 (live): real players, fights on the server

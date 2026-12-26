@@ -1,4 +1,6 @@
-# Brawl — v1.3.0
+# Brawl — v1.3.2
+
+Live at https://brawlonpulse.xyz (game: https://brawlonpulse.xyz/play).
 
 Styled in PulseChain colours: near-black base with the neon cyan → blue → purple → magenta → pink gradient from the PulseChain logo. Colours live in `css/brawl.css` (top of the file).
 
