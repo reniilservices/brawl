@@ -48,7 +48,7 @@ function persist() {
   Object.values(S.tour || {}).forEach(t => t.entries.forEach(e => e.snap.forEach(m => { m.f.images = []; m.f.image = /^data:/i.test(m.f.image || '') ? '' : m.f.image; })));
   if (!save(S)) toast('Browser storage is full: progress may not be saved. Register fewer NFTs.');
 }
-function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2600); }
+function toast(t, ms = 2600) { const el = document.getElementById('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), ms); }
 
 // ---------- online save ----------
 function signInCard(what) {
@@ -87,7 +87,12 @@ async function cloudLogin(provider) {
   if (!cloud.enabled() || !S.wallet) return;
   try {
     if (await cloud.signIn(provider || chain.activeProvider(), S.wallet)) { await cloudMerge(); await onlineRefresh(); toast('Signed in: you now play real players online.'); }
-  } catch (e) { toast(`Online save is off (${e.message}). Progress stays on this device.`); }
+  } catch (e) {
+    const m = String(e.message || e);
+    if (/URI which is not allowed|signed for another app/i.test(m)) toast(`Sign-in isn't switched on for ${location.host} yet: the site owner needs to add this address in Supabase. You can still play practice fights.`, 9000);
+    else if (/rejected|denied|user rejected/i.test(m)) toast('Signature cancelled. Tap Sign in again when you are ready.');
+    else toast(`Couldn't sign in (${m}). You can still play practice fights.`, 7000);
+  }
   render();
 }
 
