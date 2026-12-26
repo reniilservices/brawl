@@ -1,0 +1,149 @@
+# Brawl — MVP v0.8.3
+
+Styled in PulseChain colours: near-black base with the neon cyan → blue → purple → magenta → pink gradient from the PulseChain logo. Colours live in `css/brawl.css` (top of the file).
+
+A 3v3 auto-battler where PulseChain NFTs become fighters. Plain HTML, CSS and JavaScript modules: no build step.
+
+## Run it
+
+Upload the whole folder to any static host (Cloudflare Pages or a Worker, Netlify, Vercel, GitHub Pages). Open `index.html` through a web address, not by double-clicking it: browsers block JavaScript modules on `file://` pages.
+
+To test on your own computer: in this folder run `python -m http.server 8000`, then open http://localhost:8000.
+
+## Game rules in this version
+
+- **$BRAWL is the only currency.** No in-game coins. Until the token is connected, players get a clearly marked *test* balance of 1,000 $BRAWL.
+- **Every fight needs a PulseChain NFT.** Teams are 1–3 registered NFTs; opponents are matched to your team's power and size.
+- **Practice:** free, no stakes, XP only. It pays out no $BRAWL, so no tokens are created from nothing.
+- **Tournaments every 3 hours** (00:00, 03:00 … 21:00 UTC, 8 a day):
+  - Hour 1: entries open. Enter as many times as you like, but each NFT can be in only one entry per tournament.
+  - Hour 2: play. Each entered pod is matched with 3 other players' pods of similar power (a group of 4); round 1 at the start of the hour, round 2 at +20 min, round 3 at +40 min, a different opponent pod each round. Each round's result can be watched once it unlocks.
+  - Hour 3: cooldown. Final standings shown, prizes paid.
+  - **Pods:** a pod is exactly 3 of your NFTs, built in the Tourneys tab. An NFT can be in one pod only, so 10 NFTs make up to 3 pods. You enter each pod yourself. Every pod that fits a group of 4 is matched; leftovers are refunded.
+  - 100 $BRAWL entry per pod. Each group's 400 pot pays 180 / 100 / 50 / 30 by final place (3 points a win, 1 a loss); 10% (40) goes to the treasury.
+- **Training:** 50 $BRAWL, paid to the treasury.
+- **Collection Cup:** every win counts for the fighter's collection. The weekly prize is funded by the treasury.
+- **Demo NFTs:** where a wallet can't be read (inside Claude, or no wallet installed), players can try the game with marked demo NFTs. They must never earn real $BRAWL.
+- Stats lock at registration: base stats, class and skill come from the NFT's DNA. Levels up to 10, +2% per level.
+- **Brawl Power v2** adds one bonus (capped at 30%) that lifts every stat. No recent sales are needed, so abandoned collections aren't punished:
+  - Rarity, up to 15%: OpenRarity score (information content of the whole trait set, missing traits and trait count included, divided by the collection average) from a sample of up to 500 NFTs. Bonus = 15 × percentile².
+  - Genesis, up to 5%: token numbers in the first 10% of supply, more for earlier.
+  - Veteran, up to 5%: days since this NFT was minted (full at 2 years).
+  - OG, up to 5%: collection launched in 2023 (5), 2024 (3), 2025 (1).
+  - Scarcity, up to 5%: supply ≤500 (5), ≤1,000 (4), ≤2,500 (3), ≤5,000 (2), ≤10,000 (1).
+  - Community, up to 5%: unique holders on a log scale (500 holders = full), minus 2 or 4 if one wallet holds over 25% or 50% of the NFTs held by wallets (contracts skipped).
+  - "Refresh power data" on the Roster updates collection numbers. Fighters from older versions switch to Power v2 by themselves after a scan.
+- Buyers this week (real sales only) is still shown in the Cup as a revival signal, but no longer changes stats.
+- **Collection Cup buy links:** open a collection to see its NFTs ranked by Cup points: 10 per win plus power ÷ 10. Real PulseChain NFTs link straight to the NFT on Mintra (`app.mintra.ai/nft/{contract}/{id}`), to the collection, and to the NFT's PulseScan page. Marketplaces are listed in `CONFIG.markets`: add one there once its link format is confirmed. NFTonPulse.io is left out because its domain now redirects to an unrelated website.
+- Battles are deterministic: the same seed and teams always give the same fight, so a server can replay and verify results.
+
+## Entry fees, buyback and burn
+
+- Tournament tiers: **Bronze 25,000 PLS, Silver 50,000 PLS, Gold 100,000 PLS** (`CONFIG.fees.tiers`). Pods are matched within their tier.
+- Pay in **PLS** or in **$BRAWL at 10% off**.
+- **$BRAWL price at entry.** Before launch the game uses `testPlsPerBrawl` (a test price). After launch, set `CONFIG.fees.brawl.token` and `.pair` (the PulseX $BRAWL/WPLS pair). The Tourneys and Versus screens then read the live price from the pool's reserves (every 30 s, plus a Refresh button) and show it with the pool's liquidity. When you tap Enter the price is read again: if it moved more than 2% since it was shown, or the pool holds under 1,000,000 PLS, the entry stops and asks you to check. The price used is locked into the entry, so prizes and the burn are worked out at that price.
+- A pool price can be pushed for a moment by a big trade. For real money the escrow contract should use a time-averaged price, with the same 2% check.
+- Prizes are always paid in $BRAWL. PLS entries are swapped to $BRAWL (buyback). Every pot is split **75% prizes / 10% burned / 15% treasury**. In a group of 4 the prize part pays 1st 50%, 2nd 28%, 3rd 14%, 4th 8%. The treasury covers the $BRAWL discount.
+- Versus stakes use the same tiers (or Free): the winner takes 75% of the two stakes, 10% is burned, 15% goes to the treasury.
+- The Tourneys and Versus screens show a Buyback & burn tracker (PLS used, $BRAWL bought, $BRAWL burned, treasury).
+- In this MVP all balances are test balances (1,000 $BRAWL and 1,000,000 PLS). For real money: an escrow contract takes entries, batches PLS buybacks on PulseX once per tournament with a slippage limit, sends the burn share to the dead address and pays prizes from signed results. Get legal advice before taking real entries.
+
+## Versus (1v1, 2v2, 3v3)
+
+- From Fight → Versus: pick a size and a stake (Free, Bronze, Silver or Gold; `CONFIG.versus`), choose that many NFTs and post an entry. The fight starts as soon as a rival matches it. You can cancel while waiting (stake refunded).
+- Or take one of the open entries from other players: it uses the NFTs you picked (same number as the entry).
+- The winner takes 75% of both stakes (10% burned, 15% treasury). Free fights earn XP. Wins count for the Collection Cup.
+- Until online play launches, rivals and open entries are computer-run, and a posted entry is matched after 8–30 seconds.
+
+## Connecting wallets (phones and desktop)
+
+Brawl uses **Reown AppKit** (WalletConnect) so players can connect a phone wallet from any browser, without opening Brawl inside a wallet app. On desktop the same window also lists browser-extension wallets and shows a QR code to scan with a phone wallet. Brawl only reads the wallet address; it never asks to sign or move anything.
+
+Set it up once (free):
+1. Go to **dashboard.reown.com**, sign up and create a project (type: AppKit / WalletConnect).
+2. Copy its **Project ID**.
+3. In the project's settings, add your site's domain to **allowed domains**, e.g. `summer-morning-907f.reniilservices.workers.dev` (and your own domain later).
+4. Paste the ID into `js/config.js`: `walletConnectProjectId: 'your-id'`, then upload.
+
+The header shows **Connect wallet** when no wallet is connected. Once connected, tap the address for a menu: copy address, view on PulseScan, rescan NFTs, or **Disconnect**. Disconnecting puts that wallet's fighters, team and pods aside on this device; connecting the same wallet again brings them back with their levels.
+
+Without a Project ID, Connect wallet uses a browser wallet only, and phones show a message to paste an address instead.
+
+The wallet code is pre-built into `js/vendor/` (AppKit 1.8 + ethers adapter, bundled with esbuild). It only downloads when someone taps Connect wallet. To rebuild: `npm i @reown/appkit@1 @reown/appkit-adapter-ethers@1 ethers@6 esbuild`, then bundle `walletkit` with `--splitting --format=esm`.
+
+## Battle race
+
+Battles play as a crash-style line race (`js/race.js`). Each team's line climbs from 1.00× to 2.00× as it drains the rival team's total HP; 2.00× means the rival is wiped out. The first to 2.00× wins, the loser's line crashes, and the screen shows YOU WIN or CRASHED. The NFT cards with HP bars sit above (rival) and below (you), with the action called out on the chart. 1×, 3× and Skip still work.
+
+## Desktop and phones
+
+- **Desktop (900px and wider):** the menu sits across the top (it stays visible as you scroll), wider content, two-column lists, a bigger battle chart.
+- **Phones:** respects notches and home bars. Brawl is an installable web app (`manifest.webmanifest`, `sw.js`, `icons/`):
+  - Android and desktop Chrome/Edge: an "Install app" button appears in the header.
+  - iPhone/iPad: Safari → Share → Add to Home Screen (the home screen shows this hint once).
+  - Installed, it opens full screen with its own icon, and the game screens open offline (wallet reads still need a connection).
+  - The service worker always fetches game files fresh when online, so new uploads show up straight away. Installing needs HTTPS, which your Cloudflare Worker already has.
+
+## Home banner
+
+The home banner is built from the player's own NFT pictures: a tilted wall of their NFT cards behind, and two of them (team first, then strongest) facing off in front of a VS burst. NFTs from `CONFIG.heroHideCollections` (Real Chats, HexToysSingleNFT, Pulse Ape Yacht Club) start hidden; any NFT can be shown or hidden from its fighter page. Players with fewer than 2 NFTs to show see the drawn poster (`posterSVG()` in `js/body.js`) instead.
+
+## NFT images
+
+**Lost art.** Some collections' pictures are no longer hosted anywhere (for example Pulse Ape Yacht Club: Mintra also shows a blank). Those NFTs get a "Lost art" portrait drawn from their DNA and trait colours. Each image address gets 10 seconds (`CONFIG.imageTimeoutMs`); a gateway that fails for an IPFS folder is skipped for every other NFT in that folder for 24 hours.
+
+
+Many old NFTs have broken image links. The game handles this in order:
+
+- **PulseScan errors:** wallet reads retry up to 4 times, and if PulseScan fails partway the NFTs already found are kept (the player is told to rescan later).
+0. **Every NFT's metadata is also read from its own contract**, and the contract's image is tried first. This matters for NFTs with no metadata on PulseScan (e.g. PulsePunks, which store their picture on-chain as an SVG): the game reads `tokenURI` straight from the NFT contract (through the connected wallet, or the public PulseChain RPC) and decodes it, getting the real name, traits and image.
+1. **IPFS images** are tried through several public gateways (`CONFIG.ipfsGateways`), even when the NFT points at a dead or private gateway. Order matters: Pinata and Filebase first, because (checked Dec 2026) ipfs.io and dweb.link answer images embedded on other sites with a Cloudflare bot challenge, which browsers block (`ERR_BLOCKED_BY_RESPONSE.NotSameOrigin`). If images break again, test a gateway and reorder this list.
+2. **The NFT's own image link** is tried next.
+3. **The image proxy** (optional, below) is tried for servers that block other sites (`ERR_BLOCKED_BY_RESPONSE.NotSameOrigin`).
+4. If everything fails, the fighter gets a drawn portrait, so it can still play.
+
+After updating, press **Rescan wallet** on the Roster screen to refresh image links for NFTs you already registered (their stats don't change).
+
+### Optional image proxy (fixes "NotSameOrigin" images)
+
+1. Cloudflare dashboard → Workers & Pages → Create → Worker → name it e.g. `brawl-img` → Deploy.
+2. Edit code → replace everything with `worker/image-proxy.js` → Deploy.
+3. In `js/config.js` set `imageProxy: 'https://brawl-img.YOURNAME.workers.dev/?url='` and re-upload the game.
+4. Optional: in the Worker, set `ALLOWED_ORIGIN` to your game's address.
+
+The free Workers plan covers a lot of image requests a day; the Worker caches each image for a day.
+
+## Files
+
+| File | What it does |
+|---|---|
+| `js/config.js` | Every number to tune: rewards, costs, levels, API addresses |
+| `js/body.js` | Home-screen brawl poster |
+| `js/race.js` | Crash-style battle race chart |
+| `js/wallet.js`, `js/vendor/` | Wallet adapter (Reown AppKit / WalletConnect) |
+| `sw.js`, `manifest.webmanifest`, `icons/` | Installable app and offline start |
+| `js/stats.js` | Brawl Power v2 (OpenRarity and on-chain bonuses), classes, skills, Cup points |
+| `js/battle.js` | Battle engine (seeded) |
+| `js/tourney.js` | 3-hour tournament schedule, pod matching into groups of 4, round results |
+| `js/chain.js` | Wallet connect and PulseScan reads |
+| `js/bots.js` | Demo NFTs, computer-run opponents, Cup rivals |
+| `js/store.js` | Saves progress in the browser (swap for Supabase later) |
+| `js/images.js` | Backup addresses for NFT images (IPFS gateways, proxy) |
+| `worker/image-proxy.js` | Optional Cloudflare Worker that serves images from servers that block other sites |
+| `js/art.js` | Drawn portraits for demo NFTs, bots and NFTs with missing art |
+| `js/app.js` | Screens and game flow |
+
+## Not in this version yet
+
+- Real online players: opponents and Cup rivals are computer-run. Needs Supabase.
+- The real $BRAWL token: entry fees and payouts use a test balance. Connecting the token means an on-chain pod contract (escrow entries, pay by result) or a server wallet.
+- Saving across devices: progress lives in one browser until Supabase is added.
+- Anti-cheat: the test balance and wins are kept in the browser, so they can be edited. Anything worth money must be checked on the server (replay battles from their seed).
+
+## Next steps with Supabase
+
+1. Tables: `players` (wallet), `fighters` (locked stats per NFT), `tournaments`, `pods` (3 NFTs per pod), `entries` (one per pod per tournament), `groups`, `matches` (seed, teams, winner), `versus_entries` (size, stake, NFTs, status), `cup_weekly`.
+2. A scheduled job every 3 hours: close entries, match entered pods into groups of 4 by power, refund leftovers, run the 3 rounds on the server and pay out.
+3. Sign-in with the wallet (sign a message, no email).
+4. A scheduled job that refreshes Power v2 collection numbers and buyers for every registered collection each week.
+5. Move rewards to the server: the server runs `simulate()` itself, so results can't be faked.

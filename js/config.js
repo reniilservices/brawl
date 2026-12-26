@@ -1,0 +1,81 @@
+// Brawl game settings. Change numbers here to tune the game.
+export const CONFIG = {
+  version: '0.8.3',
+  formula: 'Power v2',
+  // WalletConnect / Reown project ID (free at dashboard.reown.com). Add your site's
+  // domain to the project's allowed domains. Leave empty to use browser wallets only.
+  walletConnectProjectId: '',
+  chainId: 369,
+  chainHex: '0x171',
+  rpc: 'https://rpc.pulsechain.com',
+  api: 'https://api.scan.pulsechain.com/api/v2',
+  explorer: 'https://scan.pulsechain.com',
+  wpls: '0xa1077a294dde1b09bb078844df40758a5d0f9a27',
+  minSalePLS: 1000,
+
+  // Where players can buy an NFT. {contract} and {id} are filled in.
+  // Add a marketplace here when its links are confirmed.
+  markets: [
+    { name: 'Mintra', collection: 'https://app.mintra.ai/collection/{contract}', item: 'https://app.mintra.ai/nft/{contract}/{id}' }
+  ],
+  nftPage: 'https://scan.pulsechain.com/token/{contract}/instance/{id}',
+
+  // Public IPFS gateways, tried in order when an NFT image is on IPFS.
+  // Checked Dec 2026: ipfs.io and dweb.link now answer embedded images with a bot
+  // challenge that blocks them on other sites, so they are last resorts only.
+  ipfsGateways: ['https://gateway.pinata.cloud/ipfs/', 'https://ipfs.filebase.io/ipfs/', 'https://ipfs.io/ipfs/', 'https://dweb.link/ipfs/'],
+  // Optional: address of the image proxy Worker (worker/image-proxy.js), ending in ?url=
+  imageProxy: '',
+
+  // Brawl Power v2 bonuses (percent). They add up, capped at `cap`.
+  power: { rarity: 15, genesis: 5, genesisShare: 0.1, veteran: 5, veteranDays: 730, og: 5, community: 5, communityFull: 500, cap: 30 },
+  cup: { perWin: 10, powerDiv: 10 },
+  imageTimeoutMs: 10000,
+  // Home banner: built from the player's own NFT pictures. NFTs from these
+  // collections start hidden from it (players can show or hide any NFT on its page).
+  heroHideCollections: ['Real Chats', 'HexToysSingleNFT', 'Pulse Ape Yacht Club'],
+  // Versus: 1v1, 2v2 or 3v3. Winner takes both stakes minus the treasury cut.
+  versus: { stakes: ['free', 'bronze', 'silver', 'gold'], waitSec: [8, 30], boardMinutes: 5 },
+  teamSize: 3,              // NFTs per pod
+  podSize: 4,              // pods per group: your pod + 3 other players' pods, 3 rounds
+  maxTurns: 40,
+
+  // Entries can be paid in PLS or $BRAWL; prizes are always paid in $BRAWL.
+  // PLS entries are swapped to $BRAWL (buyback), then every pot is split:
+  // 75% prizes, 10% bought-back $BRAWL burned, 15% treasury.
+  fees: {
+    tiers: [
+      { id: 'bronze', name: 'Bronze', pls: 25000 },
+      { id: 'silver', name: 'Silver', pls: 50000 },
+      { id: 'gold', name: 'Gold', pls: 100000 }
+    ],
+    testPlsPerBrawl: 250,  // TEST price, used only until `brawl.token` and `brawl.pair` are set
+    // After launch: paste the $BRAWL token and its PulseX $BRAWL/WPLS pair address.
+    // The game then reads the live price from the pair at the entry stage.
+    brawl: { token: '', pair: '' },
+    priceRefreshSec: 30,   // how often the entry screens re-read the price
+    priceMaxMove: 0.02,    // if the price moved more than 2% since it was shown, ask the player to check again
+    minLiquidityPLS: 1000000, // refuse $BRAWL-priced entries if the pool is thinner than this
+    brawlDiscount: 0.10,   // paying in $BRAWL costs 10% less; the treasury covers the difference
+    split: { prizes: 0.75, burn: 0.10, treasury: 0.15 },
+    places: [0.50, 0.28, 0.14, 0.08],  // share of the prize part for 1st–4th in a group
+    demoPLS: 1000000       // test PLS balance
+  },
+  // Every fight needs at least one PulseChain NFT.
+  token: {
+    symbol: '$BRAWL',
+    demoBalance: 1000,     // test balance until the token is connected
+    podEntry: 100,         // 4 entries = 400 in the pot
+    treasuryCut: 0.10,     // 10% of each pot goes to the treasury
+    podPayout: [180, 100, 50, 30], // 1st–4th, adds up to the pot minus the cut
+    train: 50              // training fee goes to the treasury
+  },
+  xp: { win: 60, loss: 25 },
+  levelBonus: 0.02,        // +2% to every stat per level above 1
+  maxLevel: 10,
+  xpPerLevel: 200,
+
+  rarityPages: 10,          // 50 NFTs per page for the rarity sample
+  formMaxTx: 120,          // transactions checked for real sales
+  cacheHours: 24
+};

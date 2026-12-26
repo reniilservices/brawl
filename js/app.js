@@ -1,0 +1,981 @@
+// Brawl — screens and game flow.
+import { CONFIG } from './config.js';
+import { STATS, SKILL_TEXT, makeFighter, finalStats, powerParts, powerBits, collectionBits, openRarity, cupScore } from './stats.js';
+import { simulate } from './battle.js';
+import { fighterSVG, traitHints } from './art.js';
+import { posterSVG } from './body.js';
+import { raceSeries, drawRace } from './race.js';
+import * as wallet from './wallet.js';
+import { load, save, weekId, cacheGet, cacheSet } from './store.js';
+import { demoNFTs, botTeams, cupRivals, BOT_PLAYERS } from './bots.js';
+import { rng } from './battle.js';
+import * as chain from './chain.js';
+import { imageCandidates } from './images.js';
+import { tourneyAt, tourneyById, today, field, isUnmatched, playPod } from './tourney.js';
+
+const S = load();
+S.forms = S.forms || {};   // buyers this week, per collection (Cup display only)
+S.cols = S.cols || {};     // Power v2 collection bonuses
+S.found = S.found || [];
+const T = CONFIG.token;
+let view = 'home', selKey = null, live = null, busy = '', lastTick = '';
+const podCache = {};
+S.tour = S.tour || {};
+S.tourHist = S.tourHist || [];
+S.pods = S.pods || [];      // tournament pods: 3 NFTs each, an NFT in one pod only
+let podEdit = null;
+let refreshing = false;
+S.vs = S.vs || { open: null, taken: [] };
+S.pls = S.pls ?? CONFIG.fees.demoPLS;                 // test PLS balance
+S.payWith = S.payWith || 'PLS';                       // how entries are paid: PLS or BRAWL
+S.tier = S.tier || 'bronze';                          // tournament tier being entered
+S.eco = S.eco || { plsIn: 0, bought: 0, burned: 0 };  // buyback & burn tracker (test)   // versus: your posted entry and board entries you took
+let vsSize = 3, vsStake = 'free', vsPick = null;         // pod being built or edited: { id, keys }
+
+const app = document.getElementById('app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = n => Number(n).toLocaleString('en-US');
+// Saves progress. On-chain images can be large; if the browser's storage is full,
+// drop stored image copies that can be re-read from the chain, then try again.
+function persist() {
+  if (save(S)) return;
+  S.found.forEach(n => { n.images = (n.images || []).filter(u => !/^data:/i.test(u)); if (/^data:/i.test(n.image || '')) n.image = ''; });
+  Object.values(S.tour || {}).forEach(t => t.entries.forEach(e => e.snap.forEach(m => { m.f.images = []; m.f.image = /^data:/i.test(m.f.image || '') ? '' : m.f.image; })));
+  if (!save(S)) toast('Browser storage is full: progress may not be saved. Register fewer NFTs.');
+}
+function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 2600); }
+
+// ---------- helpers ----------
+const fighters = () => Object.values(S.fighters);
+const teamF = () => S.team.map(k => S.fighters[k]).filter(Boolean);
+const withStats = f => ({ f, s: finalStats(f, f.demo ? null : S.cols[f.contract]) });
+const teamPower = list => list.reduce((a, f) => a + withStats(f).s.power, 0);
+const avgLevel = list => Math.max(1, Math.round(list.reduce((a, f) => a + f.level, 0) / (list.length || 1)));
+const canFight = list => list.length > 0; // every fighter is an NFT, so one is enough
+// ---------- entry fees: PLS or $BRAWL, prizes in $BRAWL ----------
+const FEES = CONFIG.fees;
+const P = n => fmt(Math.round(n)) + ' PLS';
+const tierOf = id => FEES.tiers.find(t => t.id === id) || FEES.tiers[0];
+// $BRAWL price in PLS: live from the PulseX pair once $BRAWL is launched, else the test price.
+const isLive = () => !!(FEES.brawl?.token && FEES.brawl?.pair);
+let px = { rate: FEES.testPlsPerBrawl, live: false, at: 0, liq: 0, err: '' };
+async function refreshPrice(force) {
+  if (!isLive()) return px;
+  if (!force && px.live && Date.now() - px.at < FEES.priceRefreshSec * 1e3) return px;
+  try { const q = await chain.brawlPrice(); px = { rate: q.plsPerBrawl, live: true, at: q.at, liq: q.liquidityPLS, err: '' }; }
+  catch (e) { px = { ...px, err: e.message || 'Price check failed' }; }
+  return px;
+}
+// Re-checks the price right before an entry is paid. Returns false (and says why)
+// if the price can't be read, the pool is too thin, or it moved since it was shown.
+async function quoteOk() {
+  if (!isLive()) return true;
+  const shown = px.live ? px.rate : null;
+  await refreshPrice(true);
+  if (!px.live || px.err) { toast(`Couldn't check the $BRAWL price (${px.err || 'no answer'}). Try again.`); render(); return false; }
+  if (px.liq < FEES.minLiquidityPLS) { toast(`The $BRAWL pool is too thin right now (${P(px.liq)}). Entries are paused.`); render(); return false; }
+  if (shown && Math.abs(px.rate - shown) / shown > FEES.priceMaxMove) { toast(`The $BRAWL price moved to ${fmtRate(px.rate)} PLS. Check the new price and tap again.`); render(); return false; }
+  return true;
+}
+const fmtRate = r => r >= 100 ? fmt(Math.round(r)) : r.toFixed(r >= 1 ? 2 : 6);
+const fullBrawl = (t, rate = px.rate) => t.pls / rate;                    // $BRAWL value of the PLS price
+const brawlPrice = (t, rate = px.rate) => Math.max(1, Math.round(fullBrawl(t, rate) * (1 - FEES.brawlDiscount)));
+const priceOf = (t, cur = S.payWith) => cur === 'BRAWL' ? B(brawlPrice(t)) : P(t.pls);
+const canPay = (t, n = 1) => S.payWith === 'BRAWL' ? S.brawl >= brawlPrice(t) * n : S.pls >= t.pls * n;
+function pay(t) {
+  if (S.payWith === 'BRAWL') { S.brawl -= brawlPrice(t); return { cur: 'BRAWL', amt: brawlPrice(t) }; }
+  S.pls -= t.pls; return { cur: 'PLS', amt: t.pls };
+}
+function refund(paid) { if (!paid) return; if (paid.cur === 'BRAWL') S.brawl += paid.amt; else S.pls += paid.amt; }
+const paidLabel = paid => paid ? (paid.cur === 'BRAWL' ? B(paid.amt) : P(paid.amt)) : '';
+// A settled pot of `entries` (all valued at the tier's PLS price). PLS entries
+// were swapped to $BRAWL; 10% is burned, 15% kept by the treasury (minus the
+// $BRAWL discount it covers), 75% paid as prizes.
+function settlePot(t, entries, paidList, rate = px.rate) {
+  const fb = x => fullBrawl(x, rate), pot = fb(t) * entries, sp = FEES.split;
+  const plsEntries = paidList.filter(x => x.cur === 'PLS').length + (entries - paidList.length);  // rivals pay PLS
+  S.eco.plsIn += plsEntries * t.pls; S.eco.bought += plsEntries * fb(t);
+  S.eco.burned += pot * sp.burn;
+  const discount = paidList.filter(x => x.cur === 'BRAWL').reduce((a, x) => a + (fb(t) - x.amt), 0);
+  S.treasury += Math.round(pot * sp.treasury - discount);
+  return pot * sp.prizes;
+}
+const tourPrize = (t, place, rate = px.rate) => Math.round(fullBrawl(t, rate) * CONFIG.podSize * FEES.split.prizes * FEES.places[place]);
+function priceLine() {
+  if (!isLive()) return `<p class="muted" style="margin:0">Test price until $BRAWL launches: 1 $BRAWL = ${fmt(FEES.testPlsPerBrawl)} PLS.</p>`;
+  if (!px.live) return `<p style="margin:0;font-weight:800">${px.err ? `Couldn't read the $BRAWL price: ${esc(px.err)}` : 'Checking the live $BRAWL price…'} <button class="chip" data-act="price">Retry</button></p>`;
+  return `<p style="margin:0"><span class="pulse-dot"></span><b>Live price: 1 $BRAWL = ${fmtRate(px.rate)} PLS</b> <button class="chip" data-act="price">Refresh</button><br><span class="muted">From the PulseX pool (${P(px.liq)} liquidity), checked ${new Date(px.at).toLocaleTimeString()}. Re-checked when you tap Enter.</span></p>`;
+}
+function payToggle() {
+  return `${priceLine()}<div class="seg" role="group" aria-label="Pay with"><button class="${S.payWith === 'PLS' ? 'on' : ''}" data-act="pay-with" data-c="PLS">Pay in PLS</button><button class="${S.payWith === 'BRAWL' ? 'on' : ''}" data-act="pay-with" data-c="BRAWL">Pay in $BRAWL · ${Math.round(FEES.brawlDiscount * 100)}% off</button></div>`;
+}
+function burnCard() {
+  const e = S.eco;
+  return `<section class="card"><h2 style="font-size:20px">Buyback &amp; burn <span class="muted" style="font-size:13px">(test)</span></h2>
+<div class="grid3" style="margin-top:6px"><div class="card dark"><div class="big" style="font-size:20px">${fmt(Math.round(e.plsIn))}</div><b style="font-size:11px">PLS used to buy $BRAWL</b></div>
+<div class="card dark"><div class="big" style="font-size:20px">${fmt(Math.round(e.bought))}</div><b style="font-size:11px">$BRAWL bought back</b></div>
+<div class="card dark"><div class="big" style="font-size:20px;color:var(--r)">${fmt(Math.round(e.burned))}</div><b style="font-size:11px">$BRAWL burned 🔥</b></div></div>
+<p class="muted" style="margin:6px 0 0">From the groups and fights you played in. Every pot: ${Math.round(FEES.split.prizes * 100)}% prizes, ${Math.round(FEES.split.burn * 100)}% burned, ${Math.round(FEES.split.treasury * 100)}% treasury. Treasury: ${B(S.treasury)}. ${isLive() ? 'Live price' : 'Test price'}: 1 $BRAWL = ${fmtRate(px.rate)} PLS.</p></section>`;
+}
+
+// ---------- pods ----------
+const POD = CONFIG.teamSize;
+const pods = () => S.pods.map(p => ({ ...p, f: p.keys.map(k => S.fighters[k]).filter(Boolean) }));
+const podOf = key => S.pods.find(p => p.keys.includes(key));
+const maxPods = () => Math.floor(fighters().length / POD);
+const freeFighters = () => fighters().filter(f => !podOf(f.key));
+function podName() { for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') if (!S.pods.some(p => p.name === 'Pod ' + c)) return 'Pod ' + c; return 'Pod ' + (S.pods.length + 1); }
+const B = n => `${fmt(n)} ${CONFIG.token.symbol}`;
+
+// ---------- NFT images ----------
+// An <img> with backup addresses: on error, or after imageTimeoutMs with no
+// picture, it tries the next one. A gateway that fails for an IPFS folder is
+// skipped for every other NFT in that folder, so one dead collection doesn't
+// keep the page waiting. When nothing works, the NFT gets a "Lost art"
+// portrait drawn from its DNA and trait colours.
+const deadImg = new Set(cacheGet('deadimg') || []);
+function imgKey(u) {
+  const g = CONFIG.ipfsGateways.find(x => u.startsWith(x));
+  if (g) return g + '|' + u.slice(g.length).split('/')[0];
+  try { return new URL(u).host + '|' + u; } catch { return null; }
+}
+const alive = list => list.filter(u => !deadImg.has(imgKey(u)));
+const lostArt = (dna, cls, hints) => `<div class="lost">${fighterSVG(dna, cls, 160, hints || {})}<span class="lostb" title="This NFT's picture is no longer online">Lost art</span></div>`;
+function imgTag(urls, dna, cls, hints) {
+  const list = alive(imageCandidates(urls));
+  if (!list.length) return dna ? lostArt(dna, cls, hints) : '<span class="noimg">Art offline</span>';
+  return `<img src="${esc(list[0])}" alt="" referrerpolicy="no-referrer" data-t="0" data-alt="${esc(JSON.stringify(list.slice(1)))}"${dna ? ` data-dna="${esc(dna)}" data-cls="${esc(cls)}" data-h="${esc(JSON.stringify(hints || {}))}"` : ''}>`;
+}
+function pic(f, cls = '') {
+  const urls = [...(f.images || []), f.image].filter(Boolean);
+  const hints = traitHints(f.traits);
+  return `<div class="pic ${cls}">${urls.length ? imgTag(urls, f.dna, f.cls, hints) : f.demo || /^(bot|demo):/.test(String(f.contract)) ? fighterSVG(f.dna, f.cls) : lostArt(f.dna, f.cls, hints)}</div>`;
+}
+function imgFail(t) {
+  const k = imgKey(t.src);
+  if (k && !deadImg.has(k)) { deadImg.add(k); cacheSet('deadimg', [...deadImg].slice(-300)); }
+  let rest = []; try { rest = alive(JSON.parse(t.dataset.alt || '[]')); } catch {}
+  if (rest.length) { t.dataset.alt = JSON.stringify(rest.slice(1)); t.dataset.t = '0'; t.src = rest[0]; return; }
+  let h = {}; try { h = JSON.parse(t.dataset.h || '{}'); } catch {}
+  if (t.dataset.dna) t.outerHTML = lostArt(t.dataset.dna, t.dataset.cls, h);
+  else t.replaceWith(Object.assign(document.createElement('span'), { className: 'noimg', textContent: 'Art offline' }));
+}
+document.addEventListener('error', e => { const t = e.target; if (t.tagName === 'IMG' && t.dataset.alt !== undefined) imgFail(t); }, true);
+// Gateways that never answer don't fire "error": time them out. Only images on
+// screen are timed, so ones further down the page aren't skipped unfairly.
+function checkImages() {
+  const now = Date.now(), h = innerHeight;
+  document.querySelectorAll('img[data-alt]').forEach(t => {
+    if (t.complete && t.naturalWidth) return;
+    const r = t.getBoundingClientRect(), seen = r.bottom > 0 && r.top < h && r.width > 0;
+    if (!seen) { t.dataset.t = '0'; return; }
+    if (t.dataset.t === '0') { t.dataset.t = String(now); return; }
+    if (now - Number(t.dataset.t) > CONFIG.imageTimeoutMs) imgFail(t);
+  });
+}
+
+const ICONS = {
+  home: 'M14.5 17.5 3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2',
+  roster: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
+  pod: 'M3 4h6v4H3zM3 16h6v4H3zM15 10h6v4h-6zM9 6h3v12H9M12 12h3',
+  cup: 'M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4M17 6h3v2a3 3 0 0 1-3 3M7 6H4v2a3 3 0 0 0 3 3'
+};
+const nav = () => `<nav class="nav" aria-label="Main">${[['home', 'Fight', 'home'], ['roster', 'Roster', 'roster'], ['tour', 'Tourneys', 'pod'], ['cup', 'Cup', 'cup']].map(([v, l, ic]) =>
+  `<button data-act="go" data-v="${v}" ${view === v || (v === 'tour' && view === 'pod') || (v === 'home' && view === 'versus') ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[ic]}"/></svg>${l}</button>`).join('')}</nav>`;
+
+let walletMenu = false;
+const short = n => n >= 1e6 ? (Math.round(n / 1e5) / 10) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'K' : fmt(n);
+function header() {
+  return `<header class="top"><button class="logo" data-act="go" data-v="home" aria-label="Brawl home">BRAWL<b>.</b></button>
+  <div class="chips"><span class="chip dark" title="Test balances until the token and contracts are connected: ${fmt(S.brawl)} $BRAWL and ${fmt(S.pls)} PLS">${fmt(S.brawl)} $BRAWL · ${short(S.pls)} PLS · test</span>${installEvt ? '<button class="chip install" data-act="install">⬇ Install</button>' : ''}
+  ${S.wallet ? `<div class="wmenu"><button class="chip wbtn" data-act="wallet-menu" aria-haspopup="true" aria-expanded="${walletMenu}"><i class="wdot"></i>${esc(chain.short(S.wallet))} ▾</button>
+    ${walletMenu ? `<div class="wpop" role="menu">
+      <div class="muted" style="font-size:12px;overflow-wrap:anywhere">${esc(S.wallet)}</div>
+      <button role="menuitem" data-act="wallet-copy">Copy address</button>
+      <a role="menuitem" href="${esc(CONFIG.explorer)}/address/${esc(S.wallet)}" target="_blank" rel="noopener">View on PulseScan ↗</a>
+      <button role="menuitem" data-act="scan">Rescan NFTs</button>
+      <button role="menuitem" class="danger" data-act="wallet-off">Disconnect</button>
+    </div>` : ''}</div>` : `<button class="chip connect" data-act="connect">Connect wallet</button>`}
+  </div></header>`;
+}
+
+function render() {
+  if (live) return renderBattle();
+  const body = (VIEWS[view] || VIEWS.home)();
+  app.innerHTML = header() + nav() + `<main class="screen">${body}</main>`;
+}
+
+// ---------- views ----------
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const iosHint = () => isIOS && !standalone && !S.hideIosHint ? `<section class="card dark" style="display:flex;gap:10px;align-items:center"><span style="flex:1"><b>Install Brawl on your iPhone</b><br><span class="muted">In Safari tap Share, then <b>Add to Home Screen</b>. It opens full screen like an app.</span></span><button class="chip" data-act="hide-ios">Hide</button></section>` : '';
+const VIEWS = {
+  home() {
+    const t = teamF(), p = teamPower(t), ok = canFight(t);
+    const tn = tourneyAt(), nx = tn.phase === 'entry' ? tn : tourneyById(tn.id + 1);
+    return `
+<section class="hero">
+  <div class="art">${heroArt()}</div>
+  <div class="body">
+    <h1>${tn.phase === 'entry' ? 'Entries open' : 'Next tournament'} · ${clock(nx.start)}</h1>
+    <p style="margin:0">${tn.phase === 'entry' ? `Entries close in <b class="cd" data-to="${tn.entryEnds}">${left(tn.entryEnds)}</b>.` : `Entries open in <b class="cd" data-to="${nx.start}">${left(nx.start)}</b>.`} A tournament every 3 hours. Build pods of 3 NFTs and enter each one: your pod faces 3 other players' pods, one per round.</p>
+    <button class="btn y" data-act="go" data-v="tour">${tn.phase === 'entry' ? `Enter a pod · from ${P(FEES.tiers[0].pls)}` : 'See tournaments'}</button>
+  </div>
+</section>
+${ok ? '' : `<p class="card dark" style="margin:0;font-weight:800">Every fight needs a PulseChain NFT. ${fighters().length ? 'Add one to your team in Roster.' : 'Connect a wallet below to bring yours.'}</p>`}
+<section class="sec"><h2>Fight now</h2>
+  <div class="grid2">
+    <button class="mode" data-act="quick" ${ok ? '' : 'disabled'}><span class="big">Practice</span><small>One fight, no stakes</small><b>Free · XP only</b></button>
+    <button class="mode" data-act="go" data-v="versus"><span class="big">Versus</span><small>1v1 · 2v2 · 3v3</small><b>${S.vs.open ? 'Waiting…' : 'Find a rival'}</b></button>
+    <button class="mode" data-act="go" data-v="tour"><span class="big">Tourney</span><small>Every 3 hours</small><b>From ${P(FEES.tiers[0].pls)}</b></button>
+    <button class="mode" data-act="go" data-v="cup"><span class="big">Cup</span><small>Collection leaderboard</small><b>Weekly prize</b></button>
+  </div>
+</section>
+<section class="sec">
+  <div style="display:flex;justify-content:space-between;align-items:baseline"><h2>Your team</h2><button class="chip" data-act="go" data-v="roster">Edit</button></div>
+  <div class="grid3">${[0, 1, 2].map(i => t[i] ? `<button class="mini" data-act="fighter" data-k="${esc(t[i].key)}">${pic(t[i])}<b>${esc(t[i].name)}</b><span>${t[i].cls} · ${withStats(t[i]).s.power}</span></button>` : `<button class="empty" data-act="go" data-v="roster">${fighters().length ? 'Add NFT' : 'Empty'}</button>`).join('')}</div>
+  <p class="muted" style="margin:8px 0 0">${t.length ? `Team power ${p}. Opponents are matched to your power, so you can fight with 1, 2 or 3 NFTs. A full team of 3 gives you more skills to work with.` : 'No fighters yet.'}${S.demo ? ' You are using demo NFTs: test only, they never earn real $BRAWL.' : ''}</p>
+</section>
+${S.wallet ? '' : walletCard()}
+${iosHint()}`;
+  },
+
+  roster() {
+    const fs = fighters().map(withStats).sort((a, b) => b.s.power - a.s.power);
+    const regd = new Set(Object.keys(S.fighters));
+    const unreg = S.found.filter(n => !regd.has(`${n.contract}:${n.tokenId}`));
+    return `
+<section class="sec"><h1 class="big" style="font-size:34px">Your fighters</h1>
+<p class="muted" style="margin:4px 0 0">Tap a fighter to add or remove it from your team (${S.team.length}/3). Stats lock when an NFT is registered.</p></section>
+${fighters().length ? '' : '<p class="card" style="margin:0">No fighters yet. Register an NFT from your wallet to start.</p>'}
+<div class="list">${fs.map(({ f, s }) => {
+  const on = S.team.includes(f.key);
+  return `<div class="item ${on ? 'on' : ''}">
+    <button data-act="pick" data-k="${esc(f.key)}" style="all:unset;cursor:pointer;display:contents">${pic(f)}<span><span class="nm">${esc(f.name)}</span><br><span style="font-size:12px;font-weight:600">${esc(f.collection)}</span><br><span class="tag">${f.cls}</span> <span style="font-size:12px;font-weight:800">Lv ${f.level}${f.p2 ? ' · +' + withStats(f).s.bonus + '% power' : f.rarityPct !== null ? ' · rarer than ' + f.rarityPct + '%' : ''}</span></span></button>
+    <button data-act="fighter" data-k="${esc(f.key)}" style="all:unset;cursor:pointer;text-align:right" aria-label="Details for ${esc(f.name)}"><span class="pw">${s.power}</span><small>${on ? 'In team' : 'Details'}</small></button>
+  </div>`; }).join('')}</div>
+${S.wallet ? `<section class="sec"><h2>In your wallet</h2>
+  ${busy ? `<p class="card" style="margin:0;font-weight:800">${esc(busy)}</p>` : ''}
+  ${unreg.length ? `<p class="muted" style="margin:0 0 8px">${unreg.length} NFTs not registered yet.</p>
+  <div class="list">${unreg.slice(0, 40).map(n => `<div class="item"><div class="pic" style="background:var(--k)">${imgTag([...(n.images || []), n.image].filter(Boolean))}</div><span><span class="nm">${esc(n.meta?.name || '#' + n.tokenId)}</span><br><span style="font-size:12px;font-weight:600">${esc(n.collection)}</span></span><button class="btn" style="min-height:40px;font-size:14px" data-act="register" data-c="${esc(n.contract)}" data-t="${esc(n.tokenId)}" ${busy ? 'disabled' : ''}>Register</button></div>`).join('')}</div>
+  <div class="row" style="margin-top:8px"><button class="btn" data-act="register-all" ${busy ? 'disabled' : ''}>Register all (${Math.min(unreg.length, 40)})</button></div>`
+  : `<p class="muted" style="margin:0">${S.found.length ? 'Every NFT found is registered.' : 'No NFTs scanned yet.'}</p>`}
+  <div class="row" style="margin-top:8px"><button class="btn alt" data-act="scan" ${busy ? 'disabled' : ''}>Rescan wallet</button><button class="btn alt" data-act="forms" ${busy ? 'disabled' : ''}>Refresh power data</button></div>
+</section>` : walletCard()}`;
+  },
+
+  fighter() {
+    const f = S.fighters[selKey]; if (!f) { view = 'roster'; return VIEWS.roster(); }
+    const { s } = withStats(f), pp = f.demo ? null : powerParts(f, S.cols[f.contract]), col = S.cols[f.contract] || {};
+    const xpNeed = CONFIG.xpPerLevel;
+    return `
+<section class="card dark" style="padding:0;border-color:var(--k)">
+  <div style="aspect-ratio:1;max-height:320px;width:100%;overflow:hidden">${pic(f)}</div>
+  <div style="padding:14px;display:flex;flex-direction:column;gap:6px">
+    <div><span class="tag">${f.cls} · Lv ${f.level}</span>${f.p2?.rank && col.supply ? ` <span class="chip" style="border-color:var(--y);color:var(--y)">Rarity #${fmt(f.p2.rank)} of ${fmt(col.supply)}</span>` : f.rarityPct !== null ? ` <span class="chip" style="border-color:var(--y);color:var(--y)">Rarer than ${f.rarityPct}%</span>` : ''}</div>
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-end"><div><h1 style="font-size:34px;color:var(--y)">${esc(f.name)}</h1><div class="muted">${esc(f.collection)}${f.demo ? ' · demo NFT' : ' · registered ' + new Date(f.lockedAt).toLocaleDateString()}</div></div><div style="text-align:right"><div class="big" style="font-size:40px">${s.power}</div><small style="font-weight:800">power</small></div></div>
+    ${STATS.map(k => `<div class="stat"><span>${k}</span><span class="bar ${k === 'HP' ? 'r' : ''}"><i style="width:${Math.min(100, s[k] / 80 * 100)}%"></i></span><span style="text-align:right">${s[k]}</span></div>`).join('')}
+    <div class="kv" style="margin-top:6px"><span>Signature skill</span><b>${esc(f.skill)}</b></div>
+    <p class="muted" style="margin:0">${esc(SKILL_TEXT[f.skill])}</p>
+    <div class="kv"><span>XP</span><b>${f.xp} / ${xpNeed}</b></div>
+    <div class="kv"><span>Record</span><b>${f.wins} wins · ${f.losses} losses</b></div>
+  </div>
+</section>
+${powerCard(f, pp, col)}
+${f.traits?.length ? `<section class="card"><h2 style="font-size:22px">Traits</h2>${f.traits.map(t => `<div class="kv"><span>${esc(t.type)}: ${esc(t.value)}</span><b>${t.share === null ? '–' : (t.share * 100).toFixed(t.share < .1 ? 1 : 0) + '%'}</b></div>`).join('')}</section>` : ''}
+<div class="row">
+  <button class="btn alt" data-act="train" data-k="${esc(f.key)}" ${S.brawl < T.train || f.level >= CONFIG.maxLevel ? 'disabled' : ''}>Train · ${B(T.train)}</button>
+  <button class="btn" data-act="pick" data-k="${esc(f.key)}">${S.team.includes(f.key) ? 'Remove from team' : 'Add to team'}</button>
+  ${f.demo ? '' : `<button class="btn alt" data-act="hero-toggle" data-k="${esc(f.key)}">${inHero(f) ? 'Hide from home banner' : 'Show in home banner'}</button>`}
+</div>
+<p class="muted" style="margin:0">DNA ${esc(f.dna.slice(0, 24))}… · formula ${CONFIG.formula}</p>`;
+  },
+
+  results() {
+    const r = S.last; if (!r) { view = 'home'; return VIEWS.home(); }
+    const won = r.won;
+    return `
+<section class="win" style="background:${won ? 'var(--k)' : '#2a0718'}">${heroBurst()}
+  <h1>${won ? 'VICTORY' : 'DEFEAT'}</h1><p>${esc(r.title)} · vs ${esc(r.opp)}</p></section>
+<div class="grid3">
+  <div class="card"><div class="big" style="font-size:26px;color:var(--r)">${r.vs ? (r.vs.paid ? (won ? '+' + fmt(r.vs.payout) : '−' + fmt(r.vs.paid.amt)) : '0') : r.points ? '+' + r.points : '0'}</div><b style="font-size:12px">${r.vs ? (r.vs.paid ? (won ? '$BRAWL' : r.vs.paid.cur === 'PLS' ? 'PLS' : '$BRAWL') : 'No stakes') : r.points ? 'Pod points' : 'No stakes'}</b></div>
+  <div class="card"><div class="big" style="font-size:26px">${r.tour ? 'R' + r.round : '+' + r.xp}</div><b style="font-size:12px">${r.tour ? 'of 3' : 'XP each'}</b></div>
+  <div class="card"><div class="big" style="font-size:26px">${r.rounds}</div><b style="font-size:12px">Rounds</b></div>
+</div>
+${r.mvp ? `<section class="card dark"><b style="color:var(--y);font-size:12px">${won ? 'MVP' : 'Best on your side'}</b><div class="big" style="font-size:24px">${esc(r.mvp.name)}</div><div class="muted">${r.mvp.kos} knockouts · ${fmt(r.mvp.dmg)} damage</div></section>` : ''}
+${r.levelUps?.length ? `<p class="card" style="margin:0;font-weight:800">Level up: ${r.levelUps.map(esc).join(', ')}</p>` : ''}
+<p class="muted" style="margin:0">${won ? 'This win counts for your collections in the Collection Cup.' : ''} ${r.tour ? 'XP and $BRAWL are paid when the tournament finishes.' : r.vs ? (r.vs.paid ? `Winner takes ${B(r.vs.payout)}. ${Math.round(FEES.split.burn * 100)}% of the pot was bought back and burned, ${Math.round(FEES.split.treasury * 100)}% went to the treasury.` : 'Free versus fights earn XP.') : 'Practice fights earn XP only.'}</p>
+<div class="row">${r.tour ? `<button class="btn" data-act="go" data-v="tour">Back to tournament</button>` : r.vs ? `<button class="btn alt" data-act="go" data-v="home">Home</button><button class="btn" data-act="go" data-v="versus">Versus again</button>` : `<button class="btn alt" data-act="go" data-v="home">Home</button><button class="btn" data-act="quick">Practice again</button>`}</div>`;
+  },
+
+  tour() {
+    const now = Date.now(), tn = tourneyAt(now), mine = (S.tour[tn.id]?.entries) || [];
+    const entered = new Map(mine.filter(e => e.podId).map(e => [e.podId, tierOf(e.tier).name]));
+    const tier = tierOf(S.tier), fldT = field(tn.id, mine.filter(e => (e.tier || 'bronze') === tier.id).length, tier.id);
+    const head = tn.phase === 'entry' ? ['Entries open', 'Entries close in', tn.entryEnds]
+      : tn.phase === 'play' ? [`Round ${tn.roundsOpen} of 3`, tn.roundsOpen < 3 ? `Round ${tn.roundsOpen + 1} in` : 'Results in', tn.roundsOpen < 3 ? tn.roundAt(tn.roundsOpen) : tn.playEnds]
+      : ['Finished', 'Next tournament opens in', tn.nextStart];
+    return `
+<section class="win" style="text-align:left;padding:18px 16px">
+  <span class="tag">${head[0]}</span>
+  <h1 style="font-size:36px;margin-top:6px">Tournament · ${clock(tn.start)}</h1>
+  <p>${head[1]} <span class="cd" data-to="${head[2]}">${left(head[2])}</span></p>
+</section>
+<section class="card" style="display:flex;flex-direction:column;gap:8px">
+  <div class="seg" role="group" aria-label="Tier">${FEES.tiers.map(t => `<button class="${t.id === tier.id ? 'on' : ''}" data-act="tier" data-t="${t.id}">${t.name}<br><span style="font-weight:600;font-size:12px">${fmt(t.pls / 1000)}K PLS</span></button>`).join('')}</div>
+  ${payToggle()}
+  <p class="muted" style="margin:0">${tier.name} entry: <b>${P(tier.pls)}</b> or <b>${B(brawlPrice(tier))}</b>. Group of 4 prizes: ${FEES.places.map((_, i) => B(tourPrize(tier, i))).join(' / ')}.</p>
+</section>
+<div class="grid3">
+  <div class="card"><div class="big" style="font-size:26px">${fmt(fldT.total)}</div><b style="font-size:12px">${tier.name} pods${tn.phase === 'entry' ? ' so far' : ''}</b></div>
+  <div class="card"><div class="big" style="font-size:26px">${fmt(fldT.pods)}</div><b style="font-size:12px">Groups of 4</b></div>
+  <div class="card"><div class="big" style="font-size:22px">${fmt(Math.round(fldT.pods * CONFIG.podSize * fullBrawl(tier) * FEES.split.prizes))}</div><b style="font-size:12px">$BRAWL prizes</b></div>
+</div>
+${podsCard(tn, entered)}
+${burnCard()}
+${mine.length ? `<section class="sec"><h2>Your entries (${mine.length})</h2><div class="list" style="gap:12px">${mine.map((e, i) => entryCard(tn, e, i, mine.length)).join('')}</div></section>` : tn.phase === 'entry' ? '' : `<p class="card" style="margin:0">You're not in this tournament. ${tn.phase === 'play' ? 'Entries for the next one open' : 'The next one opens'} at ${clock(tn.nextStart)}.</p>`}
+<section class="card"><h2 style="font-size:20px">Today (your time)</h2>${today(now).map(t => {
+  const st = t.id < tn.id ? 'Done' : t.id === tn.id ? (tn.phase === 'entry' ? 'Entries open' : tn.phase === 'play' ? 'Playing' : 'Cooldown') : 'Upcoming';
+  const n = S.tour[t.id]?.entries?.length || 0;
+  return `<div class="kv"><span><b>${clock(t.start)}</b> · entries ${clock(t.start)}–${clock(t.entryEnds)}, play to ${clock(t.playEnds)}${n ? ` · you: ${n}` : ''}</span><b style="${t.id === tn.id ? 'color:var(--r)' : ''}">${st}</b></div>`; }).join('')}</section>
+${S.tourHist.length ? `<section class="card"><h2 style="font-size:20px">Your results</h2>${S.tourHist.slice(0, 8).map(h => `<div class="kv"><span>${esc(h.when)} · ${esc(h.team)}</span><b>${h.refund ? 'Refunded' : ['1st', '2nd', '3rd', '4th'][h.place] + ' · +' + fmt(h.payout)}</b></div>`).join('')}</section>` : ''}
+<section class="card"><h2 style="font-size:20px">How it works</h2>
+<div class="kv"><span>Every 3 hours: 1 hour to enter, 1 hour of play (a round every 20 minutes), then 1 hour cooldown.</span></div>
+<div class="kv"><span>A pod is 3 of your NFTs. Build as many pods as you have NFTs for (10 NFTs = 3 pods), then enter each pod yourself in one tier: ${FEES.tiers.map(t => `${t.name} ${P(t.pls)}`).join(', ')}. Paying in $BRAWL is ${Math.round(FEES.brawlDiscount * 100)}% cheaper.</span></div>
+<div class="kv"><span>When entries close, your pod is matched with 3 other players' pods of similar power. Each round it fights one of them: 3 points for a win, 1 for a loss.</span></div>
+<div class="kv"><span>Pods are matched within their tier. PLS entries are swapped to $BRAWL. Each group's pot: ${Math.round(FEES.split.prizes * 100)}% prizes in $BRAWL (1st ${Math.round(FEES.places[0] * 100)}%, 2nd ${Math.round(FEES.places[1] * 100)}%, 3rd ${Math.round(FEES.places[2] * 100)}%, 4th ${Math.round(FEES.places[3] * 100)}%), ${Math.round(FEES.split.burn * 100)}% bought-back $BRAWL burned, ${Math.round(FEES.split.treasury * 100)}% treasury.</span></div></section>
+<p class="muted" style="margin:0">Rivals are computer-run until online play launches.</p>`;
+  },
+
+  versus() {
+    const open = S.vs.open, all = fighters();
+    if (!vsPick) vsPick = [...teamF(), ...all.filter(f => !S.team.includes(f.key))].slice(0, vsSize).map(f => f.key);
+    const sel = vsPick.map(k => S.fighters[k]).filter(Boolean), board = vsBoard();
+    const myAvg = all.length ? Math.round(all.reduce((a, f) => a + withStats(f).s.power, 0) / all.length) : 300;
+    return `<section class="win" style="text-align:left;padding:18px 16px"><span class="tag">Versus</span>
+  <h1 style="font-size:40px;margin-top:6px">${open ? 'Waiting for a rival' : 'Find a rival'}</h1>
+  <p>Post an entry and wait for another player to match it, or take an entry that's already open.</p></section>
+${open ? `<section class="card" style="display:flex;flex-direction:column;gap:8px">
+  <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:20px">${open.size}v${open.size}</b><span class="chip dark">${open.paid ? tierOf(open.stake).name + ' · ' + paidLabel(open.paid) : 'Free'}</span></div>
+  <div class="grid3">${open.snap.map(m => `<div class="mini" style="pointer-events:none">${pic(m.f)}<b>${esc(m.f.name)}</b></div>`).join('')}</div>
+  <p style="margin:0;font-weight:800"><span class="pulse-dot"></span> Looking for a ${open.size}v${open.size} rival near power ${fmt(open.power)}… <span class="cd-up" data-from="${open.postedAt}">${upFor(open.postedAt)}</span></p>
+  <button class="btn alt" data-act="vs-cancel">Cancel entry${open.paid ? ' · refund ' + paidLabel(open.paid) : ''}</button></section>`
+  : `<section class="card" style="display:flex;flex-direction:column;gap:10px">
+  <h2 style="font-size:22px">Post an entry</h2>
+  <div class="seg" role="group" aria-label="Fight size">${[1, 2, 3].map(n => `<button class="${vsSize === n ? 'on' : ''}" data-act="vs-size" data-n="${n}" ${all.length < n ? 'disabled' : ''}>${n}v${n}</button>`).join('')}</div>
+  <div class="seg" role="group" aria-label="Stake">${CONFIG.versus.stakes.map(st => `<button class="${vsStake === st ? 'on' : ''}" data-act="vs-stake" data-n="${st}">${st === 'free' ? 'Free' : tierOf(st).name + '<br><span style="font-weight:600;font-size:12px">' + priceOf(tierOf(st)) + '</span>'}</button>`).join('')}</div>
+  ${payToggle()}
+  <div class="grid3">${Array.from({ length: vsSize }, (_, i) => sel[i] ? `<button class="mini" data-act="vs-pick" data-k="${esc(sel[i].key)}">${pic(sel[i])}<b>${esc(sel[i].name)}</b><span>Tap to remove</span></button>` : '<div class="empty">Pick below</div>').join('')}</div>
+  <button class="btn" data-act="vs-post" ${sel.length !== vsSize || (vsStake !== 'free' && !canPay(tierOf(vsStake))) ? 'disabled' : ''}>Post ${vsSize}v${vsSize} entry${vsStake !== 'free' ? ' · ' + priceOf(tierOf(vsStake)) : ''}</button>
+  ${vsStake !== 'free' ? `<p class="muted" style="margin:0">Winner takes ${B(Math.round(fullBrawl(tierOf(vsStake)) * 2 * FEES.split.prizes))}. ${Math.round(FEES.split.burn * 100)}% of the pot is burned, ${Math.round(FEES.split.treasury * 100)}% goes to the treasury.</p>` : ''}
+  <details><summary style="cursor:pointer;font-weight:800">Choose NFTs (${sel.length}/${vsSize})</summary><div class="list" style="margin-top:8px">${all.map(f => { const on = vsPick.includes(f.key), { s } = withStats(f);
+    return `<button class="item ${on ? 'on' : ''}" data-act="vs-pick" data-k="${esc(f.key)}">${pic(f)}<span><span class="nm">${esc(f.name)}</span><br><span class="tag">${f.cls}</span> <span style="font-size:12px;font-weight:800">${on ? 'Picked' : 'Lv ' + f.level}</span></span><span class="pw">${s.power}</span></button>`; }).join('') || '<p class="muted">Register NFTs in Roster first.</p>'}</div></details>
+</section>`}
+<section class="sec"><h2>Open entries</h2>
+<div class="list">${board.map(e => `<div class="item" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="nm">${esc(e.player)}</span> <span class="tag">${e.size}v${e.size}</span><br><span style="font-size:12px;font-weight:800">${e.stake === 'free' ? 'Free' : tierOf(e.stake).name + ' · ' + priceOf(tierOf(e.stake))} · power ${fmt(Math.round(e.k * myAvg * e.size))}</span></span>
+<button class="btn" style="min-height:40px;font-size:14px" data-act="vs-take" data-id="${esc(e.id)}" ${open || all.length < e.size || (e.stake !== 'free' && !canPay(tierOf(e.stake))) ? 'disabled' : ''}>Fight</button></div>`).join('') || '<p class="muted" style="margin:0">No open entries right now. Post one and wait for a rival.</p>'}</div>
+<p class="muted" style="margin:0">Taking an entry uses the NFTs you picked above (the same number as the entry). Rivals are computer-run until online play launches.</p></section>
+${burnCard()}`;
+  },
+
+  pod() {
+    if (!podEdit) { view = 'tour'; return VIEWS.tour(); }
+    const sel = podEdit.keys.map(k => S.fighters[k]).filter(Boolean), name = S.pods.find(p => p.id === podEdit.id)?.name || podName();
+    return `<section class="card"><h1 style="font-size:32px">${esc(name)}</h1>
+<p class="muted" style="margin:4px 0 10px">Pick ${POD} NFTs. Each NFT can be in one pod only.</p>
+<div class="grid3">${[0, 1, 2].map(i => sel[i] ? `<button class="mini" data-act="pod-toggle" data-k="${esc(sel[i].key)}">${pic(sel[i])}<b>${esc(sel[i].name)}</b><span>Tap to remove</span></button>` : '<div class="empty">Empty</div>').join('')}</div>
+<div class="kv" style="margin-top:6px"><span>Pod power</span><b>${teamPower(sel)}</b></div>
+<div class="row" style="margin-top:6px"><button class="btn alt" data-act="pod-cancel">Cancel</button><button class="btn" data-act="pod-save" ${sel.length === POD ? '' : 'disabled'}>Save pod</button></div></section>
+<section class="sec"><h2>Your NFTs</h2><div class="list">${fighters().map(f => { const other = podOf(f.key), taken = other && other.id !== podEdit.id, on = podEdit.keys.includes(f.key), { s } = withStats(f);
+  return `<button class="item ${on ? 'on' : ''}" data-act="pod-toggle" data-k="${esc(f.key)}" ${taken ? 'disabled style="opacity:.45"' : ''}>${pic(f)}<span><span class="nm">${esc(f.name)}</span><br><span style="font-size:12px;font-weight:600">${esc(f.collection)}</span><br><span class="tag">${f.cls}</span> <span style="font-size:12px;font-weight:800">${taken ? 'In ' + esc(other.name) : on ? 'Picked' : 'Lv ' + f.level}</span></span><span class="pw">${s.power}</span></button>`; }).join('')}</div></section>`;
+  },
+
+  cup() {
+    const myNfts = Object.values(S.cup.nfts || {});
+    const mine = Object.entries(S.cup.collections).map(([c, v]) => ({ name: v.name, contract: c, wins: v.wins, buyers: S.forms[c]?.recentBuyers ?? 0, me: true, nfts: myNfts.filter(n => n.contract === c) }));
+    // your wins add to the same collection's total
+    const rivals = cupRivals(S.cup.week).map(r => { const m = mine.find(x => x.name === r.name); return m ? { ...r, wins: r.wins + m.wins, buyers: Math.max(r.buyers, m.buyers), me: true, yours: m.wins, contract: m.contract, nfts: [...r.nfts, ...m.nfts] } : r; });
+    const rows = [...mine.filter(m => !rivals.some(r => r.name === m.name)).map(m => ({ ...m, yours: m.wins })), ...rivals].sort((a, b) => b.wins - a.wins);
+    return `
+<section class="win" style="text-align:left;padding:20px 16px">
+  <h1 style="font-size:40px">Collection Cup</h1>
+  <p>Week ${esc(S.cup.week.split('-W')[1])} · every win by an NFT fighter counts for its collection</p>
+</section>
+<p class="muted" style="margin:0">Tap a collection to see its NFTs ranked by Cup points, and where to buy them.</p>
+<div class="table"><div class="tr head"><span>#</span><span>Collection</span><span class="n">Wins</span><span class="n">Buyers</span></div>
+${rows.slice(0, 12).map((r, k) => {
+  const list = r.nfts.map(n => ({ ...n, power: n.mine && S.fighters[n.key] ? withStats(S.fighters[n.key]).s.power : n.power || 0 })).sort((a, b) => cupScore(b) - cupScore(a) || b.wins - a.wins).slice(0, 10);
+  const colLink = realNFT(r.contract) ? CONFIG.markets.map(m => `<a class="chip" href="${esc(m.collection.replace('{contract}', r.contract))}" target="_blank" rel="noopener">Collection on ${esc(m.name)}</a>`).join('') : '';
+  return `<details class="cupc ${r.me ? 'me' : ''}"><summary class="tr ${r.me ? 'me' : ''}"><b>${k + 1}</b><span><b>${esc(r.name)}</b>${r.me ? `<br><span style="font-size:12px">Your collection · ${r.yours} of these wins are yours</span>` : ''}</span><span class="n">${fmt(r.wins)}</span><span class="n">${r.buyers}</span></summary>
+  <div class="nftrank">${colLink ? `<div class="links" style="margin-bottom:4px">${colLink}</div>` : ''}
+  ${list.length ? list.map((n, i) => `<div class="nr"><b class="rk">${i + 1}</b>${pic(n)}<span><b>${esc(n.name)}</b><br><span class="muted"><b style="color:var(--y)">${fmt(cupScore(n))} pts</b> · ${n.wins} wins · power ${n.power || '–'} · ${n.cls}${n.mine ? ' · yours' : ''}</span>${buyLinks(n) || `<br><span class="muted">${String(n.contract).startsWith('demo:') ? 'Demo NFT: not for sale' : 'Computer-run sample: not for sale'}</span>`}</span></div>`).join('') : '<p class="muted" style="margin:0">No wins recorded for single NFTs yet.</p>'}
+  </div></details>`; }).join('')}</div>
+<section class="card"><h2 style="font-size:20px">How prizes work</h2>
+<div class="kv"><span>Every win by an NFT fighter counts for its collection.</span></div>
+<div class="kv"><span>The weekly prize comes from the treasury, which is funded by pod and training fees.</span></div>
+<div class="kv"><span>Treasury in this test: ${B(S.treasury)}</span></div>
+<div class="kv"><span>NFTs inside a collection are ranked by Cup points: ${CONFIG.cup.perWin} per win plus power ÷ ${CONFIG.cup.powerDiv}.</span></div>
+<div class="kv"><span>Buyers is unique buyers this week from real sales. It shows revival but doesn't change fighter strength.</span></div></section>
+<p class="muted" style="margin:0">Rival collections are computer-run until online play launches. Your wins are saved on this device. Buy links open the marketplace: Brawl doesn't sell NFTs or take a cut.</p>`;
+  }
+};
+
+function powerCard(f, pp, col) {
+  if (f.demo) return '';
+  if (!pp) return `<section class="card"><h2 style="font-size:22px">Power bonus</h2><p style="margin:0">This fighter still uses the old formula. Tap <b>Refresh power data</b> on the Roster to switch it to Brawl Power v2.</p></section>`;
+  const yr = col.launchedAt ? new Date(col.launchedAt).getUTCFullYear() : null;
+  const age = f.p2.mintedAt ? Math.round((Date.now() - f.p2.mintedAt) / 864e5) : null;
+  const why = {
+    Rarity: f.p2.rank && col.supply ? `Rarity rank about #${fmt(f.p2.rank)} of ${fmt(col.supply)} (rarer than ${Math.round((f.p2.rarityPct || 0) * 100)}%), by OpenRarity` : f.p2.rarityPct !== null ? `Rarer than ${Math.round(f.p2.rarityPct * 100)}% of the collection, by OpenRarity` : 'No traits to compare',
+    Genesis: Number(f.tokenId) <= (col.supply || 0) * CONFIG.power.genesisShare ? `#${f.tokenId}: one of the first ${Math.round(CONFIG.power.genesisShare * 100)}% minted` : `Only the first ${Math.round(CONFIG.power.genesisShare * 100)}% of token numbers get this`,
+    Veteran: age !== null ? `Minted ${fmt(age)} days ago (full bonus at 2 years)` : 'Mint date not available',
+    OG: yr ? `Collection launched in ${yr}` : 'Launch date not available',
+    Scarcity: col.supply ? `${fmt(col.supply)} NFTs in the collection` : 'Supply not available',
+    Community: col.holders ? `${fmt(col.holders)} holders${col.whale ? ` · −${col.whale}% because one wallet holds ${Math.round(col.topShare * 100)}%` : ''}` : 'Holder count not available'
+  };
+  return `<section class="card"><h2 style="font-size:22px">Power bonus <span style="color:var(--y)">+${pp.total}%</span></h2>
+${pp.parts.map(([n, v, max]) => `<div class="kv"><span><b>${n}</b> <span class="muted">up to ${max}%</span><br><span class="muted">${esc(why[n])}</span></span><b style="color:${v > 0 ? 'var(--y)' : 'inherit'}">+${v}%</b></div>`).join('')}
+<p class="muted" style="margin:6px 0 0">The bonus lifts every stat. It is capped at ${CONFIG.power.cap}%${pp.raw > pp.total ? ` (this NFT adds up to ${pp.raw}%)` : ''}. No recent sales needed. Collection numbers updated ${col.at ? new Date(col.at).toLocaleDateString() : '–'}.</p></section>`;
+}
+
+function walletCard() {
+  return `<section class="card"><h2 style="font-size:22px">Bring your NFTs</h2>
+<p style="margin:4px 0 10px">Every fight needs a PulseChain NFT. Connect a wallet to turn yours into fighters. Brawl only reads your NFTs: it never asks to move them.</p>
+<div class="row"><button class="btn" data-act="connect">Connect wallet</button></div>
+<p class="muted" style="margin:6px 0 0">${CONFIG.walletConnectProjectId ? 'Works with phone wallets (Internet Money, MetaMask, Trust, Rabby and more) and browser wallets.' : 'Uses your browser wallet.'}</p>
+<p class="muted" style="margin:10px 0 6px">No wallet here? Paste an address to look around.</p>
+<form data-form="addr" class="row"><input class="addr" id="addr" placeholder="0x…" autocomplete="off" spellcheck="false" aria-label="Wallet address"><button class="btn alt" type="submit">Use address</button></form>
+${S.demo ? '' : `<p class="muted" style="margin:10px 0 6px">Just want to see how it plays?</p><button class="btn alt" data-act="demo" style="width:100%">Try with demo NFTs</button>`}
+</section>`;
+}
+
+// Home banner: a wall of the player's own NFT pictures with two of them facing
+// off in front. Falls back to the drawn poster until a wallet has 2+ NFTs to show.
+const inHero = f => !f.demo && !(S.heroShow || []).includes(f.key) ? !((S.heroHide || []).includes(f.key) || CONFIG.heroHideCollections.some(c => c.toLowerCase() === String(f.collection).toLowerCase())) : !f.demo;
+function heroArt() {
+  const seen = new Set(), list = fighters().filter(inHero).filter(f => { const k = (f.images || [])[0] || f.image || f.key; if (seen.has(k)) return false; seen.add(k); return true; });
+  if (list.length < 2) return posterSVG();
+  const team = teamF().filter(f => list.includes(f));
+  const byPower = [...list].sort((a, b) => withStats(b).s.power - withStats(a).s.power);
+  const [a, b] = [...new Set([...team, ...byPower])].slice(0, 2);
+  const wall = Array.from({ length: 24 }, (_, i) => list[i % list.length]);
+  const face = (f, side) => `<div class="face ${side}"><div class="fpic">${pic(f)}</div><span class="fname">${esc(f.name)}</span></div>`;
+  return `<div class="collage" aria-hidden="true">
+<div class="wall">${wall.map(f => `<div class="tile">${pic(f)}</div>`).join('')}</div>
+<div class="shade"></div>
+<svg class="burst" viewBox="0 0 200 200" aria-hidden="true">${(() => { const st = (r1, r2, n) => Array.from({ length: n * 2 }, (_, i) => { const t = i / (n * 2) * Math.PI * 2, r = i % 2 ? r2 : r1; return `${(100 + r * Math.cos(t)).toFixed(1)},${(100 + r * Math.sin(t)).toFixed(1)}`; }).join(' '); return `<polygon points="${st(96, 50, 12)}" fill="#f40b74"/><polygon points="${st(66, 34, 10)}" fill="#00def9"/>`; })()}<text x="100" y="112" text-anchor="middle" font-family="Anton, Impact, sans-serif" font-size="40" fill="#fff" stroke="#07060c" stroke-width="6" paint-order="stroke" transform="rotate(-8 100 100)">VS</text></svg>
+${face(a, 'l')}${face(b, 'r')}
+</div>`;
+}
+const heroBurst = () => `<svg viewBox="0 0 400 200" preserveAspectRatio="xMidYMid slice" style="position:absolute;inset:0;width:100%;height:100%" aria-hidden="true"><defs><linearGradient id="bg2" x1="0" x2="1"><stop offset="0" stop-color="#0198ff"/><stop offset=".5" stop-color="#ac0ded"/><stop offset="1" stop-color="#f40b74"/></linearGradient></defs><g fill="url(#bg2)" opacity=".35">${Array.from({ length: 10 }, (_, i) => { const a = i / 10 * Math.PI * 2, b = a + 0.25; return `<path d="M200 100 L${200 + 400 * Math.cos(a)} ${100 + 400 * Math.sin(a)} L${200 + 400 * Math.cos(b)} ${100 + 400 * Math.sin(b)}Z"/>`; }).join('')}</g></svg>`;
+
+// ---------- Collection Cup ----------
+function cupWin(f) {
+  const c = S.cup.collections[f.contract] || (S.cup.collections[f.contract] = { name: f.collection, wins: 0 });
+  c.wins++;
+  S.cup.nfts = S.cup.nfts || {};
+  const n = S.cup.nfts[f.key] || (S.cup.nfts[f.key] = { key: f.key, contract: f.contract, tokenId: f.tokenId, name: f.name, image: f.image, dna: f.dna, cls: f.cls, wins: 0, mine: true });
+  n.wins++; n.power = withStats(f).s.power; n.images = f.images; n.traits = f.traits;
+}
+const realNFT = c => /^0x[0-9a-f]{40}$/i.test(c || '');
+function buyLinks(n) {
+  if (!realNFT(n.contract)) return '';
+  const fill = u => u.replace('{contract}', n.contract).replace('{id}', n.tokenId);
+  const ms = CONFIG.markets.map(m => `<a class="chip" href="${esc(fill(m.item || m.collection))}" target="_blank" rel="noopener">${m.item ? "Buy" : "Find"} on ${esc(m.name)}</a>`).join('');
+  return `<span class="links">${ms}<a class="chip" href="${esc(fill(CONFIG.nftPage))}" target="_blank" rel="noopener">PulseScan</a></span>`;
+}
+
+// ---------- battles ----------
+function rewardTeam(won, list) {
+  const t = list || teamF(), xp = won ? CONFIG.xp.win : CONFIG.xp.loss, ups = [];
+  t.forEach(f => {
+    f.xp += xp; won ? f.wins++ : f.losses++;
+    while (f.xp >= CONFIG.xpPerLevel && f.level < CONFIG.maxLevel) { f.xp -= CONFIG.xpPerLevel; f.level++; ups.push(`${f.name} Lv ${f.level}`); }
+  });
+  won ? S.stats.wins++ : S.stats.losses++;
+  if (won) t.forEach(cupWin);
+  return { xp, ups };
+}
+
+function playBattle(mine, opp, seed, onDone) {
+  const A = mine.map(withStats), B = opp.fighters.map(f => ({ f, s: finalStats(f) }));
+  const res = simulate(A, B, seed);
+  live = { res, A, B, opp: opp.player, i: 0, speed: 1, onDone };
+  view = 'battle';
+  render();
+  step();
+}
+// Battles play as a crash-style line race (see race.js). Each step reveals one
+// action; the lines glide between steps. At the end the loser's line crashes.
+function step() {
+  if (!live) return;
+  clearTimeout(live.timer);
+  if (!live.series) live.series = raceSeries(live.res);
+  if (!raceRAF) raceRAF = requestAnimationFrame(raceLoop);
+  if (live.i >= live.res.events.length) {
+    if (!live.done) { live.done = true; live.doneAt = performance.now(); renderBattle(); live.timer = setTimeout(step, 1900 / live.speed); return; }
+    const l = live; live = null; l.onDone(l.res); return;
+  }
+  live.i++; live.stepAt = performance.now();
+  renderBattle();
+  live.timer = setTimeout(step, 900 / live.speed);
+}
+let raceRAF = 0;
+function raceLoop(now) {
+  raceRAF = 0;
+  if (!live || !live.series) return;
+  const n = live.res.events.length, dur = 900 / live.speed;
+  const p = live.done ? n : Math.max(0, live.i - 1 + Math.min(1, (now - (live.stepAt || now)) / (dur * 0.8)));
+  const crash = live.done ? Math.min(1, (now - live.doneAt) / (1100 / live.speed)) : 0;
+  drawRace(document.getElementById('race'), live.series, p, { done: live.done, crash, winner: live.res.winner, me: 'You', opp: live.opp });
+  raceRAF = requestAnimationFrame(raceLoop);
+}
+function renderBattle() {
+  const { res, A, B, i, opp } = live;
+  const ev = res.events[i - 1], hp = ev ? ev.hp : Object.fromEntries(res.units.map(u => [u.id, u.maxHp]));
+  const hitIds = new Set(ev ? ev.hits.map(h => h.target) : []);
+  const unit = (m, id) => { const u = res.units.find(x => x.id === id), h = hp[id];
+    return `<div class="unit ${h <= 0 ? 'ko' : ''} ${ev && ev.actor === id ? 'act' : ''} ${hitIds.has(id) ? 'hit' : ''}">${pic(m.f)}<b>${esc(m.f.name)}</b><span style="font-size:11px;font-weight:800">${m.f.cls} · ${Math.max(0, h)}</span><span class="hp"><i style="width:${Math.max(0, h) / u.maxHp * 100}%"></i></span></div>`; };
+  const last = res.events.slice(Math.max(0, i - 6), i).reverse();
+  const crit = ev && ev.hits.some(h => h.crit), ko = ev && ev.hits.some(h => h.ko);
+  app.innerHTML = header() + `<main class="screen battle-screen">
+<div class="arena race-arena">
+  <div class="race-head"><span><i class="dot" style="background:var(--r)"></i>${esc(opp)}</span><span>Round ${ev ? ev.round : 1}</span></div>
+  <div class="side mini-side rival">${B.map((m, k) => unit(m, 'B' + k)).join('')}</div>
+  <div class="race-wrap"><canvas id="race" aria-label="Battle race: your line against your rival's line"></canvas>
+    <div class="race-call ${live.done ? 'end' : ''}">${live.done ? '' : ev ? `${ko ? '<span class="big">K.O.!</span>' : crit ? '<span class="big">CRIT!</span>' : ev.skill ? `<span class="big">${esc(ev.skill)}</span>` : ''}<span>${esc(ev.text)}</span>` : '<span class="big">FIGHT!</span>'}</div></div>
+  <div class="side mini-side">${A.map((m, k) => unit(m, 'A' + k)).join('')}</div>
+  <div class="race-head"><span><i class="dot" style="background:var(--y)"></i>${esc(live.me || 'You')}</span><span>First to 2.00× wins</span></div>
+</div>
+<div class="log" aria-label="Battle log">${last.map(e => `<div><b style="color:var(--y)">R${e.round}</b> ${esc(e.text)}</div>`).join('')}</div>
+<div class="grid3">
+  <button class="btn ${live.speed === 1 ? 'y' : 'alt'}" data-act="speed" data-s="1">1×</button>
+  <button class="btn ${live.speed === 3 ? 'y' : 'alt'}" data-act="speed" data-s="3">3×</button>
+  <button class="btn alt" data-act="skip">Skip</button>
+</div></main>`;
+}
+
+async function quickFight() {
+  const t = teamF(); if (!canFight(t)) return toast('Every fight needs a PulseChain NFT on your team.');
+  const seed = `practice:${S.wallet || 'guest'}:${Date.now()}`;
+  const [opp] = await botTeams(seed, 1, teamPower(t), avgLevel(t), t.length);
+  playBattle(t, opp, seed, res => {
+    const won = res.winner === 'A';
+    const r = rewardTeam(won);
+    S.last = { won, points: 0, xp: r.xp, rounds: res.rounds, opp: opp.player, title: 'Practice fight', mvp: mvpFor(res, won), levelUps: r.ups };
+    persist(); view = 'results'; render();
+  });
+}
+function mvpFor(res, won) {
+  if (won) return res.mvp;
+  const dmg = {}, kos = {};
+  res.events.forEach(e => e.hits.forEach(h => { dmg[e.actor] = (dmg[e.actor] || 0) + h.dmg; if (h.ko) kos[e.actor] = (kos[e.actor] || 0) + 1; }));
+  const best = res.units.filter(u => u.side === 'A').sort((a, b) => (dmg[b.id] || 0) - (dmg[a.id] || 0))[0];
+  return best ? { name: best.name, dmg: dmg[best.id] || 0, kos: kos[best.id] || 0 } : null;
+}
+
+// ---------- versus ----------
+const upFor = from => { const d = Math.floor((Date.now() - from) / 1e3); return Math.floor(d / 60) + ':' + String(d % 60).padStart(2, '0'); };
+// Open entries from other players (computer-run until online play): a fresh
+// set every few minutes. Entries you took disappear.
+function vsBoard() {
+  const slot = Math.floor(Date.now() / CONFIG.versus.boardMinutes / 6e4), R = rng('vs:' + slot), out = [];
+  for (let i = 0; i < 6; i++) {
+    const e = { id: slot + ':' + i, player: BOT_PLAYERS[Math.floor(R() * BOT_PLAYERS.length)], size: 1 + Math.floor(R() * 3), stake: CONFIG.versus.stakes[Math.floor(R() * CONFIG.versus.stakes.length)], k: 0.92 + R() * 0.16 };
+    if (!S.vs.taken.includes(e.id)) out.push(e);
+  }
+  return out;
+}
+const snapOf = list => list.map(withStats).map(m => ({ f: JSON.parse(JSON.stringify(m.f)), s: m.s }));
+function vsPicked(size) {
+  const list = (vsPick || []).map(k => S.fighters[k]).filter(Boolean);
+  return list.length === size ? list : null;
+}
+async function vsPost() {
+  const list = vsPicked(vsSize);
+  if (!list) return toast(`Pick ${vsSize} NFT${vsSize > 1 ? 's' : ''} first.`);
+  const t = vsStake === 'free' ? null : tierOf(vsStake);
+  if (t && !(await quoteOk())) return;
+  if (t && !canPay(t)) return toast(`You need ${priceOf(t)} for this stake.`);
+  const paid = t ? pay(t) : null;
+  const now = Date.now(), wait = CONFIG.versus.waitSec;
+  S.vs.open = { id: 'v' + now.toString(36), size: vsSize, stake: vsStake, paid, rate: px.rate, keys: list.map(f => f.key), snap: snapOf(list), power: teamPower(list), postedAt: now, matchAt: now + (wait[0] + Math.random() * (wait[1] - wait[0])) * 1e3 };
+  persist(); toast('Entry posted. The fight starts as soon as a rival matches it.'); render();
+}
+function vsCancel() {
+  const o = S.vs.open; if (!o) return;
+  const paid = o.paid || (typeof o.stake === 'number' && o.stake ? { cur: 'BRAWL', amt: o.stake } : null);
+  refund(paid); S.vs.open = null; persist(); toast(paid ? `Entry cancelled. ${paidLabel(paid)} refunded.` : 'Entry cancelled.'); render();
+}
+async function vsTake(id) {
+  const e = vsBoard().find(x => x.id === id); if (!e) return toast('That entry was taken.');
+  const list = vsPicked(e.size);
+  if (!list) { vsSize = e.size; vsPick = vsPick ? vsPick.slice(0, e.size) : null; render(); return toast(`This is a ${e.size}v${e.size}: pick ${e.size} NFT${e.size > 1 ? 's' : ''} above, then tap Fight.`); }
+  const t = e.stake === 'free' ? null : tierOf(e.stake);
+  if (t && !(await quoteOk())) return;
+  if (t && !canPay(t)) return toast(`You need ${priceOf(t)} for this stake.`);
+  const paid = t ? pay(t) : null; S.vs.taken = [...S.vs.taken.slice(-50), e.id];
+  vsFight({ size: e.size, stake: e.stake, paid, rate: px.rate, snap: snapOf(list), keys: list.map(f => f.key), power: teamPower(list) }, e.player, e.k);
+}
+// Runs a versus fight. Stakes are held when the entry is made; the pot of two
+// stakes is split 75% to the winner, 10% burned, 15% treasury.
+async function vsFight(entry, rivalName, k = 0.92 + Math.random() * 0.16) {
+  const seed = `vs:${entry.id || entry.keys.join(',')}:${Date.now()}`;
+  const list = entry.keys.map(x => S.fighters[x]).filter(Boolean);
+  const [opp] = await botTeams(seed, 1, Math.round(entry.power * k), avgLevel(list), entry.size);
+  if (rivalName) opp.player = rivalName;
+  S.vs.open = null; persist();
+  live = null;
+  playBattle(list, opp, seed, res => {
+    const won = res.winner === 'A', r = rewardTeam(won, list);
+    let payout = 0;
+    if (entry.paid) { const t = tierOf(entry.stake); payout = Math.round(settlePot(t, 2, [entry.paid], entry.rate || FEES.testPlsPerBrawl)); if (won) S.brawl += payout; }
+    S.last = { won, points: 0, xp: r.xp, rounds: res.rounds, opp: opp.player, title: `Versus ${entry.size}v${entry.size}`, mvp: mvpFor(res, won), levelUps: r.ups, vs: { paid: entry.paid || null, payout } };
+    persist(); view = 'results'; render();
+  });
+}
+// Your posted entry gets matched (computer-run rival until online play).
+function vsTick() {
+  const o = S.vs.open;
+  document.querySelectorAll('.cd-up').forEach(el => (el.textContent = upFor(Number(el.dataset.from))));
+  if (!o || live || Date.now() < o.matchAt) return;
+  const name = BOT_PLAYERS[Math.floor(Math.random() * BOT_PLAYERS.length)];
+  toast(`${name} matched your ${o.size}v${o.size}. Fight!`);
+  vsFight(o, name);
+}
+
+// ---------- tournaments ----------
+const clock = ms => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+function left(to) {
+  const d = Math.max(0, to - Date.now()), h = Math.floor(d / 36e5), m = Math.floor(d / 6e4) % 60, sec = Math.floor(d / 1e3) % 60;
+  return (h ? h + ':' : '') + String(m).padStart(2, '0') + ':' + String(sec).padStart(2, '0');
+}
+function podFor(id, e) {
+  const k = id + ':' + e.eid;
+  if (podCache[k] && podCache[k] !== 'loading') return podCache[k];
+  if (!podCache[k]) { podCache[k] = 'loading'; playPod(id, e).then(r => { podCache[k] = r; if (!live) render(); }); }
+  return null;
+}
+// Index of an entry among your entries in the same tier (for matching leftovers).
+function tierIdx(list, e) { const t = e.tier || 'bronze', same = list.filter(x => (x.tier || 'bronze') === t); return [same.indexOf(e), same.length, t]; }
+function entryCard(tn, e, i, n) {
+  const names = e.snap.map(m => esc(m.f.name)).join(', '), tier = tierOf(e.tier), title = esc(e.podName || 'Entry ' + (i + 1)) + ` <span class="tag">${tier.name}</span>`;
+  const [ti, tn2, tk] = tierIdx(S.tour[tn.id]?.entries || [], e);
+  if (tn.phase === 'entry') return `<div class="card"><b>${title}</b> · power ${e.power}<div class="muted">${names}</div><p class="muted" style="margin:6px 0 0">Matched with other players' pods when entries close at ${clock(tn.entryEnds)}.</p></div>`;
+  if (isUnmatched(tn.id, ti, tn2, tk)) return `<div class="card"><b>${title}</b> · couldn't be matched with other pods<div class="muted">${names}</div><p style="margin:6px 0 0;font-weight:800">Your ${e.paid ? paidLabel(e.paid) : 'entry'} is refunded.</p></div>`;
+  const pd = podFor(tn.id, e);
+  if (!pd) return `<div class="card"><b>${title}</b><p class="muted" style="margin:4px 0 0">Matching your pod…</p></div>`;
+  const open = tn.roundsOpen, st = open ? pd.rounds[open - 1] : { pts: [0, 0, 0, 0], wins: [0, 0, 0, 0] };
+  const order = [0, 1, 2, 3].sort((a, b) => st.pts[b] - st.pts[a] || st.wins[b] - st.wins[a] || a - b);
+  return `<div class="card" style="display:flex;flex-direction:column;gap:6px"><div><b>${title}</b> · ${names}</div>
+<div class="table"><div class="tr head"><span>#</span><span>Player</span><span class="n">Won</span><span class="n">Pts</span></div>
+${order.map((t, k) => `<div class="tr ${t === 0 ? 'me' : ''}"><b>${k + 1}</b><span><b>${esc(pd.teams[t].player)}</b><br><span style="font-size:12px">power ${pd.teams[t].power}</span></span><span class="n">${st.wins[t]}</span><span class="n">${st.pts[t]}</span></div>`).join('')}</div>
+${[0, 1, 2].map(r => { const m = pd.rounds[r].matches.find(x => x.a === 0 || x.b === 0), opp = pd.teams[m.a === 0 ? m.b : m.a].player;
+  return r < open ? `<div class="kv"><span>Round ${r + 1} vs ${esc(opp)}: <b>${m.w === 0 ? 'won' : 'lost'}</b></span><button class="chip" data-act="watch" data-id="${tn.id}" data-e="${e.eid}" data-r="${r}">Watch</button></div>`
+    : `<div class="kv"><span>Round ${r + 1} vs ${esc(opp)}</span><b>${clock(tn.roundAt(r))}</b></div>`; }).join('')}
+${tn.phase === 'cooldown' ? `<p class="card dark" style="margin:0;font-weight:800">You finished ${['1st', '2nd', '3rd', '4th'][pd.place]}: +${B(tourPrize(tier, pd.place, e.rate || FEES.testPlsPerBrawl))}</p>` : ''}
+</div>`;
+}
+async function enterTourney(podId, checked = false) {
+  const tn = tourneyAt(), p = pods().find(x => x.id === podId);
+  if (tn.phase !== 'entry') return toast('Entries are closed. The next tournament opens at ' + clock(tn.nextStart) + '.');
+  if (!p || p.f.length !== POD) return toast(`A pod needs exactly ${POD} NFTs. Edit it first.`);
+  if (!checked && !(await quoteOk())) return false;
+  const tier = tierOf(S.tier);
+  if (!canPay(tier)) return toast(`You need ${priceOf(tier)} to enter ${tier.name}.`);
+  const rec = S.tour[tn.id] || (S.tour[tn.id] = { entries: [] });
+  if (rec.entries.some(e => e.podId === p.id || e.keys.some(k => p.keys.includes(k)))) return toast(`${p.name} is already entered in this tournament.`);
+  const paid = pay(tier);
+  const snap = p.f.map(withStats).map(m => ({ f: JSON.parse(JSON.stringify(m.f)), s: m.s }));
+  rec.entries.push({ eid: `${S.wallet || 'guest'}-${Date.now().toString(36)}`, podId: p.id, podName: p.name, tier: tier.id, paid, rate: px.rate, keys: [...p.keys], snap, power: teamPower(p.f), settled: false });
+  persist(); toast(`${p.name} entered in ${tier.name} (${paidLabel(paid)}). Matching starts at ${clock(tn.entryEnds)}.`); render();
+}
+function podsCard(tn, entered) {
+  const list = pods(), canNew = freeFighters().length >= POD, open = tn.phase === 'entry';
+  const mineAll = S.tour[tn.id]?.entries || [], tier = tierOf(S.tier);
+  const fld = { total: FEES.tiers.reduce((a, t) => a + field(tn.id, mineAll.filter(e => (e.tier || 'bronze') === t.id).length, t.id).total, 0) };
+  const ready = list.filter(p => p.f.length === POD && !entered.has(p.id));
+  const opens = `Entries open ${clock(tn.nextStart)} · <span class="cd" data-to="${tn.nextStart}">${left(tn.nextStart)}</span>`;
+  const enterBtn = p => {
+    if (open && entered.has(p.id)) return `<button class="btn alt" disabled style="color:var(--y);border-color:var(--y)">✓ Entered · ${esc(entered.get(p.id))}</button>`;
+    if (!open) return `<button class="btn" disabled>${opens}</button>`;
+    if (entered.has(p.id)) return '';
+    return `<button class="btn" data-act="tour-enter" data-p="${esc(p.id)}" ${p.f.length !== POD || !canPay(tier) ? 'disabled' : ''}>Enter ${tier.name} · ${priceOf(tier)}</button>`;
+  };
+  const row = p => `<div class="card" style="display:flex;flex-direction:column;gap:8px;padding:12px">
+  <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:18px">${esc(p.name)}</b><span style="font-weight:800">power ${teamPower(p.f)}</span></div>
+  <div class="grid3">${[0, 1, 2].map(i => p.f[i] ? `<div class="mini" style="pointer-events:none">${pic(p.f[i])}<b>${esc(p.f[i].name)}</b><span>${esc(p.f[i].collection)} · ${p.f[i].cls}</span></div>` : '<div class="empty">Empty</div>').join('')}</div>
+  ${enterBtn(p)}
+  <div class="row"><button class="chip" data-act="pod-edit" data-p="${esc(p.id)}">Edit</button><button class="chip" data-act="pod-del" data-p="${esc(p.id)}">Delete</button></div>
+  ${p.f.length === POD ? '' : `<p class="muted" style="margin:0">Needs ${POD} NFTs to enter.</p>`}
+</div>`;
+  const banner = open
+    ? `<div class="card dark" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span><span class="pulse-dot"></span><b>${fmt(fld.total)} pods entered</b> by all players so far<br><span class="muted">${entered.size} of them yours · entries close in <span class="cd" data-to="${tn.entryEnds}">${left(tn.entryEnds)}</span></span></span></div>`
+    : `<div class="card dark"><b>${fmt(fld.total)} pods</b> from all players are in the ${clock(tn.start)} tournament${tn.phase === 'play' ? ' (playing now)' : ' (finished)'}.<br><span class="muted">Next tournament: ${opens}</span></div>`;
+  return `<section class="sec"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2>Your pods (${list.length}/${maxPods()})</h2>${canNew ? '<button class="chip" data-act="pod-new">+ New pod</button>' : ''}</div>
+${banner}
+${open && ready.length > 1 ? `<button class="btn y" style="width:100%" data-act="tour-enter-all" ${!canPay(tier, ready.length) ? 'disabled' : ''}>Enter all ${ready.length} pods in ${tier.name} · ${S.payWith === 'BRAWL' ? B(brawlPrice(tier) * ready.length) : P(tier.pls * ready.length)}</button>` : ''}
+${list.length ? `<div class="list" style="gap:12px">${list.map(row).join('')}</div>` : `<p class="card" style="margin:0">${fighters().length >= POD ? `Build a pod of ${POD} NFTs, then enter it.` : `You need at least ${POD} NFT fighters to build a pod. Register more in Roster.`}</p>`}
+<p class="muted" style="margin:0">Enter each pod yourself while entries are open (the first hour of each 3-hour cycle). Every pod is matched with other players' pods when entries close; a pod that can't be matched is refunded.</p></section>`;
+}
+
+// Pays out finished tournaments: refunds, prizes, XP, Cup wins.
+async function settle() {
+  const now = Date.now(); let changed = false;
+  for (const [id, rec] of Object.entries(S.tour)) {
+    const tn = tourneyById(Number(id));
+    if (now < tn.playEnds) continue;
+    for (const [i, e] of rec.entries.entries()) {
+      if (e.settled) continue;
+      e.settled = true; changed = true;
+      const when = new Date(tn.start).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+      const team = e.snap.map(m => m.f.name).join(', ');
+      const [ti, tn2, tk] = tierIdx(rec.entries, e), tier = tierOf(e.tier);
+      const paid = e.paid || { cur: 'BRAWL', amt: T.podEntry };   // entries from before tiers
+      if (isUnmatched(Number(id), ti, tn2, tk)) { refund(paid); S.tourHist.unshift({ when, team, refund: true }); continue; }
+      const pd = await playPod(Number(id), e);
+      const rate = e.rate || FEES.testPlsPerBrawl;   // price locked when the entry was paid
+      settlePot(tier, CONFIG.podSize, [paid], rate);
+      pd.payout = tourPrize(tier, pd.place, rate);
+      S.brawl += pd.payout;
+      pd.rounds.forEach(rd => { const m = rd.matches.find(x => x.a === 0 || x.b === 0), won = m.w === 0;
+        e.keys.forEach(k => { const f = S.fighters[k]; if (!f) return;
+          f.xp += won ? CONFIG.xp.win : CONFIG.xp.loss; won ? f.wins++ : f.losses++;
+          while (f.xp >= CONFIG.xpPerLevel && f.level < CONFIG.maxLevel) { f.xp -= CONFIG.xpPerLevel; f.level++; }
+          if (won) cupWin(f); });
+        won ? S.stats.wins++ : S.stats.losses++; });
+      S.stats.pods++; if (pd.place === 0) S.stats.podWins++;
+      S.tourHist.unshift({ when, team: tier.name + ' · ' + team, place: pd.place, payout: pd.payout });
+    }
+    if (rec.entries.every(e => e.settled) && Number(id) < tourneyAt(now).id) delete S.tour[id];
+  }
+  if (changed) { S.tourHist = S.tourHist.slice(0, 30); persist(); toast('Tournament results paid out.'); if (!live) render(); }
+}
+async function watchRound(id, eid, r) {
+  const e = S.tour[id]?.entries.find(x => x.eid === eid); if (!e) return;
+  const pd = await playPod(Number(id), e), m = pd.rounds[r].matches.find(x => x.a === 0 || x.b === 0);
+  const meA = m.a === 0, other = pd.teams[meA ? m.b : m.a];
+  const A = meA ? e.snap : other.snap, Bs = meA ? other.snap : e.snap;
+  // always show "you" at the bottom: swap sides in the replay when needed
+  const res = meA ? m.res : flip(m.res);
+  live = { res, A: meA ? A : Bs, B: meA ? Bs : A, opp: other.player, i: 0, speed: 1, onDone: () => {
+    const won = m.w === 0;
+    S.last = { won, points: won ? 3 : 1, xp: 0, rounds: m.res.rounds, opp: other.player, title: `Tournament ${clock(tourneyById(Number(id)).start)} · round ${r + 1}`, mvp: mvpFor(res, won), levelUps: [], tour: true, round: r + 1 };
+    view = 'results'; render();
+  } };
+  view = 'battle'; render(); step();
+}
+function flip(res) {
+  const sw = id => (id[0] === 'A' ? 'B' : 'A') + id.slice(1);
+  return { ...res, winner: res.winner === 'A' ? 'B' : 'A',
+    units: res.units.map(u => ({ ...u, id: sw(u.id), side: u.side === 'A' ? 'B' : 'A' })),
+    events: res.events.map(ev => ({ ...ev, actor: sw(ev.actor), hits: ev.hits.map(h => ({ ...h, target: sw(h.target) })), hp: Object.fromEntries(Object.entries(ev.hp).map(([k, v]) => [sw(k), v])) })),
+    mvp: res.mvp ? { ...res.mvp, id: sw(res.mvp.id) } : null };
+}
+
+// ---------- wallet & registration ----------
+// Disconnecting puts this wallet's fighters, team and pods aside (on this device),
+// so connecting the same wallet later brings back their levels and XP.
+async function disconnectWallet() {
+  const a = S.wallet; if (!a) return;
+  if (S.vs.open) { refund(S.vs.open.paid); S.vs.open = null; }
+  const mine = fighters().filter(f => !f.demo);
+  S.stash = S.stash || {};
+  S.stash[a] = { fighters: Object.fromEntries(mine.map(f => [f.key, f])), team: S.team.filter(k => !S.fighters[k]?.demo), pods: S.pods };
+  mine.forEach(f => delete S.fighters[f.key]);
+  S.team = S.team.filter(k => S.fighters[k]); S.pods = []; vsPick = null;
+  S.wallet = null;
+  await wallet.disconnect();
+  persist(); view = 'home'; render(); window.scrollTo(0, 0);
+  toast('Wallet disconnected. Connect it again any time: your fighters keep their levels.');
+}
+async function useWallet(addr) {
+  S.wallet = addr.toLowerCase();
+  const st = S.stash?.[S.wallet];
+  if (st) { Object.assign(S.fighters, st.fighters); S.team = [...new Set([...st.team, ...S.team])].filter(k => S.fighters[k]).slice(0, 3); S.pods = st.pods || []; delete S.stash[S.wallet]; }
+  persist();
+  view = 'roster'; await scan();
+}
+async function scan() {
+  busy = 'Reading your NFTs from PulseScan…'; render();
+  try {
+    const found = await chain.walletNFTs(S.wallet, (n, d, t) => { busy = t ? `Reading NFT details from the chain… ${d} of ${t}` : `Reading your NFTs… ${n} found`; render(); });
+    S.found = found.slice(0, 200).map(n => ({ ...n, meta: n.meta ? { name: n.meta.name, attributes: n.meta.attributes } : null }));
+    // refresh image addresses on fighters already registered (stats stay locked)
+    S.found.forEach(n => { const f = S.fighters[`${n.contract}:${n.tokenId}`]; if (f) { f.images = n.images || []; if (n.image) f.image = n.image; if (/^#\d+$/.test(f.name) && n.meta?.name) f.name = n.meta.name; } });
+    persist();
+    busy = '';
+    if (fighters().some(f => !f.demo && !f.p2)) setTimeout(() => refreshPower(true), 0);
+    toast(found.partial ? `${found.length} NFTs found. PulseScan stopped answering, so some may be missing: tap Rescan wallet later.` : found.length ? `${found.length} NFTs found.` : 'No NFTs found in this wallet.');
+  } catch (e) { busy = ''; toast(e instanceof TypeError ? 'Can\'t reach PulseScan from here. Host the game on your own site to read wallets.' : `${e.message}. PulseScan is having trouble: tap Rescan wallet in a minute.`); }
+  render();
+}
+// Power v2 data for one NFT: rarity sample, collection facts and mint date.
+async function powerData(contract, tokenId, force) {
+  const [table, colData, mintedAt] = await Promise.all([
+    chain.rarity(contract).catch(() => null),
+    chain.collectionData(contract, force).catch(() => null),
+    chain.mintDate(contract, tokenId).catch(() => null)
+  ]);
+  if (colData) S.cols[contract] = collectionBits(colData);
+  return { table, supply: colData?.supply || null, mintedAt };
+}
+// Buyers this week, for the Cup only. Slow, so it runs in the background.
+function updateBuyers(contract) {
+  chain.form(contract).then(f => { S.forms[contract] = f; persist(); }).catch(() => {});
+}
+async function registerOne(n) {
+  const { table, supply, mintedAt } = await powerData(n.contract, n.tokenId);
+  const f = await makeFighter({ contract: n.contract, tokenId: n.tokenId, meta: n.meta, image: n.image, images: n.images, collection: n.collection, table, supply, mintedAt });
+  S.fighters[f.key] = f;
+  updateBuyers(n.contract);
+  const demoIdx = S.team.findIndex(k => S.fighters[k]?.demo);
+  if (S.team.length < 3) S.team.push(f.key); else if (demoIdx >= 0) S.team[demoIdx] = f.key;
+  return f;
+}
+async function register(list) {
+  let i = 0;
+  for (const n of list) {
+    busy = `Registering ${++i} of ${list.length}: reading rarity, mint date and collection…`; render();
+    try { await registerOne(n); } catch (e) { toast(`Couldn't register ${n.meta?.name || '#' + n.tokenId}`); }
+    persist();
+  }
+  busy = ''; toast(`${list.length} fighter${list.length > 1 ? 's' : ''} registered.`); render();
+}
+// Recomputes Power v2 bonuses. Base stats, class and skill come from DNA and never change.
+async function refreshPower(silent) {
+  const list = fighters().filter(f => !f.demo);
+  if (!list.length) return;
+  const done = new Set(); let i = 0;
+  for (const f of list) {
+    busy = `Updating power ${++i} of ${list.length}…`; render();
+    try {
+      const force = !done.has(f.contract); done.add(f.contract);
+      const { table, supply, mintedAt } = await powerData(f.contract, f.tokenId, force);
+      const meta = { name: f.name, attributes: (f.traits || []).map(t => ({ trait_type: t.type, value: t.value })) };
+      const r = openRarity(meta, table);
+      f.p2 = powerBits({ tokenId: f.tokenId, rar: r, sample: table, supply, mintedAt });
+      f.rarityPct = r.pct === null ? null : Math.round(r.pct * 100);
+      if (r.traits.length) f.traits = r.traits;
+      if (force) updateBuyers(f.contract);
+    } catch {}
+    persist();
+  }
+  busy = ''; if (!silent) toast('Power data updated.'); render();
+}
+
+// ---------- events ----------
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
+  const a = b.dataset.act;
+  if (a !== 'wallet-menu' && walletMenu) { walletMenu = false; if (a !== 'wallet-copy' && a !== 'wallet-off' && a !== 'scan') render(); }
+  if (a === 'go') { if (live) return; view = b.dataset.v; render(); window.scrollTo(0, 0); }
+  else if (a === 'hero-toggle') {
+    const k = b.dataset.k, f = S.fighters[k], on = inHero(f);
+    S.heroHide = (S.heroHide || []).filter(x => x !== k); S.heroShow = (S.heroShow || []).filter(x => x !== k);
+    if (on) S.heroHide.push(k); else S.heroShow.push(k);
+    persist(); render(); toast(on ? 'Hidden from the home banner.' : 'Shown in the home banner.');
+  }
+  else if (a === 'wallet-menu') { walletMenu = !walletMenu; render(); }
+  else if (a === 'wallet-copy') { try { await navigator.clipboard.writeText(S.wallet); toast('Address copied.'); } catch { toast(S.wallet); } render(); }
+  else if (a === 'wallet-off') { await disconnectWallet(); }
+  else if (a === 'fighter') { selKey = b.dataset.k; view = 'fighter'; render(); window.scrollTo(0, 0); }
+  else if (a === 'pick') {
+    const k = b.dataset.k, i = S.team.indexOf(k);
+    if (i >= 0) S.team.splice(i, 1); else if (S.team.length >= 3) return toast('Your team is full. Remove someone first.'); else S.team.push(k);
+    persist(); render();
+  }
+  else if (a === 'train') {
+    const f = S.fighters[b.dataset.k];
+    if (S.brawl < T.train) return toast(`You need ${B(T.train)} to train.`);
+    S.brawl -= T.train; S.treasury += T.train; f.xp += 100;
+    while (f.xp >= CONFIG.xpPerLevel && f.level < CONFIG.maxLevel) { f.xp -= CONFIG.xpPerLevel; f.level++; toast(`${f.name} reached level ${f.level}!`); }
+    persist(); render();
+  }
+  else if (a === 'quick') quickFight();
+  else if (a === 'tour-enter') enterTourney(b.dataset.p);
+  else if (a === 'tour-enter-all') { const tn = tourneyAt(), done = new Set((S.tour[tn.id]?.entries || []).map(e => e.podId)); (async () => { if (!(await quoteOk())) return; for (const p of pods().filter(p => p.f.length === POD && !done.has(p.id))) { if (!canPay(tierOf(S.tier))) break; await enterTourney(p.id, true); } })(); }
+  else if (a === 'price') { refreshPrice(true).then(render); }
+  else if (a === 'tier') { S.tier = b.dataset.t; persist(); render(); }
+  else if (a === 'pay-with') { S.payWith = b.dataset.c; persist(); render(); }
+  else if (a === 'vs-size') { vsSize = Number(b.dataset.n); vsPick = (vsPick || []).slice(0, vsSize); render(); }
+  else if (a === 'vs-stake') { vsStake = b.dataset.n; render(); }
+  else if (a === 'vs-pick') { if (!vsPick) vsPick = []; const k = b.dataset.k, i = vsPick.indexOf(k); if (i >= 0) vsPick.splice(i, 1); else if (vsPick.length >= vsSize) return toast(`A ${vsSize}v${vsSize} uses ${vsSize} NFT${vsSize > 1 ? 's' : ''}. Remove one first.`); else vsPick.push(k); render(); }
+  else if (a === 'vs-post') vsPost();
+  else if (a === 'vs-cancel') vsCancel();
+  else if (a === 'vs-take') vsTake(b.dataset.id);
+  else if (a === 'pod-new') { podEdit = { id: null, keys: [] }; view = 'pod'; render(); window.scrollTo(0, 0); }
+  else if (a === 'pod-edit') { const p = S.pods.find(x => x.id === b.dataset.p); if (p) { podEdit = { id: p.id, keys: [...p.keys] }; view = 'pod'; render(); window.scrollTo(0, 0); } }
+  else if (a === 'pod-del') { const p = S.pods.find(x => x.id === b.dataset.p); if (p && confirm(`Delete ${p.name}? Its NFTs become free for other pods. Entries already made still play.`)) { S.pods = S.pods.filter(x => x !== p); persist(); render(); } }
+  else if (a === 'pod-toggle') {
+    const k = b.dataset.k, i = podEdit.keys.indexOf(k);
+    if (i >= 0) podEdit.keys.splice(i, 1); else if (podEdit.keys.length >= POD) return toast(`A pod has ${POD} NFTs. Remove one first.`); else podEdit.keys.push(k);
+    render();
+  }
+  else if (a === 'pod-cancel') { podEdit = null; view = 'tour'; render(); }
+  else if (a === 'pod-save') {
+    if (podEdit.keys.length !== POD) return;
+    if (podEdit.id) S.pods.find(x => x.id === podEdit.id).keys = [...podEdit.keys];
+    else S.pods.push({ id: 'p' + Date.now().toString(36), name: podName(), keys: [...podEdit.keys] });
+    podEdit = null; view = 'tour'; persist(); toast('Pod saved.'); render();
+  }
+  else if (a === 'watch') watchRound(b.dataset.id, b.dataset.e, Number(b.dataset.r));
+  else if (a === 'speed') { live.speed = Number(b.dataset.s); renderBattle(); }
+  else if (a === 'hide-ios') { S.hideIosHint = true; persist(); render(); }
+  else if (a === 'install') { const e = installEvt; installEvt = null; if (e) { e.prompt(); e.userChoice.finally(render); } }
+  else if (a === 'skip') { if (!live.done) { live.i = live.res.events.length; step(); } else step(); }
+  else if (a === 'connect') { const old = b.textContent; b.disabled = true; b.textContent = 'Opening wallets…'; try { await useWallet(await wallet.connect()); } catch (err) { toast(err.message || 'Wallet connection cancelled.'); } finally { b.disabled = false; b.textContent = old; } }
+  else if (a === 'scan') scan();
+  else if (a === 'register') { const n = S.found.find(x => x.contract === b.dataset.c && x.tokenId === b.dataset.t); if (n) register([n]); }
+  else if (a === 'register-all') { const regd = new Set(Object.keys(S.fighters)); register(S.found.filter(n => !regd.has(`${n.contract}:${n.tokenId}`)).slice(0, 40)); }
+  else if (a === 'forms') refreshPower();
+  else if (a === 'demo') {
+    for (const f of await demoNFTs()) S.fighters[f.key] = f;
+    S.demo = true; S.team = Object.keys(S.fighters).filter(k => S.fighters[k].demo).slice(0, 3);
+    persist(); toast('Demo NFTs added. Test only: they never earn real $BRAWL.'); render();
+  }
+});
+document.addEventListener('submit', e => {
+  const f = e.target.closest('[data-form=addr]'); if (!f) return;
+  e.preventDefault();
+  const v = document.getElementById('addr').value.trim();
+  if (!chain.isAddr(v)) return toast('That isn\'t a wallet address. It starts with 0x and has 42 characters.');
+  useWallet(v);
+});
+
+// ---------- start ----------
+(async () => {
+  if (S.cup.week !== weekId()) S.cup = { week: weekId(), collections: {} };
+  render();
+  settle();
+  if (S.wallet && fighters().some(f => !f.demo && !f.p2)) refreshPower(true);
+  setInterval(() => {
+    document.querySelectorAll('.cd').forEach(el => (el.textContent = left(Number(el.dataset.to))));
+    checkImages();
+    vsTick();
+    if ((view === 'tour' || view === 'versus') && isLive() && Date.now() - px.at > FEES.priceRefreshSec * 1e3 && !refreshing) {
+      refreshing = true; const old = px.rate; refreshPrice().then(() => { refreshing = false; if (px.rate !== old && !live) render(); });
+    }
+    const tn = tourneyAt(), tick = tn.id + tn.phase + tn.roundsOpen;
+    if (tick !== lastTick) { const first = !lastTick; lastTick = tick; settle(); if (!first && !live && (view === 'tour' || view === 'home')) render(); }
+  }, 1000);
+})();
+
+
+// ---------- installable app (PWA) ----------
+// Android/desktop Chrome and Edge fire beforeinstallprompt: show an "Install app"
+// chip. iPhone/iPad Safari has no prompt, so the home screen shows the
+// Share → Add to Home Screen hint instead.
+var installEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (!live) render(); });
+window.addEventListener('appinstalled', () => { installEvt = null; toast('Brawl installed. Open it from your home screen.'); });
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+// Warm up the wallet modal code when a finger or mouse gets near Connect.
+document.addEventListener('pointerover', e => { if (e.target.closest && e.target.closest('[data-act=connect]')) wallet.preload(); }, { passive: true });
+document.addEventListener('touchstart', e => { if (e.target.closest && e.target.closest('[data-act=connect]')) wallet.preload(); }, { passive: true });
+
+document.addEventListener('click', e => { if (walletMenu && !e.target.closest('.wmenu')) { walletMenu = false; render(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && walletMenu) { walletMenu = false; render(); } });

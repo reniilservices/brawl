@@ -1,0 +1,26 @@
+// Brawl service worker: makes the game installable and lets it open offline.
+// Game files are fetched fresh when online (so new uploads show up straight away)
+// and served from the cache when offline. Requests to other sites (PulseScan,
+// the RPC, IPFS images, fonts) are never touched.
+const CACHE = 'brawl-v0.8.3';
+const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'css/brawl.css',
+  'js/app.js', 'js/config.js', 'js/stats.js', 'js/battle.js', 'js/race.js', 'js/art.js', 'js/body.js',
+  'js/images.js', 'js/chain.js', 'js/wallet.js', 'js/store.js', 'js/bots.js', 'js/tourney.js',
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
+
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', e => {
+  const req = e.request;
+  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  e.respondWith(
+    fetch(req).then(res => {
+      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
+      return res;
+    }).catch(() => caches.match(req).then(r => r || (req.mode === 'navigate' ? caches.match('index.html') : Response.error())))
+  );
+});
