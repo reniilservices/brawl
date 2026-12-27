@@ -153,7 +153,6 @@ async function tourEnter(uid: string, b: any) {
   } catch (e) { await refund(uid, paid); throw e; }
 }
 
-const ROUNDS = [[[0, 1], [2, 3]], [[0, 2], [1, 3]], [[0, 3], [1, 2]]];
 function botPod(like: any[], seed: string, n = 0) {
   let x = 0; for (const c of seed) x = (x * 31 + c.charCodeAt(0)) >>> 0;
   const R = () => ((x = (x * 1664525 + 1013904223) >>> 0) / 2 ** 32);
@@ -162,37 +161,50 @@ function botPod(like: any[], seed: string, n = 0) {
     return { f: { key: `bot:${seed}:${i}`, name: `${name} #${100 + Math.floor(R() * 900)}`, collection: 'Rival pod', cls: m.f.cls, skill: m.f.skill, level: m.f.level, dna: '' }, s, owner: null }; }) };
 }
 
+// One table per tier: every pod from every player is ranked together. Each of the 3 rounds
+// pairs pods on similar points (Swiss style), never two pods from the same wallet and never
+// the same two pods twice. A pod with no valid opponent meets a computer pod of similar power
+// (computer pods are not ranked).
 async function groupTournament(id: number) {
   const claimed = must(await db.from('tournaments').update({ status: 'grouped', grouped_at: new Date().toISOString() }).eq('id', id).eq('status', 'open').select()) as any[];
   if (!claimed.length) return 0;
   const entries = must(await db.from('tour_entries').select('*').eq('tournament_id', id).eq('status', 'entered')) as any[];
-  let groups = 0;
+  let tables = 0;
   for (const t of F.tiers) {
-    const list = entries.filter(e => e.tier === t.id).sort((a, b) => b.power - a.power);
-    for (let g = 0; g * 4 < list.length; g++) {
-      const real = list.slice(g * 4, g * 4 + 4);
-      const pods = real.map(e => ({ entry: e, label: e.pod_name || 'Pod', snap: e.snap, owner: e.owner }));
-      while (pods.length < 4) { const bp = botPod(real[0].snap, `${id}:${t.id}:${g}`, pods.length); pods.push({ entry: null, label: bp.label, snap: bp.snap, owner: null }); }
-      const pts = [0, 0, 0, 0], wins = [0, 0, 0, 0], rows = [];
-      for (let r = 0; r < 3; r++) for (const [a, bb] of ROUNDS[r]) {
-        const seed = `tour:${id}:${t.id}:${g}:${r}:${a}${bb}`, res = simulate(pods[a].snap, pods[bb].snap, seed);
-        const w = res.winner === 'A' ? a : bb, l = w === a ? bb : a;
-        pts[w] += 3; pts[l] += 1; wins[w]++;
-        rows.push({ kind: 'tour', seed, tournament_id: id, tier: t.id, group_no: g, round: r + 1, visible_at: new Date(id + H + r * 20 * 6e4).toISOString(),
-          a_owner: pods[a].owner, b_owner: pods[bb].owner, a_snap: pods[a].snap, b_snap: pods[bb].snap, a_label: pods[a].label, b_label: pods[bb].label,
-          a_entry: pods[a].entry?.id || null, b_entry: pods[bb].entry?.id || null, winner: res.winner });
+    const list = entries.filter(e => e.tier === t.id);
+    if (!list.length) continue;
+    const pods = list.map(e => ({ entry: e, label: e.pod_name || 'Pod', snap: e.snap, owner: e.owner, pts: 0, wins: 0, met: new Set<string>() }));
+    const rows: any[] = []; let botN = 0;
+    for (let r = 0; r < 3; r++) {
+      const order = [...pods].sort((a, b) => b.pts - a.pts || b.wins - a.wins || power(b.snap) - power(a.snap));
+      const free = [...order], pairs: [any, any][] = [];
+      while (free.length) {
+        const a = free.shift();
+        const k = free.findIndex(b => b.owner !== a.owner && !a.met.has(b.entry.id));
+        if (k >= 0) { const b = free.splice(k, 1)[0]; pairs.push([a, b]); }
+        else { const bp = botPod(a.snap, `${id}:${t.id}:${r}:${a.entry.id}`, botN++); pairs.push([a, { entry: null, label: bp.label, snap: bp.snap, owner: null, pts: 0, wins: 0, met: new Set() }]); }
       }
-      must(await db.from('matches').insert(rows));
-      const order = [0, 1, 2, 3].sort((x, y) => pts[y] - pts[x] || wins[y] - wins[x] || power(pods[y].snap) - power(pods[x].snap));
-      const prize = fullBrawl(t) * real.length * F.split.prizes;
-      for (const [place, i] of order.entries()) {
-        const e = pods[i].entry; if (!e) continue;
-        await db.from('tour_entries').update({ group_no: g, points: pts[i], place, payout: Math.round(prize * F.places[place]), status: 'grouped' }).eq('id', e.id);
+      for (const [a, b] of pairs) {
+        const seed = `tour:${id}:${t.id}:${r}:${a.entry.id}:${b.entry?.id || 'bot' + botN}`, res = simulate(a.snap, b.snap, seed);
+        const aw = res.winner === 'A';
+        a.pts += aw ? 3 : 1; a.wins += aw ? 1 : 0;
+        if (b.entry) { b.pts += aw ? 1 : 3; b.wins += aw ? 0 : 1; a.met.add(b.entry.id); b.met.add(a.entry.id); }
+        rows.push({ kind: 'tour', seed, tournament_id: id, tier: t.id, group_no: 0, round: r + 1, visible_at: new Date(id + H + r * 20 * 6e4).toISOString(),
+          a_owner: a.owner, b_owner: b.owner, a_snap: a.snap, b_snap: b.snap, a_label: a.label, b_label: b.label,
+          a_entry: a.entry.id, b_entry: b.entry?.id || null, winner: res.winner });
       }
-      groups++;
     }
+    for (let x = 0; x < rows.length; x += 200) must(await db.from('matches').insert(rows.slice(x, x + 200)));
+    const ranked = [...pods].sort((a, b) => b.pts - a.pts || b.wins - a.wins || power(b.snap) - power(a.snap));
+    // Prizes (only when paid entries are live): the top places share the prize part of the pot.
+    const prize = fullBrawl(t) * pods.length * F.split.prizes;
+    for (const [place, p] of ranked.entries()) {
+      const share = F.places[place] || 0;
+      await db.from('tour_entries').update({ group_no: 0, points: p.pts, place, payout: Math.round(prize * share), status: 'grouped' }).eq('id', p.entry.id);
+    }
+    tables++;
   }
-  return groups;
+  return tables;
 }
 
 async function settleTournament(id: number) {

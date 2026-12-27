@@ -27,3 +27,5 @@ Edge Function `brawl` (`supabase/functions/brawl/`, run `tools/sync-function.sh`
 Next: verify NFT ownership on-chain on the server, live $BRAWL price on the server, then the escrow contract for real entry fees.
 
 - Migration `tour_entries_allow_free_tier` (Dec 2026): `tour_entries.tier` also accepts `free`, for free play until launch.
+- Migration `tour_stats_players` (Dec 2026): `tour_stats(t)` returns pods and distinct players per tier.
+- Tournaments (Edge Function v6+): one Swiss-style table per tier instead of groups of 4. 3 rounds, pods paired on points, never the same wallet or the same two pods twice; computer pods fill in and aren't ranked.

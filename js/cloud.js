@@ -105,10 +105,11 @@ export async function tourEnter(e, tournamentId) {
   const c = await client();
   must(await c.from('tour_entries').insert({ tournament_id: tournamentId, tier: e.tier, owner: user.id, pod_id: e.podId, pod_name: e.podName, snap: e.snap.map(m => ({ key: m.f.key, name: m.f.name, cls: m.f.cls, power: m.s.power })), power: e.power }));
 }
+// Pods and distinct players per tier: { pods: {tier: n}, players: {tier: n} }.
 export async function tourCounts(tournamentId) {
   const c = await client();
-  const rows = must(await c.rpc('tour_counts', { t: tournamentId }));
-  return Object.fromEntries((rows || []).map(r => [r.tier, Number(r.pods)]));
+  const rows = must(await c.rpc('tour_stats', { t: tournamentId }));
+  return { pods: Object.fromEntries((rows || []).map(r => [r.tier, Number(r.pods)])), players: Object.fromEntries((rows || []).map(r => [r.tier, Number(r.players)])) };
 }
 export async function cupAddWin(week, key, power) {
   const c = await client();

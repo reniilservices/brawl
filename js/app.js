@@ -384,7 +384,7 @@ ${r.levelUps?.length ? `<p class="card" style="margin:0;font-weight:800">Level u
     if (online) tourOnlineLoad(tn);
     const mine = online ? (tourOn.entries[tn.start] || []).map(e => ({ ...e, podId: e.pod_id, podName: e.pod_name, online: true })) : ((S.tour[tn.id]?.entries) || []);
     const entered = new Map(mine.filter(e => e.podId).map(e => [e.podId, tierOf(e.tier).name]));
-    const tier = tierOf(S.tier), rc = realCounts(tn), nT = rc[tier.id] || 0, fldT = { total: nT, pods: Math.ceil(nT / 4) };
+    const tier = tierOf(S.tier), rc = realCounts(tn), nT = rc[tier.id] || 0, fldT = { total: nT, players: realPlayers(tn)[tier.id] || 0 };
     const head = tn.phase === 'entry' ? ['Entries open', 'Entries close in', tn.entryEnds]
       : tn.phase === 'play' ? [`Round ${tn.roundsOpen} of 3`, tn.roundsOpen < 3 ? `Round ${tn.roundsOpen + 1} in` : 'Results in', tn.roundsOpen < 3 ? tn.roundAt(tn.roundsOpen) : tn.playEnds]
       : ['Finished', 'Next tournament opens in', tn.nextStart];
@@ -397,11 +397,11 @@ ${r.levelUps?.length ? `<p class="card" style="margin:0;font-weight:800">Level u
 <section class="card" style="display:flex;flex-direction:column;gap:8px">
   ${FEES.paidLive ? `  <div class="seg" role="group" aria-label="Tier">\${FEES.tiers.map(t => \`<button class="\${t.id === tier.id ? 'on' : ''}" data-act="tier" data-t="\${t.id}">\${t.name}<br><span style="font-weight:600;font-size:12px">\${fmt(t.pls / 1000)}K PLS</span></button>\`).join('')}</div>
   \${payToggle()}
-  <p class="muted" style="margin:0">\${tier.name} entry: <b>\${P(tier.pls)}</b> or <b>\${B(brawlPrice(tier))}</b>. Group of 4 prizes: \${FEES.places.map((_, i) => B(tourPrize(tier, i))).join(' / ')}.</p>` : `<p style="margin:0"><b>Free entry</b> until $BRAWL launches. Pods are grouped by power, 4 to a group, and play 3 rounds. No prizes yet: you play for XP, levels and Collection Cup wins.</p>`}
+  <p class="muted" style="margin:0">\${tier.name} entry: <b>\${P(tier.pls)}</b> or <b>\${B(brawlPrice(tier))}</b>. Prizes for the top 4: \${FEES.places.map((_, i) => B(tourPrize(tier, i))).join(' / ')}.</p>` : `<p style="margin:0"><b>Free entry</b> until $BRAWL launches. Every pod plays in one table, 3 rounds, against other players' pods on similar points. No prizes yet: you play for XP, levels and Collection Cup wins.</p>`}
 </section>
 <div class="grid3">
   <div class="card"><div class="big" style="font-size:26px">${fmt(fldT.total)}</div><b style="font-size:12px">${FEES.paidLive ? tier.name + ' pods' : 'Pods'}${tn.phase === 'entry' ? ' so far' : ''}</b></div>
-  <div class="card"><div class="big" style="font-size:26px">${fmt(fldT.pods)}</div><b style="font-size:12px">Groups of 4</b></div>
+  <div class="card"><div class="big" style="font-size:26px">${fmt(fldT.players)}</div><b style="font-size:12px">Player${fldT.players === 1 ? '' : 's'}</b></div>
   ${FEES.paidLive ? `<div class="card"><div class="big" style="font-size:22px">${fmt(Math.round(nT * fullBrawl(tier) * FEES.split.prizes))}</div><b style="font-size:12px">$BRAWL prizes</b></div>` : `<div class="card"><div class="big" style="font-size:26px">3</div><b style="font-size:12px">Rounds each</b></div>`}
 </div>
 ${online ? podsCard(tn, entered) : signInCard('Tournaments')}
@@ -415,9 +415,9 @@ ${online ? tourHistOnline(tn) : ''}${!online && S.tourHist.length ? `<section cl
 <section class="card"><h2 style="font-size:20px">How it works</h2>
 <div class="kv"><span>Every 3 hours: 1 hour to enter, 1 hour of play (a round every 20 minutes), then 1 hour cooldown.</span></div>
 <div class="kv"><span>A pod is 3 of your NFTs. Build as many pods as you have NFTs for (10 NFTs = 3 pods), then enter each pod yourself${FEES.paidLive ? ` in one tier: ${FEES.tiers.map(t => `${t.name} ${P(t.pls)}`).join(', ')}. Paying in $BRAWL is ${Math.round(FEES.brawlDiscount * 100)}% cheaper` : `. Entry is free until $BRAWL launches; paid tiers with $BRAWL prizes come after launch`}.</span></div>
-<div class="kv"><span>When entries close, your pod is matched with 3 other players' pods of similar power. Each round it fights one of them: 3 points for a win, 1 for a loss.</span></div>
-${FEES.paidLive ? `<div class="kv"><span>Pods are matched within their tier. PLS entries are swapped to $BRAWL. Each group's pot: \${Math.round(FEES.split.prizes * 100)}% prizes in $BRAWL (1st \${Math.round(FEES.places[0] * 100)}%, 2nd \${Math.round(FEES.places[1] * 100)}%, 3rd \${Math.round(FEES.places[2] * 100)}%, 4th \${Math.round(FEES.places[3] * 100)}%), \${Math.round(FEES.split.burn * 100)}% bought-back $BRAWL burned, \${Math.round(FEES.split.treasury * 100)}% treasury.</span></div>` : '<div class="kv"><span>After launch, paid tiers split each pot: 75% prizes in $BRAWL, 10% burned, 15% treasury.</span></div>'}</section>
-<p class="muted" style="margin:0">${online ? 'Online: real players. Groups that are short of players are filled with computer pods of similar power.' : 'Offline: rivals are computer-run. Connect a wallet and sign in to play real players.'}</p>`;
+<div class="kv"><span>Every pod entered plays in one table, however many there are. Each round pairs pods on similar points, never two pods from the same wallet and never the same two pods twice: 3 points for a win, 1 for a loss. After 3 rounds the table is ranked by points, then wins, then power.</span></div>
+${FEES.paidLive ? `<div class="kv"><span>Pods are matched within their tier. PLS entries are swapped to $BRAWL. The tournament pot: \${Math.round(FEES.split.prizes * 100)}% prizes in $BRAWL (1st \${Math.round(FEES.places[0] * 100)}%, 2nd \${Math.round(FEES.places[1] * 100)}%, 3rd \${Math.round(FEES.places[2] * 100)}%, 4th \${Math.round(FEES.places[3] * 100)}%), \${Math.round(FEES.split.burn * 100)}% bought-back $BRAWL burned, \${Math.round(FEES.split.treasury * 100)}% treasury.</span></div>` : '<div class="kv"><span>After launch, paid tiers split each pot: 75% prizes in $BRAWL, 10% burned, 15% treasury.</span></div>'}</section>
+<p class="muted" style="margin:0">${online ? 'Online: real players. When a pod has no other player\'s pod left to meet, it fights a computer pod of similar power (computer pods are not ranked).' : 'Offline: rivals are computer-run. Connect a wallet and sign in to play real players.'}</p>`;
   },
 
   versus() {
@@ -846,7 +846,7 @@ ${order.map((t, k) => `<div class="tr ${t === 0 ? 'me' : ''}"><b>${k + 1}</b><sp
 ${[0, 1, 2].map(r => { const m = pd.rounds[r].matches.find(x => x.a === 0 || x.b === 0), opp = pd.teams[m.a === 0 ? m.b : m.a].player;
   return r < open ? `<div class="kv"><span>Round ${r + 1} vs ${esc(opp)}: <b>${m.w === 0 ? 'won' : 'lost'}</b></span><button class="chip" data-act="watch" data-id="${tn.id}" data-e="${e.eid}" data-r="${r}">Watch</button></div>`
     : `<div class="kv"><span>Round ${r + 1} vs ${esc(opp)}</span><b>${clock(tn.roundAt(r))}</b></div>`; }).join('')}
-${tn.phase === 'cooldown' ? `<p class="card dark" style="margin:0;font-weight:800">You finished ${['1st', '2nd', '3rd', '4th'][pd.place]}: +${B(tourPrize(tier, pd.place, e.rate || FEES.testPlsPerBrawl))}</p>` : ''}
+${tn.phase === 'cooldown' ? `<p class="card dark" style="margin:0;font-weight:800">You finished ${ord(pd.place + 1)}: +${B(tourPrize(tier, pd.place, e.rate || FEES.testPlsPerBrawl))}</p>` : ''}
 </div>`;
 }
 async function enterTourney(podId, checked = false) {
@@ -890,13 +890,13 @@ function entryCardOnline(tn, e) {
     const meA = m.a_entry === e.id, won = (m.winner === 'A') === meA, opp = (meA ? m.b_label : m.a_label) || 'Rival';
     return `<div class="kv"><span>Round ${r} vs ${esc(opp)}: <b style="color:${won ? 'var(--y)' : 'var(--r)'}">${won ? 'Won' : 'Lost'}</b></span><button class="chip" data-act="tour-watch" data-t="${e.tournament_id}" data-m="${esc(m.id)}" data-e="${esc(e.id)}">Watch</button></div>`;
   }).join('');
-  const final = ms.length >= 3 && e.place !== null ? `<p style="margin:6px 0 0;font-weight:800">Finished ${['1st', '2nd', '3rd', '4th'][e.place]} · ${e.points} pts · ${e.payout > 0 ? '+' + B(e.payout) + (e.status === 'settled' ? ' paid' : ' (paid when the hour ends)') : FEES.paidLive ? 'no prize' : 'free entry'}</p>` : '';
+  const final = ms.length >= 3 && e.place !== null ? `<p style="margin:6px 0 0;font-weight:800">Finished ${ord(e.place + 1)}${realCounts(tn)[e.tier] ? ' of ' + realCounts(tn)[e.tier] : ''} · ${e.points} pts · ${e.payout > 0 ? '+' + B(e.payout) + (e.status === 'settled' ? ' paid' : ' (paid when the hour ends)') : FEES.paidLive ? 'no prize' : 'free entry'}</p>` : '';
   return `<div class="card">${head}${rows}${final}</div>`;
 }
 function tourHistOnline(tn) {
   const old = Object.entries(tourOn.entries).filter(([t]) => Number(t) !== tn.start).flatMap(([, l]) => l).filter(e => e.status === 'settled').slice(-8).reverse();
   if (!old.length) return '';
-  return `<section class="card"><h2 style="font-size:20px">Your results</h2>${old.map(e => `<div class="kv"><span>${clock(Number(e.tournament_id))} · ${tierOf(e.tier).name} · ${esc(e.pod_name || 'Pod')}</span><b>${['1st', '2nd', '3rd', '4th'][e.place] ?? '–'}${e.payout > 0 ? ' · +' + fmt(e.payout) : ` · ${e.points ?? 0} pts`}</b></div>`).join('')}</section>`;
+  return `<section class="card"><h2 style="font-size:20px">Your results</h2>${old.map(e => `<div class="kv"><span>${clock(Number(e.tournament_id))} · ${tierOf(e.tier).name} · ${esc(e.pod_name || 'Pod')}</span><b>${(e.place != null ? ord(e.place + 1) : null) ?? '–'}${e.payout > 0 ? ' · +' + fmt(e.payout) : ` · ${e.points ?? 0} pts`}</b></div>`).join('')}</section>`;
 }
 async function enterTourneyOnline(podId) {
   const tn = tourneyAt(), p = pods().find(x => x.id === podId), tier = tierOf(S.tier);
@@ -914,12 +914,15 @@ async function enterTourneyOnline(podId) {
 function realCounts(tn) {
   if (!cloud.enabled()) return {};
   if (Date.now() - cloudLive.countsAt > 30e3) { cloudLive.countsAt = Date.now(); cloud.tourCounts(tn.start).then(c => { const ch = JSON.stringify(c) !== JSON.stringify(cloudLive.counts[tn.id]); cloudLive.counts[tn.id] = c; if (ch && view === 'tour' && !live) render(); }).catch(() => {}); }
-  return cloudLive.counts[tn.id] || {};
+  return cloudLive.counts[tn.id]?.pods || {};
 }
+const realPlayers = tn => cloudLive.counts[tn.id]?.players || {};
+const ord = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+const sumOf = o => Object.values(o).reduce((a, n) => a + (Number(n) || 0), 0);
 function podsCard(tn, entered) {
   const list = pods(), canNew = freeFighters().length >= POD, open = tn.phase === 'entry';
   const mineAll = S.tour[tn.id]?.entries || [], tier = tierOf(S.tier);
-  const rc = realCounts(tn), fld = { total: (rc.bronze || 0) + (rc.silver || 0) + (rc.gold || 0) };
+  const rc = realCounts(tn), fld = { total: sumOf(rc) };
   const ready = list.filter(p => p.f.length === POD && !entered.has(p.id));
   const opens = `Entries open ${clock(tn.nextStart)} · <span class="cd" data-to="${tn.nextStart}">${left(tn.nextStart)}</span>`;
   const enterBtn = p => {
