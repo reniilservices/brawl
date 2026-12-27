@@ -311,3 +311,13 @@ button,.btn,.chip{touch-action:manipulation;-webkit-tap-highlight-color:transpar
 @keyframes podglow{50%{box-shadow:0 0 0 2px rgba(255,255,255,.2),0 0 34px rgba(0,222,249,.6),0 0 64px rgba(244,11,116,.4)}}
 @keyframes podshine{60%,100%{transform:translateX(120%)}}
 @media (prefers-reduced-motion:reduce){.btn-pod,.btn-pod::after{animation:none}}
+
+/* Roster strip on the Fight page */
+.strip-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:12px 0 6px;font-size:14px}
+.strip{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x proximity}
+.strip .sf{flex:0 0 104px;scroll-snap-align:start;display:flex;flex-direction:column;gap:3px;padding:6px;background:var(--card,#120f1f);border:2px solid var(--line);color:inherit;text-align:left;cursor:pointer;font:inherit}
+.strip .sf .pic{width:100%;aspect-ratio:1;overflow:hidden;background:var(--k)}
+.strip .sf b{font-size:12px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.strip .sf span{font-size:11px;font-weight:700;opacity:.8}
+.strip .sf.on{border-color:var(--c,#00def9);box-shadow:0 0 14px rgba(0,222,249,.35)}
+.strip .sf:hover{border-color:var(--p,#ac0ded)}

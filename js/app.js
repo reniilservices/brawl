@@ -295,13 +295,16 @@ ${ok ? '' : `<p class="card dark" style="margin:0;font-weight:800">Every fight n
     <button class="mode" data-act="quick" ${ok ? '' : 'disabled'}><span class="big">Practice</span><small>Against the computer</small><b>Free · just for fun</b></button>
     <button class="mode" data-act="go" data-v="versus"><span class="big">Versus</span><small>1v1 · 2v2 · 3v3</small><b>${S.vs.open ? 'Waiting…' : 'Find a rival'}</b></button>
     <button class="mode" data-act="go" data-v="tour"><span class="big">Tourney</span><small>Every 3 hours</small><b>${FEES.paidLive ? 'From ' + P(FEES.tiers[0].pls) : 'Free entry'}</b></button>
-    <button class="mode" data-act="go" data-v="cup"><span class="big">Cup</span><small>Collection leaderboard</small><b>Weekly prize</b></button>
+    <button class="mode" data-act="go" data-v="cup"><span class="big">Cup</span><small>Collection leaderboard</small><b>${FEES.paidLive ? 'Weekly prize' : 'Weekly ranking'}</b></button>
   </div>
 </section>
 <section class="sec">
-  <div style="display:flex;justify-content:space-between;align-items:baseline"><h2>Your team</h2><button class="chip" data-act="go" data-v="roster">Edit</button></div>
+  <div style="display:flex;justify-content:space-between;align-items:baseline"><h2>Your team <span class="muted" style="font-size:14px;font-family:Inter,sans-serif">${t.length}/3 for practice</span></h2><button class="chip" data-act="go" data-v="roster">Roster (${fighters().length})</button></div>
   <div class="grid3">${[0, 1, 2].map(i => t[i] ? `<button class="mini" data-act="fighter" data-k="${esc(t[i].key)}">${pic(t[i])}<b>${esc(t[i].name)}</b><span>${t[i].cls} · ${withStats(t[i]).s.power}</span></button>` : `<button class="empty" data-act="go" data-v="roster">${fighters().length ? 'Add NFT' : 'Empty'}</button>`).join('')}</div>
-  <p class="muted" style="margin:8px 0 0">${t.length ? `Team power ${p}. Opponents are matched to your power, so you can fight with 1, 2 or 3 NFTs. A full team of 3 gives you more skills to work with.` : 'No fighters yet.'}</p>
+  ${fighters().length > t.length ? `<div class="strip-h"><b>Your roster · ${fighters().length} fighters</b><span class="muted">Tap to swap into the team</span></div>
+  <div class="strip">${fighters().map(withStats).sort((x, y) => y.s.power - x.s.power).map(({ f, s }) => { const on = S.team.includes(f.key);
+    return `<button class="sf ${on ? 'on' : ''}" data-act="${on || t.length < 3 ? 'pick' : 'swap'}" data-k="${esc(f.key)}" aria-pressed="${on}">${pic(f)}<b>${esc(f.name)}</b><span>${on ? 'In team' : f.cls + ' · ' + s.power}</span></button>`; }).join('')}</div>` : ''}
+  <p class="muted" style="margin:8px 0 0">${t.length ? `Team power ${p}. Practice fights use up to 3 NFTs. Tournaments use pods of 3, and you can build a pod for every 3 NFTs in your roster.` : 'No fighters yet.'}</p>
 </section>
 ${S.wallet ? '' : walletCard()}
 ${iosHint()}`;
@@ -923,7 +926,7 @@ function podsCard(tn, entered) {
     if (open && entered.has(p.id)) return `<button class="btn alt" disabled style="color:var(--y);border-color:var(--y)">✓ Entered · ${esc(entered.get(p.id))}</button>`;
     if (!open) return `<button class="btn" disabled>${opens}</button>`;
     if (entered.has(p.id)) return '';
-    return `<button class="btn" data-act="tour-enter" data-p="${esc(p.id)}" ${p.f.length !== POD || !canPay(tier) ? 'disabled' : ''}>Enter ${tier.name} · ${priceOf(tier)}</button>`;
+    return `<button class="btn" data-act="tour-enter" data-p="${esc(p.id)}" ${p.f.length !== POD || !canPay(tier) ? 'disabled' : ''}>${FEES.paidLive ? `Enter ${tier.name} · ${priceOf(tier)}` : 'Enter tournament · Free'}</button>`;
   };
   const row = p => `<div class="card" style="display:flex;flex-direction:column;gap:8px;padding:12px">
   <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:18px">${esc(p.name)}</b><span style="font-weight:800">power ${teamPower(p.f)}</span></div>
@@ -1118,6 +1121,13 @@ document.addEventListener('click', async e => {
   else if (a === 'wallet-copy') { try { await navigator.clipboard.writeText(S.wallet); toast('Address copied.'); } catch { toast(S.wallet); } render(); }
   else if (a === 'wallet-off') { await disconnectWallet(); }
   else if (a === 'fighter') { selKey = b.dataset.k; view = 'fighter'; render(); window.scrollTo(0, 0); }
+  else if (a === 'swap') {
+    // Team is full: the tapped fighter replaces the weakest team member.
+    const k = b.dataset.k; if (!S.fighters[k] || S.team.includes(k)) return;
+    const weakest = S.team.map(x => S.fighters[x]).filter(Boolean).sort((x, y) => withStats(x).s.power - withStats(y).s.power)[0];
+    const i = weakest ? S.team.indexOf(weakest.key) : S.team.length - 1;
+    S.team[i] = k; persist(); render(); toast(`${S.fighters[k].name} is in${weakest ? `, ${weakest.name} is out` : ''}.`);
+  }
   else if (a === 'pick') {
     const k = b.dataset.k, i = S.team.indexOf(k);
     if (i >= 0) S.team.splice(i, 1); else if (S.team.length >= 3) return toast('Your team is full. Remove someone first.'); else S.team.push(k);

@@ -25,3 +25,5 @@ Edge Function `brawl` (`supabase/functions/brawl/`, run `tools/sync-function.sh`
 - Test balances (`balances`) live on the server for signed-in players. Tables added: balances, eco, tournaments.
 
 Next: verify NFT ownership on-chain on the server, live $BRAWL price on the server, then the escrow contract for real entry fees.
+
+- Migration `tour_entries_allow_free_tier` (Dec 2026): `tour_entries.tier` also accepts `free`, for free play until launch.
