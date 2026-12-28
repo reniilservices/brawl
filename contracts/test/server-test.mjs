@@ -27,7 +27,7 @@ const addr = k => accounts.privateKeyToAccount(k).address;
 
 const { abi, bytecode } = JSON.parse(fs.readFileSync('BrawlEscrow.json', 'utf8'));
 const price = [25_000, 50_000, 100_000].map(E.plsToWei);
-const esc = await new ethers.ContractFactory(abi, bytecode, new ethers.Wallet(ownerK, prov)).deploy(addr(opK), addr(treasuryK), addr(poolK), price);
+const esc = await new ethers.ContractFactory(abi, bytecode, new ethers.Wallet(ownerK, prov)).deploy(addr(opK), addr(treasuryK), price);
 await esc.waitForDeployment();
 const ESCROW = await esc.getAddress();
 // Line both clocks up: 20 minutes into the next tournament's entry window.
@@ -118,9 +118,9 @@ NOW = START + H + 60e3; await setChainTime(NOW);
 const g1 = await call(null, { action: 'tick' }); console.log('tick1', JSON.stringify(g1), JSON.stringify(DB.tables.tournaments));
 ok(Object.keys(g1.done).some(k => k.startsWith('grouped:')), 'tick groups the tournament');
 const bronze = DB.tables.tour_entries.filter(e => e.tier === 'bronze').sort((a, b) => a.place - b.place);
-const ST = 25000 * 0.85 / 3, near = (a, b) => Math.abs(a - b) < 1e-6;
-ok(bronze.every(e => near(e.payout / ST, Math.round(e.payout / ST))), 'bronze winnings are whole stakes of about 7,083 PLS: ' + bronze.map(e => e.payout));
-ok(near(bronze.reduce((a, e) => a + e.payout, 0), 25000 * 4 * 0.85), 'bronze winnings add up to 85% of base entries');
+const ST = 25000 * 0.9 / 3, near = (a, b) => Math.abs(a - b) < 1e-6;
+ok(bronze.every(e => near(e.payout / ST, Math.round(e.payout / ST))), 'bronze winnings are whole stakes of 7,500 PLS: ' + bronze.map(e => e.payout));
+ok(near(bronze.reduce((a, e) => a + e.payout, 0), 25000 * 4 * 0.9), 'bronze winnings add up to 90% of base entries');
 const bm = DB.tables.matches.filter(m => m.tier === 'bronze');
 for (const e of bronze) {
   const mine = bm.filter(m => m.a_entry === e.id || m.b_entry === e.id);
@@ -146,7 +146,7 @@ for (const p of players) {
   ok(Math.abs(E.weiToPls(await credit(p.wallet)) - want) < 1e-3, `${p.id}: on-chain credit equals winnings + full refunds (${want.toFixed(2)} PLS)`);
 }
 ok(Math.abs(E.weiToPls(await credit(addr(treasuryK))) - (25000 * 4 * 0.10 + 2500)) < 1e-6, 'treasury credited 10% of the played pods + the 2,500 PLS extra-pod charge');
-ok(E.weiToPls(await credit(addr(poolK))) === 25000 * 4 * 0.05, 'launch pool credited 5% of the played pods');
+ok(await credit(addr(poolK)) === 0n, 'no launch pool share');
 ok(DB.rpcs.some(([n, a]) => n === 'eco_add' && a.p_pls === 102500 && Math.abs(a.p_treasury - 12500) < 1e-6), 'eco records PLS in and treasury share');
 const s2 = await call(null, { action: 'tick' });
 ok(JSON.stringify(s2.done) === '{}', 'next tick has nothing left to do');

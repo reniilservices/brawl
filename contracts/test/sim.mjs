@@ -27,7 +27,7 @@ const addr = k => accounts.privateKeyToAccount(k).address;
 
 const { abi, bytecode } = JSON.parse(fs.readFileSync(here('./BrawlEscrow.json'), 'utf8'));
 const price = [25_000, 50_000, 100_000].map(E.plsToWei);
-const esc = await new ethers.ContractFactory(abi, bytecode, new ethers.Wallet(ownerK, prov)).deploy(addr(opK), addr(treasuryK), addr(poolK), price);
+const esc = await new ethers.ContractFactory(abi, bytecode, new ethers.Wallet(ownerK, prov)).deploy(addr(opK), addr(treasuryK), price);
 await esc.waitForDeployment();
 const ESCROW = await esc.getAddress();
 { const chainNow = Number((await rpc('eth_getBlockByNumber', ['latest', false])).timestamp) * 1000;
@@ -124,11 +124,11 @@ for (const p of players) {
 }
 const base = entries().length * 25000, totalPaid = Object.values(paid).reduce((a, b) => a + b, 0);
 const winnings = entries().reduce((a, e) => a + Number(e.payout), 0);
-const tr = await credit(addr(treasuryK)), pool = await credit(addr(poolK));
+const tr = await credit(addr(treasuryK));
 const balance = E.weiToPls(BigInt(await rpc('eth_getBalance', [ESCROW, 'latest']))), refundedSum = satOut().reduce((a, e) => a + e.paid.amt, 0);
 const summary = { seed: SEED, pods: entries().length + satOut().length, satOut: satOut().length, refunded: satOut().reduce((a, e) => a + e.paid.amt, 0), rounds: rounds.length, fights: ms.length, fightsVsComputer: ms.filter(m => !m.b_entry).length, sameWalletFights: ms.filter(m => m.b_owner && m.a_owner === m.b_owner).length,
-  totalPaid, base, winnings: Math.round(winnings * 100) / 100, winnersShare: winnings / base, treasury: Math.round(tr * 100) / 100, launchPool: Math.round(pool * 100) / 100,
-  escrowHolds: Math.round(balance * 100) / 100, allCredited: Math.abs(balance - (winnings + tr + pool + refundedSum)) < 1e-3, settledOnChain: !!tour?.chain?.bronze?.done, settleTx: tour?.chain?.bronze?.tx || null, tick: settled.done };
+  totalPaid, base, winnings: Math.round(winnings * 100) / 100, winnersShare: winnings / base, treasury: Math.round(tr * 100) / 100,
+  escrowHolds: Math.round(balance * 100) / 100, allCredited: Math.abs(balance - (winnings + tr + refundedSum)) < 1e-3, settledOnChain: !!tour?.chain?.bronze?.done, settleTx: tour?.chain?.bronze?.tx || null, tick: settled.done };
 const fightPower = ms.map(m => { const pa = m.a_snap.reduce((x, u) => x + u.s.power, 0), pb = m.b_snap.reduce((x, u) => x + u.s.power, 0);
   return { round: m.round, A: podOf(m.a_entry), B: m.b_entry ? podOf(m.b_entry) : 'Computer pod', pa, pb, gapPct: Math.round(Math.abs(pa - pb) / Math.min(pa, pb) * 100), strongerWon: (pa >= pb) === (m.winner === 'A') }; });
 fs.writeFileSync(here('./sim-power.json'), JSON.stringify(fightPower, null, 1));

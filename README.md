@@ -178,9 +178,9 @@ Buy links list PulseMarket and Mintra (`CONFIG.markets`); PulseScan stays as the
 ## Paid PLS tournaments (off until you switch them on)
 
 Entries and winnings are in PLS, held by the `BrawlEscrow` contract (`contracts/BrawlEscrow.sol`).
-Every fight pays: 85% of each pod's entry becomes 3 stakes (one per round); 10% goes to the treasury
-and 5% to the $BRAWL launch pool. Prizes are PLS for now; later also $BRAWL and other PulseChain tokens. A fight's winner takes both stakes; against a computer pod the
-stake comes back. Extra pods cost 10% more each. Refunds if a tournament isn't paid out within 24 hours.
+Every fight pays: 90% of each pod's entry becomes 3 stakes (one per round); 10% goes to the treasury.
+Prizes are PLS for now; later also $BRAWL and other PulseChain tokens. A fight's winner takes both stakes. A pod
+with no opponent sits out and gets its full entry back. Extra pods cost 10% more each. Refunds if a tournament isn't paid out within 24 hours.
 A Free tier with no prizes always stays open.
 
 - Game: pays entries from the player's wallet, retries entries the server hasn't recorded yet,

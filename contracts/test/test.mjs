@@ -28,7 +28,7 @@ const warpTo = async t => { const d = t - await now(); if (d > 0) await g.reques
 const ref = s => ethers.id(s);
 
 const F = new ethers.ContractFactory(abi, bytecode, owner);
-const esc = await F.deploy(addr(op), addr(treasury), addr(pool), PRICES);
+const esc = await F.deploy(addr(op), addr(treasury), PRICES);
 await esc.waitForDeployment();
 const as = s => esc.connect(s);
 const credit = async s => await esc.credit(addr(s));
@@ -70,9 +70,9 @@ ok(await esc.nextPrice(t0, 1, addr(players[5])) === P0, 'open pot keeps its base
 await (await as(owner).setTierPrice(1, P0)).wait();
 
 // --- settling ---
-const stake = P0 * 8500n / 10000n / 3n;          // about 7,083 PLS: one round's stake (rounded down to whole wei)
-const stakesTotal = P0 * 6n * 8500n / 10000n;    // 85% of 6 base prices
-const cap = P0 * 17000n / 10000n;                // 1.7x base: 3 wins
+const stake = P0 * 9000n / 10000n / 3n;          // 7,500 PLS: one round's stake
+const stakesTotal = P0 * 6n * 9000n / 10000n;    // 90% of 6 base prices
+const cap = P0 * 18000n / 10000n;                // 1.8x base: 3 wins
 const W = (r, n) => [ref(r), stake * BigInt(n)];
 // a: 3 wins (6 stakes), d: 2 wins (4), e: 1 win + 1 vs computer (3), f: 1 win (2), b: vs computer once (1), c: 0 -> 16? adjust to 18
 const good = [W('a', 6), W('d', 4), W('e', 3), W('f', 2), W('b', 3)];   // 18 stakes = 6 pods x 3
@@ -109,7 +109,7 @@ await (await as(op).settle(t0, 1, R(good), A(good), [], { gasLimit: 1_000_000 })
 const after = await Promise.all([players[0], players[1], players[2], players[3], treasury, pool].map(credit));
 ok(after[0] - before[0] === stake * 9n, 'player 0 credited for pods a + b (9 stakes)');
 ok(after[1] - before[1] === stake * 4n && after[2] - before[2] === stake * 3n && after[3] - before[3] === stake * 2n, 'other winners credited per stake');
-ok(after[5] - before[5] === P0 * 6n * 500n / 10000n, 'launch pool gets 5% of base entries');
+ok(after[5] === before[5], 'nobody but winners and the treasury is credited (no launch pool)');
 ok(after[4] - before[4] === P0 * 6n * 1000n / 10000n + P0 * 3000n / 10000n + dust, 'treasury gets 10% + the extra-pod charges + rounding dust');
 const credited = after.reduce((a, b) => a + b, 0n) - before.reduce((a, b) => a + b, 0n);
 ok(credited === paidIn, 'every wei paid in is credited');
@@ -127,7 +127,7 @@ const gas = rc.gasUsed * rc.gasPrice;
 ok((await provider.getBalance(addr(players[1]))) === bal0 + stake * 4n - gas, 'claim pays out the credit');
 ok(await credit(players[1]) === 0n, 'credit cleared after claim');
 await reverts(as(players[1]).claim(), 'NothingToClaim', 'claim twice');
-await (await as(treasury).claim()).wait(); await (await as(pool).claim()).wait();
+await (await as(treasury).claim()).wait();
 
 // --- refunds when the server never settles ---
 const t1 = t0 + CYCLE;
@@ -136,7 +136,7 @@ await (await as(players[6]).enter(t1, 3, ref('g1'), { value: PRICES[2] })).wait(
 await (await as(players[7]).enter(t1, 3, ref('g2'), { value: PRICES[2] })).wait();
 await reverts(as(players[6]).refund(t1, 3), 'TooEarly', 'refund before 24h');
 await warpTo(t1 + 24 * 3600 + 120); console.log('chain time vs deadline:', (await now()) - (t1 + 24 * 3600));
-await reverts(as(op).settle(t1, 3, [ref('g1')], [PRICES[2] * 2n * 8500n / 10000n], []), 'TooLate', 'settle after 24h');
+await reverts(as(op).settle(t1, 3, [ref('g1')], [PRICES[2] * 2n * 9000n / 10000n], []), 'TooLate', 'settle after 24h');
 await (await as(players[6]).refund(t1, 3, { gasLimit: 300000 })).wait();
 ok(await credit(players[6]) === PRICES[2], 'refund credits the full entry');
 await reverts(as(players[6]).refund(t1, 3), 'NothingToClaim', 'refund twice');
@@ -162,7 +162,7 @@ ok(held === outstanding + PRICES[2], 'contract holds exactly credits + the unref
   await (await as(players[7]).enter(t3, 1, ref('y1'), { value: P0, gasLimit: 300000 })).wait();
   await (await as(players[7]).enter(t3, 1, ref('y2'), { value: pct(1), gasLimit: 300000 })).wait();   // 2nd pod: +10%
   await warpTo(t3 + 3600 + 60);
-  const st = P0 * 8500n / 10000n / 3n;
+  const st = P0 * 9000n / 10000n / 3n;
   await reverts(as(op).settle(t3, 1, [ref('x1'), ref('y1')].sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1)), [], [ref('y2'), ref('y2')]), 'BadRanking', 'sat-out list with a repeat');
   const pairs = [[ref('x1'), st * 4n], [ref('y1'), st * 2n]].sort((a, b) => (BigInt(a[0]) < BigInt(b[0]) ? -1 : 1));   // 2 pods, 3 rounds: 6 stakes
   const b4 = await Promise.all([players[6], players[7], treasury, pool].map(credit));
@@ -170,8 +170,8 @@ ok(held === outstanding + PRICES[2], 'contract holds exactly credits + the unref
   const af = await Promise.all([players[6], players[7], treasury, pool].map(credit));
   ok(af[1] - b4[1] === st * 2n + pct(1), 'sat-out pod refunded in full (27,500 PLS) on top of the other pod\'s winnings');
   ok(af[0] - b4[0] === st * 4n, 'winner paid from the played pods only');
-  ok(af[3] - b4[3] === P0 * 2n * 500n / 10000n, 'launch pool takes 5% of the played pods only');
-  ok(af[2] - b4[2] === P0 * 2n * 1000n / 10000n + (P0 * 2n * 8500n / 10000n - st * 6n), 'treasury takes 10% of the played pods (+ rounding), no extra-pod charge from the refunded pod');
+  ok(af[3] === b4[3], 'no launch pool share');
+  ok(af[2] - b4[2] === P0 * 2n * 1000n / 10000n + (P0 * 2n * 9000n / 10000n - st * 6n), 'treasury takes 10% of the played pods (+ rounding), no extra-pod charge from the refunded pod');
   ok(af.reduce((a, b) => a + b, 0n) - b4.reduce((a, b) => a + b, 0n) === P0 * 2n + pct(1), 'every wei paid into the pot is credited'); }
 
 // --- every pod sits out (one player alone): all refunded at once ---

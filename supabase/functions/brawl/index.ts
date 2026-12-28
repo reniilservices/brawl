@@ -246,8 +246,8 @@ async function groupTournament(id: number) {
     }
     for (let x = 0; x < rows.length; x += 200) must(await db.from('matches').insert(rows.slice(x, x + 200)));
     const ranked = [...pods].sort((a, b) => b.pts - a.pts || b.wins - a.wins || power(b.snap) - power(a.snap));
-    // Winnings (paid tiers only), in PLS: one stake = 85% / 3 of the base price, and a pod wins
-    // 2 stakes per fight won. All stakes add up to the 85% of the played pods' base price that
+    // Winnings (paid tiers only), in PLS: one stake = 90% / 3 of the base price, and a pod wins
+    // 2 stakes per fight won. All stakes add up to the 90% of the played pods' base price that
     // the escrow requires (to within rounding).
     const stake = t.pls * F.split.stakes / F.rounds;
     for (const [place, p] of ranked.entries()) {
@@ -288,7 +288,7 @@ async function chainSettle(id: number, entries: any[]) {
     const out = onChain.filter((c: any) => !played.has(String(c.ref).toLowerCase())).map((c: any) => c.ref);
     const unregistered = out.length - benched.length;
     if (chain[t.id]?.tx && Date.now() - chain[t.id].sent < 10 * 6e4) { pending = true; continue; }   // wait for the last attempt
-    // Each entry's winnings in wei, from its stakes: the 85% of base entries the escrow expects (rounded down to whole wei).
+    // Each entry's winnings in wei, from its stakes: the 90% of played base entries the escrow expects (rounded down to whole wei).
     const stakeWei = BigInt(t.pls) * WEI * BigInt(Math.round(F.split.stakes * 10000)) / 10000n / BigInt(F.rounds);
     const won = list.filter(e => Number(e.payout) > 0);
     const refs = won.map(e => e.paid.ref), amounts = won.map(e => BigInt(Math.round(Number(e.payout) * F.rounds / (t.pls * F.split.stakes))) * stakeWei);
@@ -310,7 +310,7 @@ async function settleTournament(id: number) {
   for (const t of F.tiers.filter((x: any) => x.pls)) {
     const n = entries.filter(e => e.tier === t.id && e.paid?.ref).length;
     if (n) { const paidIn = entries.filter(e => e.tier === t.id && e.paid?.ref).reduce((a, e) => a + Number(e.paid.amt), 0);
-      await db.rpc('eco_add', { p_pls: paidIn, p_bought: 0, p_burned: n * t.pls * F.split.launchpool, p_treasury: paidIn - n * t.pls * (F.split.stakes + F.split.launchpool) }); }
+      await db.rpc('eco_add', { p_pls: paidIn, p_bought: 0, p_burned: 0, p_treasury: paidIn - n * t.pls * F.split.stakes }); }
   }
   const ms = must(await db.from('matches').select('*').eq('tournament_id', id)) as any[];
   for (const m of ms) { await award(m.a_snap, m.winner === 'A'); await award(m.b_snap, m.winner === 'B'); }
