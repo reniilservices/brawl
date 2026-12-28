@@ -1,4 +1,4 @@
-# Brawl — v1.4.0
+# Brawl — v1.5.0
 
 Live at https://brawlonpulse.xyz (game: https://brawlonpulse.xyz/play).
 
@@ -175,8 +175,15 @@ Brawl links to [PulseMarket](https://pulsemarket.app) for checking NFTs (`CONFIG
 
 Buy links list PulseMarket and Mintra (`CONFIG.markets`); PulseScan stays as the explorer link.
 
-## Free play until launch
+## Paid PLS tournaments (off until you switch them on)
 
-`CONFIG.fees.paidLive` is `false`: Versus and tournaments are free, with no balances, prizes, burn or treasury shown,
-and the server only accepts free entries. Set it to `true` (and redeploy the Edge Function) once $BRAWL, the escrow
-contract and legal advice are in place; the Bronze/Silver/Gold tiers in `fees.tiers` then come back.
+Entries and prizes are in PLS, held by the `BrawlEscrow` contract (`contracts/BrawlEscrow.sol`):
+75% prizes to the top 4, 15% treasury, 10% buyback reserve for a future $BRAWL buy-and-burn,
+refunds if a pot isn't paid out within 24 hours. A Free tier with no prizes always stays open.
+
+- Game: pays entries from the player's wallet, retries entries the server hasn't recorded yet,
+  and shows a Claim card for winnings and refunds (`js/escrow.js` builds the contract calls).
+- Server: checks every payment on PulseChain before recording an entry, and pays each paid table
+  out through the contract with its operator key (Edge Function secret `ESCROW_OPERATOR_KEY`).
+- Versus stays free (paid stakes would need their own escrow pots).
+- To switch on: follow `contracts/DEPLOY.md`. Tests: `cd contracts/test && npm i && npm test`.

@@ -11,6 +11,7 @@ import { load, save, weekId, cacheGet, cacheSet } from './store.js';
 import { botTeams, BOT_PLAYERS } from './bots.js';
 import { rng } from './battle.js';
 import * as chain from './chain.js';
+import * as escrow from './escrow.js';
 import { imageCandidates } from './images.js';
 import { tourneyAt, tourneyById, today, field, isUnmatched, playPod } from './tourney.js';
 
@@ -112,72 +113,33 @@ const withStats = f => ({ f, s: finalStats(f, f.demo ? null : S.cols[f.contract]
 const teamPower = list => list.reduce((a, f) => a + withStats(f).s.power, 0);
 const avgLevel = list => Math.max(1, Math.round(list.reduce((a, f) => a + f.level, 0) / (list.length || 1)));
 const canFight = list => list.length > 0; // every fighter is an NFT, so one is enough
-// ---------- entry fees: PLS or $BRAWL, prizes in $BRAWL ----------
+// ---------- entry fees and prizes: PLS, held by the BrawlEscrow contract ----------
 const FEES = CONFIG.fees;
 const P = n => fmt(Math.round(n)) + ' PLS';
 const tierOf = id => FEES.tiers.find(t => t.id === id) || FEES.tiers[0];
-// $BRAWL price in PLS: live from the PulseX pair once $BRAWL is launched, else the test price.
-const isLive = () => !!(FEES.brawl?.token && FEES.brawl?.pair);
-let px = { rate: FEES.testPlsPerBrawl, live: false, at: 0, liq: 0, err: '' };
-async function refreshPrice(force) {
-  if (!isLive()) return px;
-  if (!force && px.live && Date.now() - px.at < FEES.priceRefreshSec * 1e3) return px;
-  try { const q = await chain.brawlPrice(); px = { rate: q.plsPerBrawl, live: true, at: q.at, liq: q.liquidityPLS, err: '' }; }
-  catch (e) { px = { ...px, err: e.message || 'Price check failed' }; }
-  return px;
+const priceOf = t => !t.pls ? 'Free' : P(t.pls);
+const canPay = () => true;               // the player's wallet checks the PLS balance when paying
+const paidLabel = paid => paid?.amt ? P(paid.amt) : '';
+// Prize for a place in a table of n pods, worked out exactly as the escrow pays it.
+function tourPrize(t, place, n = 4) {
+  const w = Math.min(4, n), sum = FEES.places.slice(0, w).reduce((a, x) => a + x, 0);
+  return place < w ? Math.round(t.pls * n * FEES.split.prizes * FEES.places[place] / sum) : 0;
 }
-// Re-checks the price right before an entry is paid. Returns false (and says why)
-// if the price can't be read, the pool is too thin, or it moved since it was shown.
-async function quoteOk() {
-  if (!isLive()) return true;
-  const shown = px.live ? px.rate : null;
-  await refreshPrice(true);
-  if (!px.live || px.err) { toast(`Couldn't check the $BRAWL price (${px.err || 'no answer'}). Try again.`); render(); return false; }
-  if (px.liq < FEES.minLiquidityPLS) { toast(`The $BRAWL pool is too thin right now (${P(px.liq)}). Entries are paused.`); render(); return false; }
-  if (shown && Math.abs(px.rate - shown) / shown > FEES.priceMaxMove) { toast(`The $BRAWL price moved to ${fmtRate(px.rate)} PLS. Check the new price and tap again.`); render(); return false; }
-  return true;
-}
-const fmtRate = r => r >= 100 ? fmt(Math.round(r)) : r.toFixed(r >= 1 ? 2 : 6);
-const fullBrawl = (t, rate = px.rate) => t.pls / rate;                    // $BRAWL value of the PLS price
-const brawlPrice = (t, rate = px.rate) => Math.max(1, Math.round(fullBrawl(t, rate) * (1 - FEES.brawlDiscount)));
-const priceOf = (t, cur = S.payWith) => !t.pls ? 'Free' : cur === 'BRAWL' ? B(brawlPrice(t)) : P(t.pls);
-const canPay = (t, n = 1) => !t.pls || (S.payWith === 'BRAWL' ? S.brawl >= brawlPrice(t) * n : S.pls >= t.pls * n);
-function pay(t) {
-  if (S.payWith === 'BRAWL') { S.brawl -= brawlPrice(t); return { cur: 'BRAWL', amt: brawlPrice(t) }; }
-  S.pls -= t.pls; return { cur: 'PLS', amt: t.pls };
-}
-function refund(paid) { if (!paid) return; if (paid.cur === 'BRAWL') S.brawl += paid.amt; else S.pls += paid.amt; }
-const paidLabel = paid => paid?.amt ? (paid.cur === 'BRAWL' ? B(paid.amt) : P(paid.amt)) : '';
-// A settled pot of `entries` (all valued at the tier's PLS price). PLS entries
-// were swapped to $BRAWL; 10% is burned, 15% kept by the treasury (minus the
-// $BRAWL discount it covers), 75% paid as prizes.
-function settlePot(t, entries, paidList, rate = px.rate) {
-  const fb = x => fullBrawl(x, rate), pot = fb(t) * entries, sp = FEES.split;
-  const plsEntries = paidList.filter(x => x.cur === 'PLS').length + (entries - paidList.length);  // rivals pay PLS
-  S.eco.plsIn += plsEntries * t.pls; S.eco.bought += plsEntries * fb(t);
-  S.eco.burned += pot * sp.burn;
-  const discount = paidList.filter(x => x.cur === 'BRAWL').reduce((a, x) => a + (fb(t) - x.amt), 0);
-  S.treasury += Math.round(pot * sp.treasury - discount);
-  return pot * sp.prizes;
-}
-const tourPrize = (t, place, rate = px.rate) => Math.round(fullBrawl(t, rate) * CONFIG.podSize * FEES.split.prizes * FEES.places[place]);
-function priceLine() {
-  if (!isLive()) return `<p class="muted" style="margin:0">Test price until $BRAWL launches: 1 $BRAWL = ${fmt(FEES.testPlsPerBrawl)} PLS.</p>`;
-  if (!px.live) return `<p style="margin:0;font-weight:800">${px.err ? `Couldn't read the $BRAWL price: ${esc(px.err)}` : 'Checking the live $BRAWL price…'} <button class="chip" data-act="price">Retry</button></p>`;
-  return `<p style="margin:0"><span class="pulse-dot"></span><b>Live price: 1 $BRAWL = ${fmtRate(px.rate)} PLS</b> <button class="chip" data-act="price">Refresh</button><br><span class="muted">From the PulseX pool (${P(px.liq)} liquidity), checked ${new Date(px.at).toLocaleTimeString()}. Re-checked when you tap Enter.</span></p>`;
-}
+// Old offline-mode helpers (offline tournaments and Versus are gone): they no longer move any balance.
+const px = { at: 0, rate: 1 }; const isLive = () => false; const refreshPrice = async () => px; const quoteOk = async () => true;
+const fullBrawl = () => 0; const brawlPrice = () => 0; const pay = () => null; const refund = () => {}; const settlePot = () => 0;
 function payToggle() {
-  if (!FEES.paidLive) return `<p class="muted" style="margin:0">Free entry until $BRAWL launches. No prizes yet: you play for XP, levels and Collection Cup wins.</p>`;
-  return `${priceLine()}<div class="seg" role="group" aria-label="Pay with"><button class="${S.payWith === 'PLS' ? 'on' : ''}" data-act="pay-with" data-c="PLS">Pay in PLS</button><button class="${S.payWith === 'BRAWL' ? 'on' : ''}" data-act="pay-with" data-c="BRAWL">Pay in $BRAWL · ${Math.round(FEES.brawlDiscount * 100)}% off</button></div>`;
+  if (!FEES.paidLive) return `<p class="muted" style="margin:0">Free entry for now. No prizes yet: you play for XP, levels and Collection Cup wins.</p>`;
+  return `<p class="muted" style="margin:0">Paid entries go from your wallet straight into the Brawl escrow contract on PulseChain. Prizes are paid from it in PLS; claim them here.</p>`;
 }
 function burnCard() {
   if (!FEES.paidLive) return '';
-  const o = cloud.signedIn() && S.ecoOnline, e = o ? { plsIn: Number(o.pls_in), bought: Number(o.bought), burned: Number(o.burned) } : S.eco;
-  return `<section class="card"><h2 style="font-size:20px">Buyback &amp; burn <span class="muted" style="font-size:13px">(test)</span></h2>
-<div class="grid3" style="margin-top:6px"><div class="card dark"><div class="big" style="font-size:20px">${fmt(Math.round(e.plsIn))}</div><b style="font-size:11px">PLS used to buy $BRAWL</b></div>
-<div class="card dark"><div class="big" style="font-size:20px">${fmt(Math.round(e.bought))}</div><b style="font-size:11px">$BRAWL bought back</b></div>
-<div class="card dark"><div class="big" style="font-size:20px;color:var(--r)">${fmt(Math.round(e.burned))}</div><b style="font-size:11px">$BRAWL burned 🔥</b></div></div>
-<p class="muted" style="margin:6px 0 0">${o ? 'All players, from real online fights.' : 'From the groups and fights you played in.'} Every pot: ${Math.round(FEES.split.prizes * 100)}% prizes, ${Math.round(FEES.split.burn * 100)}% burned, ${Math.round(FEES.split.treasury * 100)}% treasury. Treasury: ${B(S.treasury)}. ${isLive() ? 'Live price' : 'Test price'}: 1 $BRAWL = ${fmtRate(px.rate)} PLS.</p></section>`;
+  const o = S.ecoOnline; if (!o) return '';
+  return `<section class="card"><h2 style="font-size:20px">Where the PLS goes</h2>
+<div class="grid3" style="margin-top:6px"><div class="card dark"><div class="big" style="font-size:20px">${fmt(Math.round(Number(o.pls_in)))}</div><b style="font-size:11px">PLS entered</b></div>
+<div class="card dark"><div class="big" style="font-size:20px">${fmt(Math.round(Number(o.treasury)))}</div><b style="font-size:11px">PLS to treasury</b></div>
+<div class="card dark"><div class="big" style="font-size:20px;color:var(--r)">${fmt(Math.round(Number(o.burned)))}</div><b style="font-size:11px">PLS buyback reserve</b></div></div>
+<p class="muted" style="margin:6px 0 0">Every paid pot, fixed in the escrow contract: ${Math.round(FEES.split.prizes * 100)}% prizes, ${Math.round(FEES.split.treasury * 100)}% treasury, ${Math.round(FEES.split.buyback * 100)}% held for a future $BRAWL buy-and-burn.${FEES.escrow.address ? ` <a href="${esc(CONFIG.explorer)}/address/${esc(FEES.escrow.address)}" target="_blank" rel="noopener">View the contract ↗</a>` : ''}</p></section>`;
 }
 
 // ---------- pods ----------
@@ -252,7 +214,7 @@ let walletMenu = false;
 const short = n => n >= 1e6 ? (Math.round(n / 1e5) / 10) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'K' : fmt(n);
 function header() {
   return `<header class="top"><button class="logo" data-act="go" data-v="home" aria-label="Brawl home">BRAWL<b>.</b></button>
-  <div class="chips">${FEES.paidLive ? `<span class="chip dark" title="Test balances until the token and contracts are connected: ${fmt(S.brawl)} $BRAWL and ${fmt(S.pls)} PLS">${fmt(S.brawl)} $BRAWL · ${short(S.pls)} PLS · test</span>` : ''}${installEvt ? '<button class="chip install" data-act="install">⬇ Install</button>' : ''}
+  <div class="chips">${FEES.paidLive && claimState.wei ? `<button class="chip dark" data-act="go" data-v="tour" title="Winnings waiting in the Brawl escrow">${P(escrow.weiToPls(claimState.wei))} to claim</button>` : ''}${installEvt ? '<button class="chip install" data-act="install">⬇ Install</button>' : ''}
   ${S.wallet ? `<div class="wmenu"><button class="chip wbtn" data-act="wallet-menu" aria-haspopup="true" aria-expanded="${walletMenu}"><i class="wdot"></i>${esc(chain.short(S.wallet))} ▾</button>
     ${walletMenu ? `<div class="wpop" role="menu">
       <div class="muted" style="font-size:12px;overflow-wrap:anywhere">${esc(S.wallet)}</div>
@@ -355,7 +317,7 @@ ${powerCard(f, pp, col)}
 ${nftInfoLinks(f)}
 ${f.traits?.length ? `<section class="card"><h2 style="font-size:22px">Traits</h2>${f.traits.map(t => `<div class="kv"><span>${esc(t.type)}: ${esc(t.value)}</span><b>${t.share === null ? '–' : (t.share * 100).toFixed(t.share < .1 ? 1 : 0) + '%'}</b></div>`).join('')}</section>` : ''}
 <div class="row">
-  <button class="btn alt" data-act="train" data-k="${esc(f.key)}" ${S.brawl < T.train || f.level >= CONFIG.maxLevel ? 'disabled' : ''}>Train · ${B(T.train)}</button>
+
   <button class="btn" data-act="pick" data-k="${esc(f.key)}">${S.team.includes(f.key) ? 'Remove from team' : 'Add to team'}</button>
   ${f.demo ? '' : `<button class="btn alt" data-act="hero-toggle" data-k="${esc(f.key)}">${inHero(f) ? 'Hide from home banner' : 'Show in home banner'}</button>`}
 </div>
@@ -375,7 +337,7 @@ ${f.traits?.length ? `<section class="card"><h2 style="font-size:22px">Traits</h
 </div>
 ${r.mvp ? `<section class="card dark"><b style="color:var(--y);font-size:12px">${won ? 'MVP' : 'Best on your side'}</b><div class="big" style="font-size:24px">${esc(r.mvp.name)}</div><div class="muted">${r.mvp.kos} knockouts · ${fmt(r.mvp.dmg)} damage</div></section>` : ''}
 ${r.levelUps?.length ? `<p class="card" style="margin:0;font-weight:800">Level up: ${r.levelUps.map(esc).join(', ')}</p>` : ''}
-<p class="muted" style="margin:0">${won ? 'This win counts for your collections in the Collection Cup.' : ''} ${r.tour ? (FEES.paidLive ? 'XP and $BRAWL are paid when the tournament finishes.' : 'XP is added when the tournament finishes.') : r.online ? `XP is added by the server${r.tour ? '' : ' straight away'}.` + (r.vs?.paid ? ` Winner takes ${B(r.vs.payout)}.` : '') : r.vs ? (r.vs.paid ? `Winner takes ${B(r.vs.payout)}. ${Math.round(FEES.split.burn * 100)}% of the pot was bought back and burned, ${Math.round(FEES.split.treasury * 100)}% went to the treasury.` : 'Free versus fights earn XP.') : 'Practice fights are just for fun: XP comes from real fights.'}</p>
+<p class="muted" style="margin:0">${won ? 'This win counts for your collections in the Collection Cup.' : ''} ${r.tour ? (FEES.paidLive ? 'XP is added and PLS prizes are paid out when the tournament finishes.' : 'XP is added when the tournament finishes.') : r.online ? `XP is added by the server${r.tour ? '' : ' straight away'}.` + (r.vs?.paid ? ` Winner takes ${B(r.vs.payout)}.` : '') : r.vs ? (r.vs.paid ? `Winner takes ${B(r.vs.payout)}. ${Math.round(FEES.split.burn * 100)}% of the pot was bought back and burned, ${Math.round(FEES.split.treasury * 100)}% went to the treasury.` : 'Free versus fights earn XP.') : 'Practice fights are just for fun: XP comes from real fights.'}</p>
 <div class="row">${r.tour ? `<button class="btn" data-act="go" data-v="tour">Back to tournament</button>` : r.vs ? `<button class="btn alt" data-act="go" data-v="home">Home</button><button class="btn" data-act="go" data-v="versus">Versus again</button>` : `<button class="btn alt" data-act="go" data-v="home">Home</button><button class="btn" data-act="quick">Practice again</button>`}</div>`;
   },
 
@@ -395,16 +357,17 @@ ${r.levelUps?.length ? `<p class="card" style="margin:0;font-weight:800">Level u
   <p>${head[1]} <span class="cd" data-to="${head[2]}">${left(head[2])}</span></p>
 </section>
 <section class="card" style="display:flex;flex-direction:column;gap:8px">
-  ${FEES.paidLive ? `  <div class="seg" role="group" aria-label="Tier">\${FEES.tiers.map(t => \`<button class="\${t.id === tier.id ? 'on' : ''}" data-act="tier" data-t="\${t.id}">\${t.name}<br><span style="font-weight:600;font-size:12px">\${fmt(t.pls / 1000)}K PLS</span></button>\`).join('')}</div>
-  \${payToggle()}
-  <p class="muted" style="margin:0">\${tier.name} entry: <b>\${P(tier.pls)}</b> or <b>\${B(brawlPrice(tier))}</b>. Prizes for the top 4: \${FEES.places.map((_, i) => B(tourPrize(tier, i))).join(' / ')}.</p>` : `<p style="margin:0"><b>Free entry</b> until $BRAWL launches. Every pod plays in one table, 3 rounds, against other players' pods on similar points. No prizes yet: you play for XP, levels and Collection Cup wins.</p>`}
+  ${FEES.paidLive ? `<div class="seg" role="group" aria-label="Tier">${FEES.tiers.map(t => `<button class="${t.id === tier.id ? 'on' : ''}" data-act="tier" data-t="${t.id}">${t.name}<br><span style="font-weight:600;font-size:12px">${t.pls ? fmt(t.pls / 1000) + 'K PLS' : 'No prizes'}</span></button>`).join('')}</div>
+  ${payToggle()}
+  <p class="muted" style="margin:0">${tier.pls ? `${tier.name} entry: <b>${P(tier.pls)}</b>. Prizes go to the top 4 of the table: 50% / 28% / 14% / 8% of the prize pot.` : 'Free entry: no prizes, just XP, levels and Collection Cup wins.'}</p>` : `<p style="margin:0"><b>Free entry</b> for now. Every pod plays in one table, 3 rounds, against other players' pods on similar points. No prizes yet: you play for XP, levels and Collection Cup wins.</p>`}
 </section>
 <div class="grid3">
   <div class="card"><div class="big" style="font-size:26px">${fmt(fldT.total)}</div><b style="font-size:12px">${FEES.paidLive ? tier.name + ' pods' : 'Pods'}${tn.phase === 'entry' ? ' so far' : ''}</b></div>
   <div class="card"><div class="big" style="font-size:26px">${fmt(fldT.players)}</div><b style="font-size:12px">Player${fldT.players === 1 ? '' : 's'}</b></div>
-  ${FEES.paidLive ? `<div class="card"><div class="big" style="font-size:22px">${fmt(Math.round(nT * fullBrawl(tier) * FEES.split.prizes))}</div><b style="font-size:12px">$BRAWL prizes</b></div>` : `<div class="card"><div class="big" style="font-size:26px">3</div><b style="font-size:12px">Rounds each</b></div>`}
+  ${FEES.paidLive && tier.pls ? `<div class="card"><div class="big" style="font-size:22px">${fmt(Math.round(nT * tier.pls * FEES.split.prizes))}</div><b style="font-size:12px">PLS prize pot</b></div>` : `<div class="card"><div class="big" style="font-size:26px">3</div><b style="font-size:12px">Rounds each</b></div>`}
 </div>
 ${online ? podsCard(tn, entered) : signInCard('Tournaments')}
+${online ? claimCard(tn) : ''}
 ${burnCard()}
 ${mine.length ? `<section class="sec"><h2>Your entries (${mine.length})</h2><div class="list" style="gap:12px">${mine.map((e, i) => online ? entryCardOnline(tn, e) : entryCard(tn, e, i, mine.length)).join('')}</div></section>` : tn.phase === 'entry' ? '' : `<p class="card" style="margin:0">You're not in this tournament. ${tn.phase === 'play' ? 'Entries for the next one open' : 'The next one opens'} at ${clock(tn.nextStart)}.</p>`}
 <section class="card"><h2 style="font-size:20px">Today (your time)</h2>${today(now).map(t => {
@@ -414,9 +377,9 @@ ${mine.length ? `<section class="sec"><h2>Your entries (${mine.length})</h2><div
 ${online ? tourHistOnline(tn) : ''}${!online && S.tourHist.length ? `<section class="card"><h2 style="font-size:20px">Your results</h2>${S.tourHist.slice(0, 8).map(h => `<div class="kv"><span>${esc(h.when)} · ${esc(h.team)}</span><b>${h.refund ? 'Refunded' : ['1st', '2nd', '3rd', '4th'][h.place] + ' · +' + fmt(h.payout)}</b></div>`).join('')}</section>` : ''}
 <section class="card"><h2 style="font-size:20px">How it works</h2>
 <div class="kv"><span>Every 3 hours: 1 hour to enter, 1 hour of play (a round every 20 minutes), then 1 hour cooldown.</span></div>
-<div class="kv"><span>A pod is 3 of your NFTs. Build as many pods as you have NFTs for (10 NFTs = 3 pods), then enter each pod yourself${FEES.paidLive ? ` in one tier: ${FEES.tiers.map(t => `${t.name} ${P(t.pls)}`).join(', ')}. Paying in $BRAWL is ${Math.round(FEES.brawlDiscount * 100)}% cheaper` : `. Entry is free until $BRAWL launches; paid tiers with $BRAWL prizes come after launch`}.</span></div>
+<div class="kv"><span>A pod is 3 of your NFTs. Build as many pods as you have NFTs for (10 NFTs = 3 pods), then enter each pod yourself${FEES.paidLive ? ` in one tier: ${FEES.tiers.map(t => `${t.name} ${priceOf(t)}`).join(', ')}. Paid entries go from your wallet into the Brawl escrow contract` : '. Entry is free for now'}.</span></div>
 <div class="kv"><span>Every pod entered plays in one table, however many there are. Each round pairs pods on similar points, never two pods from the same wallet and never the same two pods twice: 3 points for a win, 1 for a loss. After 3 rounds the table is ranked by points, then wins, then power.</span></div>
-${FEES.paidLive ? `<div class="kv"><span>Pods are matched within their tier. PLS entries are swapped to $BRAWL. The tournament pot: \${Math.round(FEES.split.prizes * 100)}% prizes in $BRAWL (1st \${Math.round(FEES.places[0] * 100)}%, 2nd \${Math.round(FEES.places[1] * 100)}%, 3rd \${Math.round(FEES.places[2] * 100)}%, 4th \${Math.round(FEES.places[3] * 100)}%), \${Math.round(FEES.split.burn * 100)}% bought-back $BRAWL burned, \${Math.round(FEES.split.treasury * 100)}% treasury.</span></div>` : '<div class="kv"><span>After launch, paid tiers split each pot: 75% prizes in $BRAWL, 10% burned, 15% treasury.</span></div>'}</section>
+${FEES.paidLive ? `<div class="kv"><span>Each tier is its own table and pot. The escrow contract pays every paid pot by fixed rules: ${Math.round(FEES.split.prizes * 100)}% prizes in PLS to the top 4 (1st ${Math.round(FEES.places[0] * 100)}%, 2nd ${Math.round(FEES.places[1] * 100)}%, 3rd ${Math.round(FEES.places[2] * 100)}%, 4th ${Math.round(FEES.places[3] * 100)}%), ${Math.round(FEES.split.treasury * 100)}% treasury, ${Math.round(FEES.split.buyback * 100)}% buyback reserve. If a pot isn't paid out within 24 hours, every player can take their entry back from the contract.</span></div>` : '<div class="kv"><span>After launch, paid tiers split each pot: 75% prizes in $BRAWL, 10% burned, 15% treasury.</span></div>'}</section>
 <p class="muted" style="margin:0">${online ? 'Online: real players. When a pod has no other player\'s pod left to meet, it fights a computer pod of similar power (computer pods are not ranked).' : 'Offline: rivals are computer-run. Connect a wallet and sign in to play real players.'}</p>`;
   },
 
@@ -489,11 +452,10 @@ ${rows.slice(0, 12).map((r, k) => {
   </div></details>`; }).join('')}</div>
 <section class="card"><h2 style="font-size:20px">How prizes work</h2>
 <div class="kv"><span>Every win by an NFT fighter counts for its collection.</span></div>
-<div class="kv"><span>The weekly prize comes from the treasury, which is funded by pod and training fees.</span></div>
-<div class="kv"><span>Treasury in this test: ${B(S.treasury)}</span></div>
+<div class="kv"><span>The Cup ranks collections by their NFTs' wins each week${FEES.paidLive ? '. Any Cup prize comes from the treasury share of paid pots' : ''}.</span></div>
 <div class="kv"><span>NFTs inside a collection are ranked by Cup points: ${CONFIG.cup.perWin} per win plus power ÷ ${CONFIG.cup.powerDiv}.</span></div>
 <div class="kv"><span>Buyers is unique buyers this week from real sales. It shows revival but doesn't change fighter strength.</span></div></section>
-<p class="muted" style="margin:0">Rival collections are computer-run until online play launches. Your wins are saved on this device. Check and buy links open PulseMarket, Mintra or PulseScan: Brawl doesn't sell NFTs or take a cut.</p>`;
+<p class="muted" style="margin:0">Check and buy links open PulseMarket, Mintra or PulseScan: Brawl doesn't sell NFTs or take a cut.</p>`;
   }
 };
 
@@ -870,6 +832,7 @@ function tourOnlineLoad(tn) {
   if (now - tourOn.tickAt > 60e3) { tourOn.tickAt = now; cloud.tick().catch(() => {}); }
   if (now - tourOn.at < 15e3) return;
   tourOn.at = now;
+  retryPending(tn);
   const ids = [0, 1, 2, 3, 4, 5, 6, 7].map(i => tn.start - i * 3 * 3600e3);
   cloud.myTour(ids).then(async list => {
     const by = {}; list.forEach(e => (by[e.tournament_id] = [...(by[e.tournament_id] || []), e]));
@@ -890,7 +853,7 @@ function entryCardOnline(tn, e) {
     const meA = m.a_entry === e.id, won = (m.winner === 'A') === meA, opp = (meA ? m.b_label : m.a_label) || 'Rival';
     return `<div class="kv"><span>Round ${r} vs ${esc(opp)}: <b style="color:${won ? 'var(--y)' : 'var(--r)'}">${won ? 'Won' : 'Lost'}</b></span><button class="chip" data-act="tour-watch" data-t="${e.tournament_id}" data-m="${esc(m.id)}" data-e="${esc(e.id)}">Watch</button></div>`;
   }).join('');
-  const final = ms.length >= 3 && e.place !== null ? `<p style="margin:6px 0 0;font-weight:800">Finished ${ord(e.place + 1)}${realCounts(tn)[e.tier] ? ' of ' + realCounts(tn)[e.tier] : ''} · ${e.points} pts · ${e.payout > 0 ? '+' + B(e.payout) + (e.status === 'settled' ? ' paid' : ' (paid when the hour ends)') : FEES.paidLive ? 'no prize' : 'free entry'}</p>` : '';
+  const final = ms.length >= 3 && e.place !== null ? `<p style="margin:6px 0 0;font-weight:800">Finished ${ord(e.place + 1)}${realCounts(tn)[e.tier] ? ' of ' + realCounts(tn)[e.tier] : ''} · ${e.points} pts · ${e.status === 'refunded' ? 'not paid out: take your entry back from the escrow' : e.payout > 0 ? '+' + P(e.payout) + (e.status === 'settled' ? ' to claim' : ' (paid out when the hour ends)') : e.paid ? 'no prize' : 'free entry'}</p>` : '';
   return `<div class="card">${head}${rows}${final}</div>`;
 }
 function tourHistOnline(tn) {
@@ -898,12 +861,113 @@ function tourHistOnline(tn) {
   if (!old.length) return '';
   return `<section class="card"><h2 style="font-size:20px">Your results</h2>${old.map(e => `<div class="kv"><span>${clock(Number(e.tournament_id))} · ${tierOf(e.tier).name} · ${esc(e.pod_name || 'Pod')}</span><b>${(e.place != null ? ord(e.place + 1) : null) ?? '–'}${e.payout > 0 ? ' · +' + fmt(e.payout) : ` · ${e.points ?? 0} pts`}</b></div>`).join('')}</section>`;
 }
+// ---------- PLS escrow: pay entries, keep track of unrecorded payments, claim winnings ----------
+const PENDING_KEY = 'brawl.pending.entries';
+const pendingAll = () => { try { return JSON.parse(localStorage.getItem(PENDING_KEY) || '[]'); } catch { return []; } };
+const pendingSet = l => { try { localStorage.setItem(PENDING_KEY, JSON.stringify(l.slice(-30))); } catch {} };
+const hex = n => '0x' + BigInt(n).toString(16);
+async function readRpc(method, params) {
+  const r = await fetch(FEES.escrow.rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }).then(r => r.json());
+  if (r.error) throw new Error(r.error.message); return r.result;
+}
+async function payProvider() {
+  let prov = await wallet.signer(S.wallet);
+  if (!prov) { const a = await wallet.connect(); if (a.toLowerCase() !== S.wallet.toLowerCase()) throw new Error(`Pick the wallet that holds ${S.wallet.slice(0, 6)}…${S.wallet.slice(-4)}.`); prov = wallet.lastProvider; }
+  const id = await prov.request({ method: 'eth_chainId' }).catch(() => null);
+  if (id && parseInt(id, 16) !== FEES.escrow.chainId) await prov.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: hex(FEES.escrow.chainId) }] });
+  return prov;
+}
+// What the escrow's refusals mean, in plain words (keyed by the contract's error codes).
+const ESCROW_ERRORS = { '0xb8d36c1b': 'Entries for this tournament are closed.', '0x49986e73': "That isn't this tier's entry price.", '0x21a9b143': 'That tier is not open.',
+  '0x5fb01790': "That isn't a tournament start time.", '0xac0292f0': 'That entry was already paid.', '0x969bf728': 'Nothing to claim or refund there.',
+  '0x560ff900': 'That pot has already been paid out.', '0x085de625': 'Too early: refunds open 24 hours after the tournament starts.' };
+async function sendTx(data, valueWei, what) {
+  const prov = await payProvider();
+  const call = { from: S.wallet, to: FEES.escrow.address, value: hex(valueWei), data };
+  // Dry run first: catches a refusal before the wallet opens, and sets gas for wallets that don't estimate it.
+  let gas;
+  try { gas = await readRpc('eth_estimateGas', [call]); }
+  catch (e) {
+    const code = (String(e.message).match(/0x[0-9a-f]{8}/i) || [])[0];
+    if (code && ESCROW_ERRORS[code.toLowerCase()]) throw new Error(ESCROW_ERRORS[code.toLowerCase()]);
+    if (/insufficient funds/i.test(e.message)) throw new Error(`Not enough PLS in your wallet for ${what} and gas.`);
+  }
+  if (gas) call.gas = hex(BigInt(gas) * 6n / 5n);
+  toast(`Confirm ${what} in your wallet…`, 8000);
+  const tx = await prov.request({ method: 'eth_sendTransaction', params: [call] });
+  toast('Waiting for PulseChain to confirm…', 20000);
+  for (let i = 0; i < 45; i++) {
+    const rc = await readRpc('eth_getTransactionReceipt', [tx]).catch(() => null);
+    if (rc) { if (rc.status !== '0x1') throw new Error(`${what[0].toUpperCase() + what.slice(1)} failed on PulseChain. No PLS was taken apart from gas.`); return tx; }
+    await new Promise(r => setTimeout(r, 2000));
+  }
+  return tx;   // not confirmed yet: the server will check it when asked
+}
+// Records a paid entry with the server. Keeps the payment in the pending list until the server accepts it.
+async function recordPaid(item) {
+  const r = await cloud.fn('tour_enter', { tier: item.tier, pod_id: item.podId, pod_name: item.podName, keys: item.keys, tx: item.tx });
+  pendingSet(pendingAll().filter(x => x.tx !== item.tx));
+  return r;
+}
+// Retries payments the server hasn't recorded yet (lost connection, slow block). Called while the tournament screen is open.
+let retrying = false;
+async function retryPending(tn) {
+  if (retrying || !cloud.signedIn()) return; retrying = true;
+  try {
+    for (const it of pendingAll().filter(x => x.start === tn.start && tn.phase === 'entry')) {
+      try { const r = await recordPaid(it); tourOn.entries[tn.start] = [...(tourOn.entries[tn.start] || []), r.entry]; toast(`${it.podName}: your payment is now recorded.`); }
+      catch (e) { if (/already been used/.test(e.message)) pendingSet(pendingAll().filter(x => x.tx !== it.tx)); }
+    }
+  } finally { retrying = false; }
+}
+const claimState = { at: 0, wei: 0n, busy: false };
+function claimLoad() {
+  if (!FEES.paidLive || !S.wallet || Date.now() - claimState.at < 30e3) return;
+  claimState.at = Date.now();
+  readRpc('eth_call', [{ to: FEES.escrow.address, data: escrow.creditData(S.wallet) }, 'latest']).then(h => { const w = BigInt(h || '0x0'); if (w !== claimState.wei) { claimState.wei = w; if (!live) render(); } }).catch(() => {});
+}
+function claimCard(tn) {
+  if (!FEES.paidLive || !S.wallet) return '';
+  claimLoad();
+  const lost = pendingAll().filter(x => x.start !== tn.start || tn.phase !== 'entry');
+  const refundable = Object.values(tourOn.entries).flat().filter(e => e.status === 'refunded' && e.paid?.tx);
+  const refundRows = [...new Map([...refundable.map(e => [Number(e.tournament_id) + ':' + e.tier, { start: Number(e.tournament_id), tier: e.tier }]), ...lost.map(x => [x.start + ':' + x.tier, { start: x.start, tier: x.tier }])]).values()];
+  if (!claimState.wei && !refundRows.length) return '';
+  return `<section class="card" style="display:flex;flex-direction:column;gap:8px"><h2 style="font-size:20px">Your PLS in the escrow</h2>
+${claimState.wei ? `<div class="kv"><span>Winnings and refunds ready to withdraw</span><b>${P(escrow.weiToPls(claimState.wei))}</b></div><button class="btn y" data-act="claim" ${claimState.busy ? 'disabled' : ''}>Claim ${P(escrow.weiToPls(claimState.wei))}</button>` : ''}
+${refundRows.map(r => { const ready = Date.now() >= r.start + 24 * 3600e3;
+  return `<div class="kv"><span>${clock(r.start)} · ${tierOf(r.tier).name}: this pot wasn't paid out, so your entry can be taken back${ready ? '' : ' from ' + new Date(r.start + 24 * 3600e3).toLocaleString()}.</span>${ready ? `<button class="chip" data-act="refund" data-s="${r.start}" data-t="${esc(r.tier)}">Take back</button>` : ''}</div>`; }).join('')}
+</section>`;
+}
+async function claimNow() {
+  claimState.busy = true; render();
+  try { await sendTx(escrow.claimData(), 0n, 'the claim'); claimState.at = 0; claimState.wei = 0n; toast('Claimed. The PLS is in your wallet.'); }
+  catch (e) { toast(e.message || 'Claim cancelled.'); }
+  claimState.busy = false; claimState.at = 0; render();
+}
+async function refundNow(start, tierId) {
+  const t = FEES.paidTiers.find(x => x.id === tierId); if (!t) return;
+  try { await sendTx(escrow.refundData(start / 1000, t.chainTier), 0n, 'the refund'); pendingSet(pendingAll().filter(x => !(x.start === start && x.tier === tierId))); claimState.at = 0; toast('Refund credited. Tap Claim to withdraw it.'); }
+  catch (e) { toast(e.message || 'Refund cancelled.'); }
+  render();
+}
+
 async function enterTourneyOnline(podId) {
   const tn = tourneyAt(), p = pods().find(x => x.id === podId), tier = tierOf(S.tier);
   if (tn.phase !== 'entry') return toast('Entries are closed. The next tournament opens at ' + clock(tn.nextStart) + '.');
   if (!p || p.f.length !== POD) return toast(`A pod needs exactly ${POD} NFTs. Edit it first.`);
   try {
-    const r = await cloud.fn('tour_enter', { tier: tier.id, pod_id: p.id, pod_name: p.name, keys: p.keys, cur: S.payWith });
+    let r;
+    if (tier.pls) {
+      // Paid tier: pay the escrow from the player's wallet first, then record the entry.
+      if (pendingAll().some(x => x.podId === p.id && x.start === tn.start)) return toast('That pod already has a payment waiting to be recorded. Keep this page open.');
+      const ref = escrow.newRef();
+      const tx = await sendTx(escrow.enterData(tn.start / 1000, tier.chainTier, ref), escrow.plsToWei(tier.pls), `the ${P(tier.pls)} entry`);
+      const item = { tx, ref, start: tn.start, tier: tier.id, podId: p.id, podName: p.name, keys: p.keys };
+      pendingSet([...pendingAll(), item]);
+      try { r = await recordPaid(item); }
+      catch (e) { throw new Error(`Paid, but not recorded yet (${e.message}). It will retry automatically while this page is open.`); }
+    } else r = await cloud.fn('tour_enter', { tier: tier.id, pod_id: p.id, pod_name: p.name, keys: p.keys });
     tourOn.entries[tn.start] = [...(tourOn.entries[tn.start] || []), r.entry]; cloudLive.countsAt = 0;
     toast(`${p.name} entered${paidLabel(r.entry.paid) ? ` in ${tier.name} (${paidLabel(r.entry.paid)})` : ''}. Matching starts at ${clock(tn.entryEnds)}.`);
     onlineRefresh();
@@ -943,7 +1007,7 @@ function podsCard(tn, entered) {
     : `<div class="card dark"><b>${fmt(fld.total)} pod${fld.total === 1 ? '' : 's'}</b> from players are in the ${clock(tn.start)} tournament${tn.phase === 'play' ? ' (playing now)' : ' (finished)'}.<br><span class="muted">Next tournament: ${opens}</span></div>`;
   return `<section class="sec"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><h2>Your pods (${list.length}/${maxPods()})</h2>${canNew && list.length ? '<button class="btn-pod" data-act="pod-new"><span class="plus">+</span>New pod</button>' : ''}</div>
 ${banner}
-${open && ready.length > 1 ? `<button class="btn y" style="width:100%" data-act="tour-enter-all" ${!canPay(tier, ready.length) ? 'disabled' : ''}>Enter all ${ready.length} pods in ${tier.name} · ${S.payWith === 'BRAWL' ? B(brawlPrice(tier) * ready.length) : P(tier.pls * ready.length)}</button>` : ''}
+${open && ready.length > 1 && !tier.pls ? `<button class="btn y" style="width:100%" data-act="tour-enter-all">Enter all ${ready.length} pods · Free</button>` : ''}
 ${list.length ? `<div class="list" style="gap:12px">${list.map(row).join('')}</div>` : (canNew ? `<button class="btn-pod big" data-act="pod-new"><span class="plus">+</span><span>Build a pod<small>Pick ${POD} NFT fighters, then enter the tournament</small></span></button>` : `<p class="card" style="margin:0">${fighters().length >= POD ? `Build a pod of ${POD} NFTs, then enter it.` : `You need at least ${POD} NFT fighters to build a pod. Register more in Roster.`}</p>`)}
 <p class="muted" style="margin:0">Enter each pod yourself while entries are open (the first hour of each 3-hour cycle). Every pod is matched with other players' pods when entries close${FEES.paidLive ? "; a pod that can't be matched is refunded" : ''}.</p></section>`;
 }
@@ -1148,7 +1212,8 @@ document.addEventListener('click', async e => {
   else if (a === 'tour-enter-all') { const tn = tourneyAt(), done = new Set((cloud.signedIn() ? (tourOn.entries[tn.start] || []).map(e => e.pod_id) : (S.tour[tn.id]?.entries || []).map(e => e.podId))); (async () => { if (!(await quoteOk())) return; for (const p of pods().filter(p => p.f.length === POD && !done.has(p.id))) { if (!canPay(tierOf(S.tier))) break; await enterTourney(p.id, true); } })(); }
   else if (a === 'price') { refreshPrice(true).then(render); }
   else if (a === 'tier') { S.tier = b.dataset.t; persist(); render(); }
-  else if (a === 'pay-with') { S.payWith = b.dataset.c; persist(); render(); }
+  else if (a === 'claim') { claimNow(); }
+  else if (a === 'refund') { refundNow(Number(b.dataset.s), b.dataset.t); }
   else if (a === 'vs-size') { vsSize = Number(b.dataset.n); vsPick = (vsPick || []).slice(0, vsSize); render(); }
   else if (a === 'vs-stake') { vsStake = b.dataset.n; render(); }
   else if (a === 'vs-pick') { if (!vsPick) vsPick = []; const k = b.dataset.k, i = vsPick.indexOf(k); if (i >= 0) vsPick.splice(i, 1); else if (vsPick.length >= vsSize) return toast(`A ${vsSize}v${vsSize} uses ${vsSize} NFT${vsSize > 1 ? 's' : ''}. Remove one first.`); else vsPick.push(k); render(); }

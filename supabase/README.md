@@ -29,3 +29,5 @@ Next: verify NFT ownership on-chain on the server, live $BRAWL price on the serv
 - Migration `tour_entries_allow_free_tier` (Dec 2026): `tour_entries.tier` also accepts `free`, for free play until launch.
 - Migration `tour_stats_players` (Dec 2026): `tour_stats(t)` returns pods and distinct players per tier.
 - Tournaments (Edge Function v6+): one Swiss-style table per tier instead of groups of 4. 3 rounds, pods paired on points, never the same wallet or the same two pods twice; computer pods fill in and aren't ranked.
+- Migration `escrow_tracking` (Dec 2026): `tournaments.chain` records on-chain settlement per tier; a unique index stops one escrow payment backing two entries.
+- Edge Function v7+: verifies PLS escrow payments and settles paid tables on-chain. Needs the secret `ESCROW_OPERATOR_KEY` once paid tiers are switched on.

@@ -1,6 +1,6 @@
 // Brawl game settings. Change numbers here to tune the game.
 export const CONFIG = {
-  version: '1.4.0',
+  version: '1.5.0',
   formula: 'Power v2',
   // WalletConnect / Reown project ID (free at dashboard.reown.com). Add your site's
   // domain to the project's allowed domains. Leave empty to use browser wallets only.
@@ -47,7 +47,7 @@ export const CONFIG = {
   ],
   heroHideCollections: ['Real Chats', 'HexToysSingleNFT', 'Pulse Ape Yacht Club'],
   // Versus: 1v1, 2v2 or 3v3. Winner takes both stakes minus the treasury cut.
-  versus: { stakes: ['free', 'bronze', 'silver', 'gold'], waitSec: [8, 30], boardMinutes: 5 },
+  versus: { stakes: ['free'], waitSec: [8, 30], boardMinutes: 5 },   // paid Versus stakes need their own escrow pots (not built yet)
   teamSize: 3,              // NFTs per pod
   podSize: 4,              // pods per group: your pod + 3 other players' pods, 3 rounds
   maxTurns: 40,
@@ -57,10 +57,13 @@ export const CONFIG = {
   // 75% prizes, 10% bought-back $BRAWL burned, 15% treasury.
   fees: {
     tiers: [
-      { id: 'bronze', name: 'Bronze', pls: 25000 },
-      { id: 'silver', name: 'Silver', pls: 50000 },
-      { id: 'gold', name: 'Gold', pls: 100000 }
+      { id: 'bronze', name: 'Bronze', pls: 25000, chainTier: 1 },
+      { id: 'silver', name: 'Silver', pls: 50000, chainTier: 2 },
+      { id: 'gold', name: 'Gold', pls: 100000, chainTier: 3 }
     ],
+    // Entries and prizes are in PLS, held by the BrawlEscrow contract (contracts/BrawlEscrow.sol).
+    // Paste its address after deploying. The prices above must match the contract's tierPrice.
+    escrow: { address: '', chainId: 369, rpc: 'https://rpc.pulsechain.com' },
     testPlsPerBrawl: 250,  // TEST price, used only until `brawl.token` and `brawl.pair` are set
     // After launch: paste the $BRAWL token and its PulseX $BRAWL/WPLS pair address.
     // The game then reads the live price from the pair at the entry stage.
@@ -69,11 +72,12 @@ export const CONFIG = {
     priceMaxMove: 0.02,    // if the price moved more than 2% since it was shown, ask the player to check again
     minLiquidityPLS: 1000000, // refuse $BRAWL-priced entries if the pool is thinner than this
     brawlDiscount: 0.10,   // paying in $BRAWL costs 10% less; the treasury covers the difference
-    split: { prizes: 0.75, burn: 0.10, treasury: 0.15 },
-    places: [0.50, 0.28, 0.14, 0.08],  // share of the prize part for 1st–4th in a group
+    // Fixed in the contract: 75% prizes, 15% treasury, 10% buyback reserve (for a future $BRAWL buy-and-burn).
+    split: { prizes: 0.75, buyback: 0.10, treasury: 0.15 },
+    places: [0.50, 0.28, 0.14, 0.08],  // share of the prize part for 1st–4th of the table (rescaled if fewer than 4 entries)
     demoPLS: 1000000,      // test PLS balance (unused while paidLive is false)
-    // Paid entries stay off until $BRAWL, the escrow contract and legal advice are in place.
-    // While false, Versus and tournaments are free, with no prizes, burn or balances shown.
+    // Paid PLS tournaments stay off until the escrow is deployed, its address is set above,
+    // the server has its operator key, and you have legal advice. While false, everything is free.
     paidLive: false
   },
   // Every fight needs at least one PulseChain NFT.
@@ -95,9 +99,7 @@ export const CONFIG = {
   cacheHours: 24
 };
 
-// Free play until launch: one free tournament tier and free Versus only.
-if (!CONFIG.fees.paidLive) {
-  CONFIG.fees.paidTiers = CONFIG.fees.tiers;
-  CONFIG.fees.tiers = [{ id: 'free', name: 'Free', pls: 0 }];
-  CONFIG.versus.stakes = ['free'];
-}
+// Free tier always exists. Paid PLS tiers join it only once paidLive is on and the escrow is set.
+CONFIG.fees.paidLive = !!(CONFIG.fees.paidLive && CONFIG.fees.escrow.address);
+CONFIG.fees.paidTiers = CONFIG.fees.tiers;
+CONFIG.fees.tiers = [{ id: 'free', name: 'Free', pls: 0 }, ...(CONFIG.fees.paidLive ? CONFIG.fees.paidTiers : [])];

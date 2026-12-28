@@ -1,0 +1,131 @@
+// Runs the real Edge Function code (index.ts) against BrawlEscrow on ganache, with an in-memory database.
+import ganache from 'ganache';
+import * as accounts from 'viem/accounts';
+import { ethers } from 'ethers';
+import esbuild from 'esbuild';
+import fs from 'fs';
+import * as E from '../../js/escrow.js';
+import { DB } from './fake-supabase.mjs';
+const here = p => new URL(p, import.meta.url).pathname;
+
+let pass = 0, fail = 0;
+const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL:', m); } };
+
+// Fake clock: 20 minutes into a tournament's entry window. The chain starts at the same time.
+const CYCLE = 3 * 3600e3, H = 3600e3;
+let NOW, START; const realNow = Date.now;
+
+const KEYS = [...Array(8)].map((_, i) => '0x' + (i + 11).toString(16).padStart(64, '0'));
+const [ownerK, opK, treasuryK, buybackK, p1K, p2K, p3K] = KEYS;
+const server = ganache.server({ logging: { quiet: true }, chain: { chainId: 369, hardfork: 'shanghai' }, wallet: { accounts: KEYS.map(k => ({ secretKey: k, balance: '0x' + (10n ** 30n).toString(16) })) } });
+await server.listen(8548);
+const RPC = 'http://127.0.0.1:8548';
+const prov = new ethers.JsonRpcProvider(RPC, undefined, { cacheTimeout: -1 });
+const rpc = async (m, p = []) => { const r = await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: m, params: p }) }).then(r => r.json()); if (r.error) throw new Error(r.error.message); return r.result; };
+const setChainTime = async ms => { const now = Number((await rpc('eth_getBlockByNumber', ['latest', false])).timestamp); const d = Math.floor(ms / 1000) - now; if (d > 0) await rpc('evm_increaseTime', ['0x' + d.toString(16)]); await rpc('evm_mine'); };
+const addr = k => accounts.privateKeyToAccount(k).address;
+
+const { abi, bytecode } = JSON.parse(fs.readFileSync('BrawlEscrow.json', 'utf8'));
+const price = [25_000, 50_000, 100_000].map(E.plsToWei);
+const esc = await new ethers.ContractFactory(abi, bytecode, new ethers.Wallet(ownerK, prov)).deploy(addr(opK), addr(treasuryK), addr(buybackK), price);
+await esc.waitForDeployment();
+const ESCROW = await esc.getAddress();
+// Line both clocks up: 20 minutes into the next tournament's entry window.
+{ const chainNow = Number((await rpc('eth_getBlockByNumber', ['latest', false])).timestamp) * 1000;
+  START = Math.ceil(chainNow / CYCLE) * CYCLE + CYCLE; NOW = START + 20 * 60e3;
+  await setChainTime(NOW); globalThis.__now = () => NOW; }
+
+// Bundle the server with the fake database, node's viem, and a config with paid tiers on.
+const FN = here('../../supabase/functions/brawl');
+await esbuild.build({ entryPoints: [FN + '/index.ts'], bundle: true, format: 'esm', platform: 'node', outfile: here('./server.bundle.mjs'), logLevel: 'error',
+  plugins: [{ name: 'alias', setup(b) {
+    b.onResolve({ filter: /^npm:@supabase\/supabase-js/ }, () => ({ path: here('./fake-supabase.mjs'), external: true }));
+    b.onResolve({ filter: /^npm:viem@[^/]+\/accounts$/ }, () => ({ path: here('./node_modules/viem/_esm/accounts/index.js') }));
+    b.onResolve({ filter: /^npm:viem@[^/]+$/ }, () => ({ path: here('./node_modules/viem/_esm/index.js') }));
+    b.onLoad({ filter: /index\.ts$/ }, a => ({ loader: 'ts', contents: fs.readFileSync(a.path, 'utf8').replaceAll('Date.now()', 'globalThis.__now()') }));
+    b.onLoad({ filter: /config\.js$/ }, a => ({ loader: 'js', contents: fs.readFileSync(a.path, 'utf8')
+      .replace("escrow: { address: '', chainId: 369, rpc: 'https://rpc.pulsechain.com' }", `escrow: { address: '${ESCROW}', chainId: 369, rpc: '${RPC}' }`)
+      .replace('paidLive: false', 'paidLive: true') }));
+  } }] });
+let handler; globalThis.Deno = { env: { get: k => ({ ESCROW_OPERATOR_KEY: opK })[k] }, serve: h => { handler = h; } };
+await import('./server.bundle.mjs?' + realNow());
+const call = async (tok, body) => { const r = await handler(new Request('http://x/', { method: 'POST', headers: tok ? { authorization: 'Bearer ' + tok } : {}, body: JSON.stringify(body) })); return { status: r.status, ...(await r.json()) }; };
+
+// Players: profile wallet + 6 registered fighters each
+const players = [p1K, p2K, p3K].map((k, i) => ({ k, tok: 'tok' + i, id: 'u' + i, wallet: addr(k).toLowerCase() }));
+for (const p of players) {
+  DB.users[p.tok] = { id: p.id };
+  DB.tables.profiles = [...(DB.tables.profiles || []), { id: p.id, wallet: p.wallet }];
+  for (let j = 0; j < 9; j++) {
+    const key = `0xf886f928e317cfd4085137a7a755c23d87f81908:${p.id.slice(1)}${j}${j}7`;
+    DB.tables.fighters = [...(DB.tables.fighters || []), { owner: p.id, key, contract: '0xf886f928e317cfd4085137a7a755c23d87f81908', token_id: key.split(':')[1], level: 1, xp: 0,
+      data: { key, contract: '0xf886f928e317cfd4085137a7a755c23d87f81908', tokenId: key.split(':')[1], name: 'Punk ' + key.split(':')[1], collection: 'Pulse Punks', cls: 'Warrior', images: [], traits: [] } }];
+  }
+}
+const keysOf = (p, pod) => DB.tables.fighters.filter(f => f.owner === p.id).slice(pod * 3, pod * 3 + 3).map(f => f.key);
+const pay = async (p, tier, ref, value) => { try { await prov.call({ from: addr(p.k), to: ESCROW, data: E.enterData(START / 1000, tier, ref), value }); } catch (e) { const d = e.data || e.info?.error?.data?.result || e.info?.error?.data; console.log('pay would revert:', d, (await rpc('eth_getBlockByNumber', ['latest', false])).timestamp, START / 1000); } const tx = await new ethers.Wallet(p.k, prov).sendTransaction({ to: ESCROW, data: E.enterData(START / 1000, tier, ref), value, gasLimit: 300000 }); return (await tx.wait()).hash; };
+const enter = (p, pod, tier, tx) => call(p.tok, { action: 'tour_enter', tier, pod_id: 'pod' + pod, pod_name: `${p.id}-pod${pod}`, keys: keysOf(p, pod), tx });
+
+// --- entering ---
+const fr = await enter(players[0], 1, 'free');
+console.log('free entry ->', JSON.stringify(fr).slice(0,300)); console.log('data', E.enterData(START / 1000, 1, E.newRef()).slice(0,20)); ok(fr.status === 200 && fr.entry.paid === null, 'free entry still works with paid tiers live');
+ok((await enter(players[0], 0, 'bronze', undefined)).error === 'Missing payment transaction.', 'paid entry needs a payment');
+const tA = await pay(players[0], 1, E.newRef(), price[0]);
+const eA = await enter(players[0], 0, 'bronze', tA);
+ok(eA.status === 200 && eA.entry.paid.tx === tA.toLowerCase() && eA.entry.paid.amt === 25000, 'bronze entry recorded with its payment');
+const reuse = await call(players[0].tok, { action: 'tour_enter', tier: 'bronze', pod_id: 'podX', pod_name: 'x', keys: keysOf(players[0], 1).slice(0, 3), tx: tA });
+ok(/already/.test(reuse.error || ''), 'a payment cannot back a second entry: ' + reuse.error);
+const tWrongTier = await pay(players[1], 2, E.newRef(), price[1]);
+ok(/different tournament, tier or wallet/.test((await enter(players[1], 0, 'bronze', tWrongTier)).error || ''), 'silver payment refused for bronze');
+const tOther = await pay(players[1], 1, E.newRef(), price[0]);
+ok(/different tournament, tier or wallet/.test((await enter(players[2], 0, 'bronze', tOther)).error || ''), "another player's payment refused");
+const eB = await enter(players[1], 0, 'bronze', tOther);
+ok(eB.status === 200, 'player 2 bronze entry');
+const tC = await pay(players[2], 1, E.newRef(), price[0]);
+ok((await enter(players[2], 0, 'bronze', tC)).status === 200, 'player 3 bronze entry');
+const tD = await pay(players[2], 1, E.newRef(), price[0]);
+ok((await enter(players[2], 1, 'bronze', tD)).status === 200, 'player 3 second bronze pod');
+ok((await enter(players[1], 1, 'silver', tWrongTier)).status === 200, 'player 2 silver entry with the silver payment');
+
+// Gold: a player pays but the entry is never recorded (lost connection) -> table must not settle
+const tLost = await pay(players[0], 3, E.newRef(), price[2]);
+const tG = await pay(players[1], 3, E.newRef(), price[2]);
+{ const r = await enter(players[1], 2, 'gold', tG); console.log('gold ->', JSON.stringify(r).slice(0,200)); ok(r.status === 200, 'gold entry (one recorded, one lost)'); }
+
+// --- grouping: after entries close ---
+NOW = START + H + 60e3; await setChainTime(NOW);
+const g1 = await call(null, { action: 'tick' }); console.log('tick1', JSON.stringify(g1), JSON.stringify(DB.tables.tournaments));
+ok(Object.keys(g1.done).some(k => k.startsWith('grouped:')), 'tick groups the tournament');
+const bronze = DB.tables.tour_entries.filter(e => e.tier === 'bronze').sort((a, b) => a.place - b.place);
+const exp = 25000 * 4 * 0.75;
+ok(bronze[0].payout === Math.round(exp * 0.50) && bronze[3].payout === Math.round(exp * 0.08), 'bronze payouts shown in PLS: ' + bronze.map(e => e.payout));
+const silver = DB.tables.tour_entries.find(e => e.tier === 'silver');
+ok(silver.payout === 50000 * 0.75, 'single silver entry shows the whole 75%');
+ok(DB.tables.matches.filter(m => m.a_owner && m.a_owner === m.b_owner).length === 0, 'no same-wallet fights');
+
+// --- settling: after the play hour ---
+NOW = START + 2 * H + 60e3; await setChainTime(NOW);
+const s1 = await call(null, { action: 'tick' });
+const tour = DB.tables.tournaments.find(t => Number(t.id) === START);
+ok(tour.chain.bronze?.done && tour.chain.silver?.done, 'bronze and silver settled on-chain: ' + JSON.stringify(tour.chain).slice(0, 200));
+ok(tour.chain.gold?.refund, 'gold left for refunds (escrow and server disagree)');
+ok(tour.status === 'settled', 'tournament marked settled');
+ok(DB.tables.tour_entries.filter(e => e.tier === 'gold').every(e => e.status === 'refunded' && e.payout === 0), 'gold entries marked refunded');
+const credit = async a => BigInt(await rpc('eth_call', [{ to: ESCROW, data: E.creditData(a) }, 'latest']));
+const winner = DB.tables.profiles.find(p => p.id === bronze[0].owner).wallet;
+const ownBronze = DB.tables.tour_entries.filter(e => e.tier === 'bronze' && e.owner === bronze[0].owner);
+const expCredit = ownBronze.reduce((a, e) => a + BigInt(e.payout), 0n) * 10n ** 18n;
+ok((await credit(winner)) >= expCredit - 10n ** 18n, 'bronze winner credited on-chain matches the shown payout');
+ok(E.weiToPls(await credit(addr(treasuryK))) === (25000 * 4 + 50000) * 0.15, 'treasury credited 15% of bronze + silver');
+ok(DB.rpcs.some(([n, a]) => n === 'eco_add' && a.p_burned === 25000 * 4 * 0.10), 'buyback reserve recorded');
+const s2 = await call(null, { action: 'tick' });
+ok(JSON.stringify(s2.done) === '{}', 'next tick has nothing left to do');
+
+// Gold refunds come from the contract after 24 hours
+await setChainTime(START + 24 * H + 120e3);
+for (const k of [p1K, p2K]) await (await new ethers.Wallet(k, prov).sendTransaction({ to: ESCROW, data: E.refundData(START / 1000, 3), gasLimit: 200000 })).wait();
+ok((await credit(addr(p1K))) >= price[2], 'the lost gold payment can be refunded');
+
+console.log(`${pass} passed, ${fail} failed`);
+await server.close();
+process.exit(fail ? 1 : 0);
