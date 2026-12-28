@@ -9,10 +9,12 @@ pragma solidity 0.8.24;
 /// - A player's first pod in a pot costs the tier price; each extra pod costs 10% more than the
 ///   one before (2nd +10%, 3rd +20%, ...). The extra goes to the treasury.
 /// - Of every pod's base price, 85% is the pod's 3 fight stakes, 10% goes to the treasury and
-///   5% to the $BRAWL launch pool. Each fight's winner takes both stakes; a stake against a
-///   computer pod is returned. The operator reports each entry's winnings, which must add up to
-///   85% of the base entries (less at most a few wei of rounding, which goes to the treasury),
-///   and no entry can get more than 1.7x its base price (3 wins).
+///   5% to the $BRAWL launch pool. Each fight's winner takes both stakes. The operator reports
+///   each entry's winnings, which must add up to 85% of the base price of the pods that played
+///   (less at most a few wei of rounding, which goes to the treasury), and no entry can get more
+///   than 1.7x its base price (3 wins).
+/// - A pod that sits out (no opponent: an odd number of pods, or one wallet holding most of
+///   them) gets back exactly what was paid for it, extra-pod charge included.
 /// - If a pot isn't settled within 24 hours of the tournament start, every player can
 ///   take back what they paid. Nobody can withdraw a pot any other way, the owner included.
 /// - Winnings are credited and withdrawn with claim(), so one failing wallet can't block others.
@@ -46,12 +48,14 @@ contract BrawlEscrow {
     mapping(bytes32 => mapping(bytes32 => address)) public entrantOf; // potId => entry ref => player
     mapping(bytes32 => mapping(address => uint256)) public paidBy;    // potId => player => PLS paid
     mapping(bytes32 => mapping(address => uint32)) public podsBy;     // potId => player => pods entered
+    mapping(bytes32 => mapping(bytes32 => uint256)) public paidFor;   // potId => entry ref => PLS paid for that pod
     mapping(address => uint256) public credit;                   // claimable PLS
 
     uint256 private locked = 1;
 
     event Entered(uint64 indexed start, uint8 indexed tier, bytes32 indexed ref, address player, uint256 amount);
     event Settled(uint64 indexed start, uint8 indexed tier, uint256 winnings, uint256 treasuryCut, uint256 launchPoolCut);
+    event SatOut(uint64 indexed start, uint8 indexed tier, bytes32 indexed ref, address player, uint256 amount);
     event Refunded(uint64 indexed start, uint8 indexed tier, address indexed player, uint256 amount);
     event Claimed(address indexed to, uint256 amount);
     event TierPrice(uint8 indexed tier, uint128 price);
@@ -105,6 +109,7 @@ contract BrawlEscrow {
         entrantOf[id][ref] = msg.sender;
         podsBy[id][msg.sender] += 1;
         paidBy[id][msg.sender] += msg.value;
+        paidFor[id][ref] = msg.value;
         p.total += uint128(msg.value);
         p.entries += 1;
         emit Entered(start, tier, ref, msg.sender, msg.value);
@@ -133,11 +138,39 @@ contract BrawlEscrow {
         emit Claimed(msg.sender, amt);
     }
 
+    // Pods that sat out (no opponent, or never registered as a pod) get back exactly what was paid for them.
+    function _refundOut(bytes32 id, uint64 start, uint8 tier, bytes32[] calldata out) private returns (uint256 outPaid) {
+        for (uint256 i = 0; i < out.length; i++) {
+            address who = entrantOf[id][out[i]];
+            if (who == address(0) || (i > 0 && out[i] <= out[i - 1])) revert BadRanking();   // known, sorted, no repeats
+            uint256 a = paidFor[id][out[i]];
+            credit[who] += a;
+            outPaid += a;
+            emit SatOut(start, tier, out[i], who, a);
+        }
+    }
+
+    // Credits each played entry's winnings: known entries, at most `cap` each, `refs` sorted (so no
+    // repeats) and none of them a pod that sat out (both lists are sorted, so one pass checks this).
+    function _payWinners(bytes32 id, uint256 cap, bytes32[] calldata refs, uint256[] calldata amounts, bytes32[] calldata out) private returns (uint256 paid) {
+        uint256 k;
+        for (uint256 i = 0; i < refs.length; i++) {
+            address who = entrantOf[id][refs[i]];
+            if (who == address(0) || amounts[i] > cap || (i > 0 && refs[i] <= refs[i - 1])) revert BadRanking();
+            while (k < out.length && out[k] < refs[i]) k++;
+            if (k < out.length && out[k] == refs[i]) revert BadRanking();
+            credit[who] += amounts[i];
+            paid += amounts[i];
+        }
+    }
+
     // ---------- game server ----------
 
-    /// @notice Pay out a pot. `refs` and `amounts` give each entry's fight winnings (entries that
-    /// won nothing can be left out). The amounts must add up to exactly 90% of the base entries.
-    function settle(uint64 start, uint8 tier, bytes32[] calldata refs, uint256[] calldata amounts) external nonReentrant {
+    /// @notice Pay out a pot. `refs` and `amounts` give each played entry's fight winnings, with
+    /// `refs` in ascending order (entries that won nothing can be left out). The amounts must add
+    /// up to 85% of the played pods' base price, less rounding. `out` (ascending) lists the pods
+    /// that sat out; each gets back exactly what was paid for it.
+    function settle(uint64 start, uint8 tier, bytes32[] calldata refs, uint256[] calldata amounts, bytes32[] calldata out) external nonReentrant {
         if (msg.sender != operator) revert NotOperator();
         bytes32 id = potId(start, tier);
         Pot storage p = pots[id];
@@ -145,24 +178,22 @@ contract BrawlEscrow {
         if (p.settled) revert AlreadySettled();
         if (block.timestamp < uint256(start) + ENTRY_WINDOW) revert TooEarly();
         if (block.timestamp >= uint256(start) + SETTLE_WINDOW) revert TooLate();
-        if (refs.length != amounts.length || refs.length > p.entries) revert BadRanking();
+        if (refs.length != amounts.length || refs.length + out.length > p.entries) revert BadRanking();
         p.settled = true;
 
-        uint256 base = uint256(p.price) * p.entries;
+        uint256 outPaid = _refundOut(id, start, tier, out);
+        uint256 paid = _payWinners(id, uint256(p.price) * MAX_WIN_BPS / BPS, refs, amounts, out);
+        _houseShares(start, tier, uint256(p.price) * (uint256(p.entries) - out.length), uint256(p.entries) - out.length, uint256(p.total) - outPaid, paid);
+    }
+
+    // Checks the winnings against 85% of the played pods' base price and credits the house shares.
+    // `kept` is what the pot holds after the sat-out refunds.
+    function _houseShares(uint64 start, uint8 tier, uint256 base, uint256 played, uint256 kept, uint256 paid) private {
         uint256 stakes = base * STAKES_BPS / BPS;
-        uint256 cap = uint256(p.price) * MAX_WIN_BPS / BPS;
-        uint256 paid;
-        for (uint256 i = 0; i < refs.length; i++) {
-            address who = entrantOf[id][refs[i]];
-            if (who == address(0) || amounts[i] > cap) revert BadRanking();
-            for (uint256 j = 0; j < i; j++) if (refs[j] == refs[i]) revert BadRanking();
-            credit[who] += amounts[i];
-            paid += amounts[i];
-        }
         // 85% doesn't always split into whole-wei stakes: allow up to 1 wei short per stake.
-        if (paid > stakes || stakes - paid > uint256(p.entries) * ROUNDS) revert BadRanking();
+        if (paid > stakes || stakes - paid > played * ROUNDS) revert BadRanking();
         uint256 poolCut = base * LAUNCH_POOL_BPS / BPS;
-        uint256 treasuryCut = uint256(p.total) - paid - poolCut;   // 10% + extra-pod charges + rounding
+        uint256 treasuryCut = kept - paid - poolCut;   // 10% + extra-pod charges + rounding
         credit[launchPool] += poolCut;
         credit[treasury] += treasuryCut;
         emit Settled(start, tier, paid, treasuryCut, poolCut);

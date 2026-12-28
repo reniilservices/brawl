@@ -3,7 +3,7 @@
 
 export const ESCROW_ABI = [
   { type: 'function', name: 'enter', stateMutability: 'payable', inputs: [{ name: 'start', type: 'uint64' }, { name: 'tier', type: 'uint8' }, { name: 'ref', type: 'bytes32' }], outputs: [] },
-  { type: 'function', name: 'settle', stateMutability: 'nonpayable', inputs: [{ name: 'start', type: 'uint64' }, { name: 'tier', type: 'uint8' }, { name: 'refs', type: 'bytes32[]' }, { name: 'amounts', type: 'uint256[]' }], outputs: [] },
+  { type: 'function', name: 'settle', stateMutability: 'nonpayable', inputs: [{ name: 'start', type: 'uint64' }, { name: 'tier', type: 'uint8' }, { name: 'refs', type: 'bytes32[]' }, { name: 'amounts', type: 'uint256[]' }, { name: 'out', type: 'bytes32[]' }], outputs: [] },
   { type: 'function', name: 'nextPrice', stateMutability: 'view', inputs: [{ name: 'start', type: 'uint64' }, { name: 'tier', type: 'uint8' }, { name: 'player', type: 'address' }], outputs: [{ type: 'uint256' }] },
   { type: 'function', name: 'refund', stateMutability: 'nonpayable', inputs: [{ name: 'start', type: 'uint64' }, { name: 'tier', type: 'uint8' }], outputs: [] },
   { type: 'function', name: 'claim', stateMutability: 'nonpayable', inputs: [], outputs: [] },
@@ -65,10 +65,20 @@ export function makeEscrow({ viem, accounts, rpc, address, chainId = 369, key = 
     },
     async price(tier) { return await pub.readContract({ address, abi: ESCROW_ABI, functionName: 'tierPrice', args: [tier] }); },
     async nextPrice(start, tier, player) { return await pub.readContract({ address, abi: ESCROW_ABI, functionName: 'nextPrice', args: [BigInt(start), tier, player] }); },
-    // Sends settle() with each entry's winnings (wei); waits up to `waitMs`. Returns { hash, mined, ok }.
-    async settle(start, tier, refs, amounts, waitMs = 45000) {
+    // Every entry paid into a pot, from the contract's Entered events: [{ ref, player, amount }].
+    async entries(start, tier) {
+      const latest = await pub.getBlockNumber(), age = BigInt(Math.max(0, Math.floor(Date.now() / 1000) - Number(start)));
+      const fromBlock = latest > age / 9n + 2000n ? latest - age / 9n - 2000n : 0n;   // PulseChain makes a block every ~10s
+      const logs = await pub.getLogs({ address, event: ESCROW_ABI.find(x => x.type === 'event' && x.name === 'Entered'), args: { start: BigInt(start), tier }, fromBlock, toBlock: 'latest' });
+      return logs.map(l => ({ ref: l.args.ref, player: lower(l.args.player), amount: l.args.amount }));
+    },
+    // Sends settle(): each played entry's winnings (wei, refs sorted) and the pods that sat out (sorted).
+    // Waits up to `waitMs`. Returns { hash, mined, ok }.
+    async settle(start, tier, refs, amounts, out = [], waitMs = 45000) {
       if (!wallet) throw new Error('Escrow operator key is not set.');
-      const hash = await wallet.writeContract({ address, abi: ESCROW_ABI, functionName: 'settle', args: [BigInt(start), tier, refs, amounts.map(a => BigInt(a))] });
+      const order = refs.map((r, i) => [r, BigInt(amounts[i])]).sort((a, b) => (BigInt(a[0]) < BigInt(b[0]) ? -1 : 1));
+      const outSorted = [...out].sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1));
+      const hash = await wallet.writeContract({ address, abi: ESCROW_ABI, functionName: 'settle', args: [BigInt(start), tier, order.map(x => x[0]), order.map(x => x[1]), outSorted] });
       try { const rc = await pub.waitForTransactionReceipt({ hash, timeout: waitMs }); return { hash, mined: true, ok: rc.status === 'success' }; }
       catch { return { hash, mined: false, ok: false }; }
     }

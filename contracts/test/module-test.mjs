@@ -68,11 +68,13 @@ await throwsMsg(S.verifyEntry((await other.wait()).hash, { start, tier: 1, playe
 const pot = await S.pot(start, 1);
 ok(pot.entries === 2 && pot.total === price[0] * 2n && !pot.settled, 'pot read');
 ok(await S.price(3) === price[2], 'tier price read');
+{ const list = await S.entries(start, 1);
+  ok(list.length === 2 && list.every(x => x.amount === price[0]) && new Set(list.map(x => x.ref)).size === 2, 'server lists every entry in a pot from the chain'); }
 
 // Settle after the entry window, as the server does
 await rpc('evm_increaseTime', ['0x' + (start + 3600 + 600 - await now()).toString(16)]); await rpc('evm_mine');
 const stake = price[0] * 85n / 100n / 3n;
-const st = await S.settle(start, 1, [r2, r1], [stake * 4n, stake * 2n], 20000);
+const st = await S.settle(start, 1, [r2, r1], [stake * 4n, stake * 2n], [], 20000);   // the helper sorts refs for the contract
 ok(st.mined && st.ok, 'settle mined');
 ok((await S.pot(start, 1)).settled, 'pot marked settled');
 const credit = async a => BigInt(await rpc('eth_call', [{ to: address, data: E.creditData(a) }, 'latest']));
@@ -80,7 +82,7 @@ ok(await credit(addrOf(p2K)) === stake * 4n, 'winner of both fights gets 4 stake
 ok(await credit(addrOf(p1K)) === stake * 2n, 'the other pod gets 2 stakes (about 14,167 PLS)');
 ok(Math.abs(E.weiToPls(await credit(addrOf(treasuryK))) - 5000) < 1e-12, 'treasury 10% of 50K = 5,000 PLS (+ a few wei rounding)');
 ok(E.weiToPls(await credit(addrOf(poolK))) === 2500, 'launch pool 5% of 50K = 2,500 PLS');
-const st2 = await S.settle(start, 1, [r2, r1], [stake * 4n, stake * 2n], 20000).catch(e => ({ err: e.message }));
+const st2 = await S.settle(start, 1, [r2, r1], [stake * 4n, stake * 2n], [], 20000).catch(e => ({ err: e.message }));
 ok(st2.err || !st2.ok, 'settling twice fails');
 
 // Game-side reads and the claim call

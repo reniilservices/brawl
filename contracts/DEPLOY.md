@@ -11,7 +11,8 @@ Paid tiers stay off until every step below is done. Until then the game is free 
   The extra goes to the treasury.
 - Of each pod's base price, 85% becomes its 3 fight stakes, one per round (about 7,083 PLS each in Bronze);
   10% goes to the treasury and 5% to the $BRAWL launch pool.
-- Each fight's winner takes both pods' stakes (about 14,167 PLS in Bronze). Against a computer pod, the stake comes back.
+- Each fight's winner takes both pods' stakes (about 14,167 PLS in Bronze). Every fight is between two players' pods.
+- A pod with no opponent (an odd number of pods: the last one entered; or one wallet holding more pods than everyone else together: its latest pods) sits out and gets back exactly what it paid, extra-pod charge included. So does any payment that never became a registered pod. Both are refunded in the same payout transaction.
 - The server reports each entry's winnings. They must add up to 85% of the base entries (85% doesn't always
   split into whole wei, so up to 1 wei per stake may be left over; it goes to the treasury), and no entry can
   get more than 1.7x its price (3 wins), or the contract refuses the payout.

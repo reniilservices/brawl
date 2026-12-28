@@ -166,56 +166,56 @@ async function tourEnter(uid: string, b: any) {
   return must(await db.from('tour_entries').insert({ tournament_id: id, tier: t.id, owner: uid, pod_id: b.pod_id, pod_name: b.pod_name, snap, power: power(snap), paid, rate }).select().single());
 }
 
-function botPod(like: any[], seed: string, n = 0) {
-  let x = 0; for (const c of seed) x = (x * 31 + c.charCodeAt(0)) >>> 0;
-  const R = () => ((x = (x * 1664525 + 1013904223) >>> 0) / 2 ** 32);
-  const name = BOTS[(Math.floor(R() * BOTS.length) + n * 3) % BOTS.length];
-  return { label: name, snap: like.map((m, i) => { const k = 0.94 + R() * 0.1, s: any = {}; STATS.forEach((st: string) => (s[st] = Math.round(m.s[st] * k))); s.power = STATS.reduce((a: number, st: string) => a + s[st], 0);
-    return { f: { key: `bot:${seed}:${i}`, name: `${name} #${100 + Math.floor(R() * 900)}`, collection: 'Rival pod', cls: m.f.cls, skill: m.f.skill, level: m.f.level, dna: '' }, s, owner: null }; }) };
+
+// Decides which pods sit out, before round 1, so every fight is between two players' pods.
+// A pod sits out only when it can't be paired: an odd number of pods (the last pod entered sits
+// out), or one wallet holding more pods than everyone else together (its latest pods sit out).
+// Paid pods that sit out get back exactly what they paid (see chainSettle).
+function sitOuts(pods: any[]): any[] {
+  const play = [...pods].sort((a, b) => Date.parse(a.entry.created_at) - Date.parse(b.entry.created_at) || String(a.entry.id).localeCompare(String(b.entry.id)));
+  const out: any[] = [];
+  for (;;) {
+    if (play.length < 2 || new Set(play.map(p => p.owner)).size < 2) { out.push(...play.splice(0)); break; }
+    const n = new Map<string, number>(); play.forEach(p => n.set(p.owner, (n.get(p.owner) || 0) + 1));
+    const [top, most] = [...n].sort((a, b) => b[1] - a[1])[0];
+    if (most > play.length - most) { out.push(play.splice(play.map(p => p.owner).lastIndexOf(top), 1)[0]); continue; }
+    if (play.length % 2) { out.push(play.pop()); continue; }
+    break;
+  }
+  return out;
 }
 
-// Pairs one round. Round 1: the top half by power meets the bottom half, so stronger pods get their
-// edge. Later rounds: pods with similar records meet. Never two pods of one wallet. A real opponent is
-// always preferred: first with no repeat meetings, then allowing a rematch; a computer pod only when the
-// numbers leave no other way (an odd count, or one wallet holding most of the pods).
-function pairRound(order: any[], r: number, bot: (a: any) => any): [any, any][] {
+// Pairs one round; never two pods of one wallet, never a computer pod (sitOuts makes that possible).
+// Round 1: the top half by power meets the bottom half, so stronger pods get their edge.
+// Later rounds: pods with similar records meet, avoiding repeat meetings where possible.
+function pairRound(order: any[], r: number, prev: [any, any][] | null): [any, any][] {
   const pos = new Map(order.map((p, i) => [p, i]));
-  const half = Math.ceil(order.length / 2);
+  const half = order.length / 2;
   const pref = (a: any, b: any) => r === 0 ? Math.abs(pos.get(b)! - (pos.get(a)! + half)) : pos.get(b)! - pos.get(a)!;
-  const match = (list: any[], rematch: boolean): [any, any][] | null => {
+  const match = (rematch: boolean): [any, any][] | null => {
     let steps = 0; const used = new Set<any>(), out: [any, any][] = [];
     const go = (): boolean => {
       if (++steps > 20000) return false;
-      const a = list.find(p => !used.has(p)); if (!a) return true;
+      const a = order.find(p => !used.has(p)); if (!a) return true;
       used.add(a);
-      const cands = list.filter(b => !used.has(b) && b.owner !== a.owner && (rematch || !a.met.has(b.entry.id))).sort((x, y) => pref(a, x) - pref(a, y));
+      const cands = order.filter(b => !used.has(b) && b.owner !== a.owner && (rematch || !a.met.has(b.entry.id))).sort((x, y) => pref(a, x) - pref(a, y));
       for (const b of cands) { used.add(b); out.push([a, b]); if (go()) return true; out.pop(); used.delete(b); }
       used.delete(a); return false;
     };
     return go() ? out : null;
   };
-  // Odd count: one pod meets a computer pod: the lowest-placed one that hasn't yet, where the rest still pair up.
-  const byes = order.length % 2 ? [...order].reverse().sort((a, b) => (a.bots || 0) - (b.bots || 0)) : [null];
-  for (const rematch of [false, true]) {
-    for (const bye of byes.slice(0, 8)) {
-      const m = match(order.filter(p => p !== bye), rematch);
-      if (m) return bye ? [...m, [bye, bot(bye)]] : m;
-    }
-  }
-  // No full pairing exists (one wallet holds most pods): pair whoever can, computer pods for the rest.
-  const free = [...order], pairs: [any, any][] = [];
-  while (free.length) {
-    const a = free.shift();
-    const k = free.findIndex(b => b.owner !== a.owner);
-    pairs.push(k >= 0 ? [a, free.splice(k, 1)[0]] : [a, bot(a)]);
-  }
-  return pairs;
+  const m = match(false) || match(true);
+  if (m) return m;
+  if (prev) return prev.map(([a, b]) => [a, b]);          // a round-1 pairing is always valid again
+  // Guaranteed pairing: group pods by wallet (largest first) and pair position i with i + n/2.
+  const n = new Map<string, number>(); order.forEach(p => n.set(p.owner, (n.get(p.owner) || 0) + 1));
+  const byWallet = [...order].sort((a, b) => n.get(b.owner)! - n.get(a.owner)! || String(a.owner).localeCompare(String(b.owner)));
+  return byWallet.slice(0, half).map((a, i) => [a, byWallet[i + half]] as [any, any]);
 }
 
-// One table per tier: every pod from every player is ranked together (paid tiers: each fight is its own pot). Each of the 3 rounds
-// pairs pods on similar points (Swiss style), never two pods from the same wallet and never
-// the same two pods twice. A pod with no valid opponent meets a computer pod of similar power
-// (computer pods are not ranked).
+// One table per tier: every pod from every player is ranked together (paid tiers: each fight is its
+// own pot). Pods that can't be paired sit out first (sitOuts); then 3 rounds, Swiss style (pairRound):
+// only players' pods, never two from the same wallet, repeat meetings only when unavoidable.
 async function groupTournament(id: number) {
   const claimed = must(await db.from('tournaments').update({ status: 'grouped', grouped_at: new Date().toISOString() }).eq('id', id).eq('status', 'open').select()) as any[];
   if (!claimed.length) return 0;
@@ -224,31 +224,31 @@ async function groupTournament(id: number) {
   for (const t of F.tiers) {
     const list = entries.filter(e => e.tier === t.id);
     if (!list.length) continue;
-    const pods = list.map(e => ({ entry: e, label: e.pod_name || 'Pod', snap: e.snap, owner: e.owner, pts: 0, wins: 0, stakes: 0, met: new Set<string>() }));
-    const rows: any[] = []; let botN = 0;
+    const all = list.map(e => ({ entry: e, label: e.pod_name || 'Pod', snap: e.snap, owner: e.owner, pts: 0, wins: 0, stakes: 0, met: new Set<string>() }));
+    const benched = sitOuts(all);
+    for (const p of benched) must(await db.from('tour_entries').update({ group_no: 0, points: 0, place: null, payout: 0, status: 'out' }).eq('id', p.entry.id));
+    const pods = all.filter(p => !benched.includes(p));
+    if (!pods.length) continue;
+    const rows: any[] = []; let prev: [any, any][] | null = null;
     for (let r = 0; r < 3; r++) {
       const order = [...pods].sort((a, b) => b.pts - a.pts || b.wins - a.wins || power(b.snap) - power(a.snap));
-      const bot = (a: any) => { const bp = botPod(a.snap, `${id}:${t.id}:${r}:${a.entry.id}`, botN++); a.bots = (a.bots || 0) + 1;
-        return { entry: null, label: bp.label, snap: bp.snap, owner: null, pts: 0, wins: 0, met: new Set() }; };
-      const pairs = pairRound(order, r, bot);
+      const pairs = pairRound(order, r, prev); if (r === 0) prev = pairs;
       for (const [a, b] of pairs) {
-        const seed = `tour:${id}:${t.id}:${r}:${a.entry.id}:${b.entry?.id || 'bot' + botN}`, res = simulate(a.snap, b.snap, seed);
+        const seed = `tour:${id}:${t.id}:${r}:${a.entry.id}:${b.entry.id}`, res = simulate(a.snap, b.snap, seed);
         const aw = res.winner === 'A';
         a.pts += aw ? 3 : 1; a.wins += aw ? 1 : 0;
-        if (b.entry) {
-          b.pts += aw ? 1 : 3; b.wins += aw ? 0 : 1; a.met.add(b.entry.id); b.met.add(a.entry.id);
-          (aw ? a : b).stakes += 2;            // the winner takes both pods' stakes for this round
-        } else a.stakes += 1;                  // against a computer pod the stake comes back, win or lose
+        b.pts += aw ? 1 : 3; b.wins += aw ? 0 : 1; a.met.add(b.entry.id); b.met.add(a.entry.id);
+        (aw ? a : b).stakes += 2;              // the winner takes both pods' stakes for this round
         rows.push({ kind: 'tour', seed, tournament_id: id, tier: t.id, group_no: 0, round: r + 1, visible_at: new Date(id + H + r * 20 * 6e4).toISOString(),
           a_owner: a.owner, b_owner: b.owner, a_snap: a.snap, b_snap: b.snap, a_label: a.label, b_label: b.label,
-          a_entry: a.entry.id, b_entry: b.entry?.id || null, winner: res.winner });
+          a_entry: a.entry.id, b_entry: b.entry.id, winner: res.winner });
       }
     }
     for (let x = 0; x < rows.length; x += 200) must(await db.from('matches').insert(rows.slice(x, x + 200)));
     const ranked = [...pods].sort((a, b) => b.pts - a.pts || b.wins - a.wins || power(b.snap) - power(a.snap));
-    // Winnings (paid tiers only), in PLS: one stake = 85% / 3 of the base price, so a pod wins
-    // 2 stakes per fight won against a player and gets 1 back per fight against a computer pod.
-    // All stakes add up to the 85% of base entries the escrow requires (to within rounding).
+    // Winnings (paid tiers only), in PLS: one stake = 85% / 3 of the base price, and a pod wins
+    // 2 stakes per fight won. All stakes add up to the 85% of the played pods' base price that
+    // the escrow requires (to within rounding).
     const stake = t.pls * F.split.stakes / F.rounds;
     for (const [place, p] of ranked.entries()) {
       await db.from('tour_entries').update({ group_no: 0, points: p.pts, place, payout: t.pls ? p.stakes * stake : 0, status: 'grouped' }).eq('id', p.entry.id);
@@ -265,25 +265,36 @@ async function chainSettle(id: number, entries: any[]) {
   const chain = { ...(row.chain || {}) }; let pending = false;
   for (const t of F.tiers.filter((x: any) => x.pls)) {
     const list = entries.filter(e => e.tier === t.id && e.paid?.ref);
-    if (!list.length || chain[t.id]?.done) continue;
+    if (chain[t.id]?.done) continue;
+    if (!list.length) {                    // nobody played this tier: settle anyway if pods sat out, so they're refunded now
+      const anyOut = must(await db.from('tour_entries').select('id').eq('tournament_id', id).eq('tier', t.id).eq('status', 'out')) as any[];
+      if (!anyOut.length) continue;
+    }
     if (!ESC) { pending = true; continue; }
     const pot = await ESC.pot(id / 1000, t.chainTier);
     if (pot.settled) { chain[t.id] = { ...(chain[t.id] || {}), done: true }; continue; }
-    if (pot.entries !== list.length) {
-      // A payment reached the escrow without a recorded entry (or the reverse): don't guess.
-      // Nobody is paid out; after 24 hours every player can take their entry back from the contract.
-      chain[t.id] = { done: true, refund: true, note: `escrow has ${pot.entries} entries, server has ${list.length}` };
-      await db.from('tour_entries').update({ payout: 0, status: 'refunded' }).eq('tournament_id', id).eq('tier', t.id);
+    // Every entry on the chain: the ones that played get winnings; pods that sat out, and any
+    // payment that never became a registered pod, get back exactly what they paid.
+    const onChain = await ESC.entries(id / 1000, t.chainTier);
+    const benched = must(await db.from('tour_entries').select('paid').eq('tournament_id', id).eq('tier', t.id).eq('status', 'out')) as any[];
+    const played = new Set(list.map(e => String(e.paid.ref).toLowerCase()));
+    if (onChain.length !== pot.entries || [...played].some(r => !onChain.some((c: any) => String(c.ref).toLowerCase() === r))) {
+      // The chain and the server disagree about a played pod: don't guess. Nobody is paid out;
+      // after 24 hours every player can take their entry back from the contract.
+      chain[t.id] = { done: true, refund: true, note: `escrow lists ${onChain.length} of ${pot.entries} entries; server has ${list.length} played` };
+      await db.from('tour_entries').update({ payout: 0, status: 'refunded' }).eq('tournament_id', id).eq('tier', t.id).in('status', ['grouped', 'out']);
       continue;
     }
+    const out = onChain.filter((c: any) => !played.has(String(c.ref).toLowerCase())).map((c: any) => c.ref);
+    const unregistered = out.length - benched.length;
     if (chain[t.id]?.tx && Date.now() - chain[t.id].sent < 10 * 6e4) { pending = true; continue; }   // wait for the last attempt
     // Each entry's winnings in wei, from its stakes: the 85% of base entries the escrow expects (rounded down to whole wei).
     const stakeWei = BigInt(t.pls) * WEI * BigInt(Math.round(F.split.stakes * 10000)) / 10000n / BigInt(F.rounds);
     const won = list.filter(e => Number(e.payout) > 0);
     const refs = won.map(e => e.paid.ref), amounts = won.map(e => BigInt(Math.round(Number(e.payout) * F.rounds / (t.pls * F.split.stakes))) * stakeWei);
     try {
-      const r = await ESC.settle(id / 1000, t.chainTier, refs, amounts);
-      chain[t.id] = { tx: r.hash, sent: Date.now(), done: r.mined && r.ok };
+      const r = await ESC.settle(id / 1000, t.chainTier, refs, amounts, out);
+      chain[t.id] = { tx: r.hash, sent: Date.now(), done: r.mined && r.ok, satOut: out.length, ...(unregistered > 0 ? { unregistered } : {}) };
       if (!chain[t.id].done) pending = true;
     } catch (e) { chain[t.id] = { ...(chain[t.id] || {}), error: String((e as Error).message).slice(0, 200), sent: Date.now() }; pending = true; }
   }

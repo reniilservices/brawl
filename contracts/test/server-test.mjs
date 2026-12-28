@@ -107,7 +107,8 @@ const eD = await enter(players[2], 1, 'bronze', tD);
 ok(eD.status === 200 && eD.entry.paid.amt === 27500, 'player 3 second bronze pod costs 27,500 PLS');
 ok((await enter(players[1], 1, 'silver', tWrongTier)).status === 200, 'player 2 silver entry with the silver payment');
 
-// Gold: a player pays but the entry is never recorded (lost connection) -> table must not settle
+// Gold: a player pays but the entry is never recorded (lost connection), and the one recorded pod has no opponent:
+// both get their full payment back when the tournament is paid out
 const tLost = await pay(players[0], 3, E.newRef(), price[2]);
 const tG = await pay(players[1], 3, E.newRef(), price[2]);
 { const r = await enter(players[1], 2, 'gold', tG); console.log('gold ->', JSON.stringify(r).slice(0,200)); ok(r.status === 200, 'gold entry (one recorded, one lost)'); }
@@ -127,32 +128,30 @@ for (const e of bronze) {
   ok(near(e.payout, stakes * ST), `${e.pod_name}: winnings match its fights (${stakes} stakes)`);
 }
 const silver = DB.tables.tour_entries.find(e => e.tier === 'silver');
-ok(near(silver.payout, 42500), 'lone silver pod only met computer pods: all 3 stakes back (42,500 PLS)');
+ok(silver.status === 'out' && silver.payout === 0 && DB.tables.matches.every(m => m.tier !== 'silver'), 'lone silver pod sits out (no opponent, no computer fight)');
+ok(DB.tables.matches.every(m => m.b_entry && m.b_owner), 'no computer fights: every fight is between two players\' pods');
 ok(DB.tables.matches.filter(m => m.a_owner && m.a_owner === m.b_owner).length === 0, 'no same-wallet fights');
 
 // --- settling: after the play hour ---
 NOW = START + 2 * H + 60e3; await setChainTime(NOW);
 const s1 = await call(null, { action: 'tick' });
 const tour = DB.tables.tournaments.find(t => Number(t.id) === START);
-ok(tour.chain.bronze?.done && tour.chain.silver?.done, 'bronze and silver settled on-chain: ' + JSON.stringify(tour.chain).slice(0, 200));
-ok(tour.chain.gold?.refund, 'gold left for refunds (escrow and server disagree)');
+ok(tour.chain.bronze?.done && tour.chain.silver?.done && tour.chain.gold?.done, 'bronze, silver and gold settled on-chain: ' + JSON.stringify(tour.chain).slice(0, 260));
+ok(tour.chain.silver.satOut === 1 && tour.chain.gold.satOut === 2 && tour.chain.gold.unregistered === 1, 'sat-out pods and the unregistered payment refunded in the payout');
 ok(tour.status === 'settled', 'tournament marked settled');
-ok(DB.tables.tour_entries.filter(e => e.tier === 'gold').every(e => e.status === 'refunded' && e.payout === 0), 'gold entries marked refunded');
 const credit = async a => BigInt(await rpc('eth_call', [{ to: ESCROW, data: E.creditData(a) }, 'latest']));
+const refunds = { [players[0].id]: 100000, [players[1].id]: 50000 + 100000 };   // lost gold payment; silver + gold sat out
 for (const p of players) {
-  const shown = DB.tables.tour_entries.filter(e => e.owner === p.id && e.tier !== 'gold').reduce((a, e) => a + Number(e.payout), 0);
-  ok(Math.abs(E.weiToPls(await credit(p.wallet)) - shown) < 1e-3, `${p.id}: on-chain credit equals shown winnings (${shown.toFixed(2)} PLS)`);
+  const shown = DB.tables.tour_entries.filter(e => e.owner === p.id).reduce((a, e) => a + Number(e.payout), 0), want = shown + (refunds[p.id] || 0);
+  ok(Math.abs(E.weiToPls(await credit(p.wallet)) - want) < 1e-3, `${p.id}: on-chain credit equals winnings + full refunds (${want.toFixed(2)} PLS)`);
 }
-ok(Math.abs(E.weiToPls(await credit(addr(treasuryK))) - ((25000 * 4 + 50000) * 0.10 + 2500)) < 1e-6, 'treasury credited 10% + the 2,500 PLS extra-pod charge');
-ok(E.weiToPls(await credit(addr(poolK))) === (25000 * 4 + 50000) * 0.05, 'launch pool credited 5%');
+ok(Math.abs(E.weiToPls(await credit(addr(treasuryK))) - (25000 * 4 * 0.10 + 2500)) < 1e-6, 'treasury credited 10% of the played pods + the 2,500 PLS extra-pod charge');
+ok(E.weiToPls(await credit(addr(poolK))) === 25000 * 4 * 0.05, 'launch pool credited 5% of the played pods');
 ok(DB.rpcs.some(([n, a]) => n === 'eco_add' && a.p_pls === 102500 && Math.abs(a.p_treasury - 12500) < 1e-6), 'eco records PLS in and treasury share');
 const s2 = await call(null, { action: 'tick' });
 ok(JSON.stringify(s2.done) === '{}', 'next tick has nothing left to do');
 
-// Gold refunds come from the contract after 24 hours
-await setChainTime(START + 24 * H + 120e3);
-for (const k of [p1K, p2K]) await (await new ethers.Wallet(k, prov).sendTransaction({ to: ESCROW, data: E.refundData(START / 1000, 3), gasLimit: 200000 })).wait();
-ok((await credit(addr(p1K))) >= price[2], 'the lost gold payment can be refunded');
+ok(DB.tables.tour_entries.filter(e => e.tier === 'gold').every(e => e.status === 'out'), 'the recorded gold pod is marked as sat out');
 
 console.log(`${pass} passed, ${fail} failed`);
 await server.close();
