@@ -47,6 +47,14 @@ await esbuild.build({ entryPoints: [FN + '/index.ts'], bundle: true, format: 'es
       .replace("escrow: { address: '', chainId: 369, rpc: 'https://rpc.pulsechain.com' }", `escrow: { address: '${ESCROW}', chainId: 369, rpc: '${RPC}' }`)
       .replace('paidLive: false', 'paidLive: true') }));
   } }] });
+// Stand-in for the server's NFT checks (the real ones read PulseChain and PulseScan; see power-test.mjs).
+const NOT_MINE = new Set(); let CHAIN_DOWN = false;
+const { pickClass, dna: dnaOf } = await import('../../js/stats.js');
+globalThis.__power = {
+  owns: async (w, c, id) => CHAIN_DOWN ? null : !NOT_MINE.has(`${c}:${id}`),
+  nft: async () => ({ p2: { v: 2, rarity: 0, rarityPct: null, rank: null, genesis: 0, veteran: 0, mintedAt: null }, col: null, meta: {}, traits: [] }),
+  classOf: (m, d) => pickClass(m, d).cls
+};
 let handler; globalThis.Deno = { env: { get: k => ({ ESCROW_OPERATOR_KEY: opK })[k] }, serve: h => { handler = h; } };
 await import('./server.bundle.mjs?' + realNow());
 const call = async (tok, body) => { const r = await handler(new Request('http://x/', { method: 'POST', headers: tok ? { authorization: 'Bearer ' + tok } : {}, body: JSON.stringify(body) })); return { status: r.status, ...(await r.json()) }; };
@@ -67,7 +75,18 @@ const pay = async (p, tier, ref, value) => { try { await prov.call({ from: addr(
 const enter = (p, pod, tier, tx) => call(p.tok, { action: 'tour_enter', tier, pod_id: 'pod' + pod, pod_name: `${p.id}-pod${pod}`, keys: keysOf(p, pod), tx });
 
 // --- entering ---
+// A player edits their saved fighter to claim the maximum bonus and a class: the server ignores it.
+const hacked = DB.tables.fighters.find(f => f.key === keysOf(players[0], 1)[0]);
+hacked.data = { ...hacked.data, cls: 'Mage', p2: { v: 2, rarity: 30, genesis: 30, veteran: 30 }, col: { og: 30, scarcity: 30, community: 30 }, rarityBonus: 99 };
 const fr = await enter(players[0], 1, 'free');
+{ const m = fr.entry.snap.find(x => x.f.key === hacked.key), want = pickClass({}, await dnaOf(hacked.contract, hacked.token_id)).cls;
+  ok(m && m.s.bonus === 0 && m.f.cls === want, `edited bonus and class ignored (bonus ${m?.s.bonus}, class ${m?.f.cls}, expected ${want})`); }
+// NFTs must be in the player's wallet now
+NOT_MINE.add(`0xf886f928e317cfd4085137a7a755c23d87f81908:${keysOf(players[2], 2)[1].split(':')[1]}`);
+{ const r = await enter(players[2], 2, 'free'); ok(r.status === 400 && /not in your wallet/.test(r.error || ''), 'entry refused for an NFT not in the wallet: ' + r.error); }
+NOT_MINE.clear(); CHAIN_DOWN = true;
+{ const r = await enter(players[2], 2, 'free'); ok(r.status === 400 && /Couldn't check your NFTs/.test(r.error || ''), 'entry refused when PulseChain can\'t be reached'); }
+CHAIN_DOWN = false;
 console.log('free entry ->', JSON.stringify(fr).slice(0,300)); console.log('data', E.enterData(START / 1000, 1, E.newRef()).slice(0,20)); ok(fr.status === 200 && fr.entry.paid === null, 'free entry still works with paid tiers live');
 ok((await enter(players[0], 0, 'bronze', undefined)).error === 'Missing payment transaction.', 'paid entry needs a payment');
 const tA = await pay(players[0], 1, E.newRef(), price[0]);

@@ -59,7 +59,7 @@ export function rarityTable(metas) {
   return { n: metas.length, freq, metas, minId: ids.length && Math.min(...ids) === 0 ? 0 : 1 };
 }
 
-function pickClass(meta, d) {
+export function pickClass(meta, d) {
   const text = [meta?.name, meta?.description, ...traitsOf(meta).flatMap(a => [a.trait_type, a.value])].join(' ').toLowerCase();
   let best = null, score = 0;
   for (const [k, c] of Object.entries(CLASSES)) {

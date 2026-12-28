@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "compile": "node compile.mjs",
-    "test": "node compile.mjs && node test.mjs && node module-test.mjs && node server-test.mjs"
+    "test": "node compile.mjs && node test.mjs && node module-test.mjs && node server-test.mjs && node power-test.mjs"
   },
   "devDependencies": { "solc": "0.8.24", "ganache": "7.9.2", "ethers": "6.13.4", "viem": "2.21.55", "esbuild": "0.24.0" }
 }

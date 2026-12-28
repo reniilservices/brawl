@@ -13,6 +13,7 @@ import { simulate } from './battle.js';
 import { finalStats, dna, STATS, CLASSES } from './stats.js';
 import { CONFIG } from './config.js';
 import { makeEscrow } from './escrow.js';
+import { makePower } from './power.ts';
 import * as viem from 'npm:viem@2.21.55';
 import * as accounts from 'npm:viem@2.21.55/accounts';
 
@@ -28,6 +29,8 @@ const rate = 0;                                          // kept for old rows; e
 // Escrow (only when paid tiers are live). The operator key is an Edge Function secret, never in code.
 const ESC = F.paidLive ? makeEscrow({ viem, accounts, rpc: F.escrow.rpc, address: F.escrow.address, chainId: F.escrow.chainId, key: Deno.env.get('ESCROW_OPERATOR_KEY') || '' }) : null;
 const WEI = 10n ** 18n;
+// NFT ownership and power checks (tests swap in a stand-in through globalThis.__power).
+const POWER = (globalThis as any).__power || makePower(db, CONFIG);
 const weekId = (d = new Date()) => {
   const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
   const day = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - day);
@@ -44,21 +47,30 @@ async function userOf(req: Request) {
 }
 
 // Builds fight-ready snapshots from the player's own registered fighters.
-// Base stats and skill are recomputed from the NFT's DNA, so they can't be edited;
-// level comes from the server; bonuses are capped by finalStats.
+// Every NFT must be in the player's wallet right now (checked on PulseChain). Base stats,
+// class, skill and the power bonus are all worked out here from the NFT itself, and level
+// comes from the server, so nothing the player saves can change a fight.
 async function team(owner: string, keys: string[]) {
   if (!Array.isArray(keys) || !keys.length || new Set(keys).size !== keys.length) throw new Fail('Pick different NFTs.');
   const rows = must(await db.from('fighters').select('*').eq('owner', owner).in('key', keys)) as any[];
   if (rows.length !== keys.length) throw new Fail('Some of those NFTs are not registered to you.');
+  const prof = must(await db.from('profiles').select('wallet').eq('id', owner).single()) as any;
+  if (!/^0x[0-9a-fA-F]{40}$/.test(prof?.wallet || '')) throw new Fail('Sign in with your wallet again.');
+  const held = await Promise.all(rows.map(r => POWER.owns(prof.wallet, r.contract, r.token_id)));
+  if (held.some((x: boolean | null) => x === null)) throw new Fail("Couldn't check your NFTs on PulseChain just now. Try again in a minute.");
+  const gone = rows.filter((_, i) => !held[i]);
+  if (gone.length) throw new Fail(`${gone.map(r => r.data?.name || '#' + r.token_id).join(', ')} ${gone.length > 1 ? 'are' : 'is'} not in your wallet.`);
+  const pws = await Promise.all(rows.map(r => POWER.nft(r.contract, r.token_id)));
   const snap = [];
   for (const k of keys) {
-    const r = rows.find(x => x.key === k), f = { ...r.data };
+    const i = rows.findIndex(x => x.key === k), r = rows[i], pw = pws[i], f = { ...r.data };
     const d = await dna(r.contract, r.token_id);
     f.base = {}; STATS.forEach((s: string, i: number) => (f.base[s] = 40 + (((d[i * 2] << 8) | d[i * 2 + 1]) % 21)));
-    if (!CLASSES[f.cls]) f.cls = Object.keys(CLASSES)[d[10] % 4];
+    f.cls = POWER.classOf(pw.meta, d);
     f.skill = CLASSES[f.cls].skills[d[12] % 3];
+    f.p2 = pw.p2; f.rarityBonus = 0; f.traits = pw.traits;
     f.level = r.level; f.xp = r.xp; f.demo = false;
-    const s = finalStats(f, f.col || null);
+    const s = finalStats(f, pw.col);
     snap.push({ f: { key: f.key, contract: f.contract, tokenId: f.tokenId, name: f.name, collection: f.collection, image: f.image, images: (f.images || []).slice(0, 4), cls: f.cls, skill: f.skill, level: f.level, dna: f.dna, traits: f.traits }, s, owner });
   }
   return snap;
