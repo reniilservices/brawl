@@ -128,6 +128,12 @@ const balance = E.weiToPls(BigInt(await rpc('eth_getBalance', [ESCROW, 'latest']
 const summary = { seed: SEED, pods: entries().length, rounds: rounds.length, fights: ms.length, fightsVsComputer: ms.filter(m => !m.b_entry).length, sameWalletFights: ms.filter(m => m.b_owner && m.a_owner === m.b_owner).length,
   totalPaid, base, winnings: Math.round(winnings * 100) / 100, winnersShare: winnings / base, treasury: Math.round(tr * 100) / 100, launchPool: Math.round(pool * 100) / 100,
   escrowHolds: Math.round(balance * 100) / 100, allCredited: Math.abs(balance - (winnings + tr + pool)) < 1e-3, settledOnChain: !!tour?.chain?.bronze?.done, settleTx: tour?.chain?.bronze?.tx || null, tick: settled.done };
+const fightPower = ms.map(m => { const pa = m.a_snap.reduce((x, u) => x + u.s.power, 0), pb = m.b_snap.reduce((x, u) => x + u.s.power, 0);
+  return { round: m.round, A: podOf(m.a_entry), B: m.b_entry ? podOf(m.b_entry) : 'Computer pod', pa, pb, gapPct: Math.round(Math.abs(pa - pb) / Math.min(pa, pb) * 100), strongerWon: (pa >= pb) === (m.winner === 'A') }; });
+fs.writeFileSync(here('./sim-power.json'), JSON.stringify(fightPower, null, 1));
+const real = fightPower.filter(x => x.B !== 'Computer pod');
+summary.strongerWon = `${real.filter(x => x.strongerWon).length} of ${real.length}`;
+summary.round1GapPct = Math.round(real.filter(x => x.round === 1).reduce((a, x) => a + x.gapPct, 0) / Math.max(1, real.filter(x => x.round === 1).length));
 fs.writeFileSync(here('./sim-result.json'), JSON.stringify({ summary, table, perPlayer, log: lines }, null, 2));
 fs.writeFileSync(here('./sim-fights.txt'), lines.join('\n'));
 console.log(JSON.stringify(summary, null, 1));

@@ -174,6 +174,44 @@ function botPod(like: any[], seed: string, n = 0) {
     return { f: { key: `bot:${seed}:${i}`, name: `${name} #${100 + Math.floor(R() * 900)}`, collection: 'Rival pod', cls: m.f.cls, skill: m.f.skill, level: m.f.level, dna: '' }, s, owner: null }; }) };
 }
 
+// Pairs one round. Round 1: the top half by power meets the bottom half, so stronger pods get their
+// edge. Later rounds: pods with similar records meet. Never two pods of one wallet. A real opponent is
+// always preferred: first with no repeat meetings, then allowing a rematch; a computer pod only when the
+// numbers leave no other way (an odd count, or one wallet holding most of the pods).
+function pairRound(order: any[], r: number, bot: (a: any) => any): [any, any][] {
+  const pos = new Map(order.map((p, i) => [p, i]));
+  const half = Math.ceil(order.length / 2);
+  const pref = (a: any, b: any) => r === 0 ? Math.abs(pos.get(b)! - (pos.get(a)! + half)) : pos.get(b)! - pos.get(a)!;
+  const match = (list: any[], rematch: boolean): [any, any][] | null => {
+    let steps = 0; const used = new Set<any>(), out: [any, any][] = [];
+    const go = (): boolean => {
+      if (++steps > 20000) return false;
+      const a = list.find(p => !used.has(p)); if (!a) return true;
+      used.add(a);
+      const cands = list.filter(b => !used.has(b) && b.owner !== a.owner && (rematch || !a.met.has(b.entry.id))).sort((x, y) => pref(a, x) - pref(a, y));
+      for (const b of cands) { used.add(b); out.push([a, b]); if (go()) return true; out.pop(); used.delete(b); }
+      used.delete(a); return false;
+    };
+    return go() ? out : null;
+  };
+  // Odd count: one pod meets a computer pod: the lowest-placed one that hasn't yet, where the rest still pair up.
+  const byes = order.length % 2 ? [...order].reverse().sort((a, b) => (a.bots || 0) - (b.bots || 0)) : [null];
+  for (const rematch of [false, true]) {
+    for (const bye of byes.slice(0, 8)) {
+      const m = match(order.filter(p => p !== bye), rematch);
+      if (m) return bye ? [...m, [bye, bot(bye)]] : m;
+    }
+  }
+  // No full pairing exists (one wallet holds most pods): pair whoever can, computer pods for the rest.
+  const free = [...order], pairs: [any, any][] = [];
+  while (free.length) {
+    const a = free.shift();
+    const k = free.findIndex(b => b.owner !== a.owner);
+    pairs.push(k >= 0 ? [a, free.splice(k, 1)[0]] : [a, bot(a)]);
+  }
+  return pairs;
+}
+
 // One table per tier: every pod from every player is ranked together (paid tiers: each fight is its own pot). Each of the 3 rounds
 // pairs pods on similar points (Swiss style), never two pods from the same wallet and never
 // the same two pods twice. A pod with no valid opponent meets a computer pod of similar power
@@ -190,13 +228,9 @@ async function groupTournament(id: number) {
     const rows: any[] = []; let botN = 0;
     for (let r = 0; r < 3; r++) {
       const order = [...pods].sort((a, b) => b.pts - a.pts || b.wins - a.wins || power(b.snap) - power(a.snap));
-      const free = [...order], pairs: [any, any][] = [];
-      while (free.length) {
-        const a = free.shift();
-        const k = free.findIndex(b => b.owner !== a.owner && !a.met.has(b.entry.id));
-        if (k >= 0) { const b = free.splice(k, 1)[0]; pairs.push([a, b]); }
-        else { const bp = botPod(a.snap, `${id}:${t.id}:${r}:${a.entry.id}`, botN++); pairs.push([a, { entry: null, label: bp.label, snap: bp.snap, owner: null, pts: 0, wins: 0, met: new Set() }]); }
-      }
+      const bot = (a: any) => { const bp = botPod(a.snap, `${id}:${t.id}:${r}:${a.entry.id}`, botN++); a.bots = (a.bots || 0) + 1;
+        return { entry: null, label: bp.label, snap: bp.snap, owner: null, pts: 0, wins: 0, met: new Set() }; };
+      const pairs = pairRound(order, r, bot);
       for (const [a, b] of pairs) {
         const seed = `tour:${id}:${t.id}:${r}:${a.entry.id}:${b.entry?.id || 'bot' + botN}`, res = simulate(a.snap, b.snap, seed);
         const aw = res.winner === 'A';
