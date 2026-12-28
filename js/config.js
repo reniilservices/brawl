@@ -1,6 +1,6 @@
 // Brawl game settings. Change numbers here to tune the game.
 export const CONFIG = {
-  version: '1.8.1',
+  version: '1.9.0',
   formula: 'Power v2',
   // WalletConnect / Reown project ID (free at dashboard.reown.com). Add your site's
   // domain to the project's allowed domains. Leave empty to use browser wallets only.
@@ -63,6 +63,8 @@ export const CONFIG = {
     // Entries and prizes are in PLS, held by the BrawlEscrow contract (contracts/BrawlEscrow.sol).
     // Paste its address after deploying. The prices above must match the contract's tierPrice.
     escrow: { address: '', chainId: 369, rpc: 'https://rpc.pulsechain.com' },
+    // The wallets the escrow pays the house share to (contracts/DEPLOY.md). Shown with live balances on /stats.
+    wallets: { treasury: '', buyback: '' },
     testPlsPerBrawl: 250,  // TEST price, used only until `brawl.token` and `brawl.pair` are set
     // After launch: paste the $BRAWL token and its PulseX $BRAWL/WPLS pair address.
     // The game then reads the live price from the pair at the entry stage.

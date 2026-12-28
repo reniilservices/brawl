@@ -13,6 +13,8 @@ import { rng } from './battle.js';
 import * as chain from './chain.js';
 import * as escrow from './escrow.js';
 import { imageCandidates } from './images.js';
+import { logVisit } from './visit.js';
+logVisit('play');
 import { tourneyAt, tourneyById, today, field, isUnmatched, playPod } from './tourney.js';
 
 const S = load();

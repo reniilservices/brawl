@@ -21,7 +21,7 @@
 <a class="skip" href="#main">Skip to content</a>
 <header class="nav">
   <a class="logo" href="./" aria-label="Brawl home">BRAWL<b>.</b></a>
-  <nav aria-label="Sections"><a href="#activity">Activity</a><a href="#money">PLS</a><a href="#tournaments">Tournaments</a><a href="#verify">Verify</a></nav>
+  <nav aria-label="Sections"><a href="#people">People</a><a href="#activity">Activity</a><a href="#treasury">Treasury</a><a href="#money">PLS</a><a href="#tournaments">Tournaments</a><a href="#verify">Verify</a></nav>
   <a class="btn" href="play">Play now</a>
 </header>
 
@@ -35,14 +35,27 @@
 
 <section aria-label="Totals"><div class="tiles" id="tiles"></div></section>
 
+<section class="sec" id="people">
+  <h2>Visitors and players</h2>
+  <p class="muted">A visitor is one browser, counted once a day per page, from a random number it keeps. No wallets, names, IP addresses or cookies are stored. Bots and test browsers aren't counted.</p>
+  <div class="tiles" id="people-tiles"></div>
+  <div class="tiles" id="player-tiles" style="margin-top:12px"></div>
+</section>
+
 <section class="sec" id="activity">
   <h2>Activity</h2>
   <div class="card chart-card">
-    <div class="chart-head"><h3>Fights per day</h3><button class="tog" id="tableToggle" aria-pressed="false">Show as table</button></div>
-    <p class="muted" style="margin:0 0 10px">Last 14 days (UTC). Counts every fight once its round has been shown, against players and computer pods.</p>
+    <div class="chart-head"><h3 id="chartTitle">Fights per day</h3><button class="tog" id="tableToggle" aria-pressed="false">Show as table</button></div>
+    <div class="seg" role="group" aria-label="What to show" id="metricSeg"><button class="on" data-m="fights">Fights</button><button data-m="visitors">Visitors</button><button data-m="pods">Pods entered</button></div>
+    <p class="muted" style="margin:0 0 10px" id="chartNote">Last 14 days (UTC).</p>
     <div id="chart" class="chart" role="img" aria-label="Bar chart of fights per day"></div>
     <div id="chartTable" class="ctable" hidden></div>
   </div>
+</section>
+
+<section class="sec" id="treasury">
+  <h2>Treasury</h2>
+  <div id="treasury-body"></div>
 </section>
 
 <section class="sec" id="money">

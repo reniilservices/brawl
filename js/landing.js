@@ -3,6 +3,8 @@
 import { CONFIG } from './config.js';
 import { showcase } from './chain.js';
 import { imageCandidates } from './images.js';
+import { logVisit } from './visit.js';
+logVisit('home');
 import { posterSVG } from './body.js';
 
 const el = document.getElementById('poster');

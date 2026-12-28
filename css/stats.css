@@ -41,3 +41,11 @@
 .card a{word-break:break-all}
 @media (max-width:960px){.tiles,.flow{grid-template-columns:repeat(2,1fr)}}
 @media (max-width:560px){.chart{height:220px}.tt{font-size:13px}.tt th,.tt td{padding:8px}}
+.seg{display:inline-flex;border:1px solid var(--line);margin:6px 0 10px}
+.seg button{background:transparent;color:var(--m);border:0;padding:8px 14px;font:700 13px Inter,sans-serif;cursor:pointer;min-height:36px}
+.seg button.on{background:var(--c);color:var(--p);box-shadow:inset 0 -2px 0 #00a8c6}
+.seg button:focus-visible{outline:2px solid var(--y);outline-offset:-2px}
+.wal{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.wal .card h3{font-size:22px}
+.wal b.big{font:400 30px/1.1 Anton,Impact,sans-serif;color:var(--p);display:block;margin:4px 0}
+@media (max-width:760px){.wal{grid-template-columns:1fr}}
