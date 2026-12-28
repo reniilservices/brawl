@@ -39,7 +39,7 @@ To test on your own computer: in this folder run `python -m http.server 8000`, t
 - **Collection Cup buy links:** open a collection to see its NFTs ranked by Cup points: 10 per win plus power ÷ 10. Real PulseChain NFTs link straight to the NFT on Mintra (`app.mintra.ai/nft/{contract}/{id}`), to the collection, and to the NFT's PulseScan page. Marketplaces are listed in `CONFIG.markets`: add one there once its link format is confirmed. NFTonPulse.io is left out because its domain now redirects to an unrelated website.
 - Battles are deterministic: the same seed and teams always give the same fight, so a server can replay and verify results.
 
-## Entry fees, buyback and burn
+## Entry fees, buyback and burn (old $BRAWL design, replaced: see "Paid PLS tournaments" below)
 
 - Tournament tiers: **Bronze 25,000 PLS, Silver 50,000 PLS, Gold 100,000 PLS** (`CONFIG.fees.tiers`). Pods are matched within their tier.
 - Pay in **PLS** or in **$BRAWL at 10% off**.
@@ -178,8 +178,8 @@ Buy links list PulseMarket and Mintra (`CONFIG.markets`); PulseScan stays as the
 ## Paid PLS tournaments (off until you switch them on)
 
 Entries and winnings are in PLS, held by the `BrawlEscrow` contract (`contracts/BrawlEscrow.sol`).
-Every fight pays: each pod's entry becomes 3 stakes (one per round) after a 10% house cut
-(6% treasury, 4% buyback reserve). A fight's winner takes both stakes; against a computer pod the
+Every fight pays: 85% of each pod's entry becomes 3 stakes (one per round); 10% goes to the treasury
+and 5% to the $BRAWL launch pool. Prizes are PLS for now; later also $BRAWL and other PulseChain tokens. A fight's winner takes both stakes; against a computer pod the
 stake comes back. Extra pods cost 10% more each. Refunds if a tournament isn't paid out within 24 hours.
 A Free tier with no prizes always stays open.
 

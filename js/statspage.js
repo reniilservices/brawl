@@ -88,15 +88,15 @@ async function balanceOf(addr) {
 }
 
 async function treasury(s) {
-  const e = s.eco || {}, W = FEES.wallets || {}, tr = Math.round(FEES.split.treasury * 100), bb = Math.round(FEES.split.buyback * 100);
-  const [tb, bbb] = await Promise.all([balanceOf(W.treasury), balanceOf(W.buyback)]);
+  const e = s.eco || {}, W = FEES.wallets || {}, tr = Math.round(FEES.split.treasury * 100), bb = Math.round(FEES.split.launchpool * 100);
+  const [tb, bbb] = await Promise.all([balanceOf(W.treasury), balanceOf(W.launchpool)]);
   const card = (h, addr, got, bal, what) => `<div class="card"><h3>${h}</h3>
 <b class="big">${addr ? (bal == null ? '…' : pls(bal)) : pls(0)}</b><p class="muted" style="margin:0 0 8px">${addr ? 'balance right now, read from PulseChain' : 'nothing held yet'}</p>
 <p>${what}</p><p class="muted" style="margin-top:8px">Paid in from entries so far: <b style="color:var(--p)">${pls(got)}</b></p>
 <p style="margin-top:8px">${addr ? `Wallet: <a href="${esc(CONFIG.explorer)}/address/${esc(addr)}" target="_blank" rel="noopener">${esc(addr)}</a>` : '<span class="muted">The wallet address is published here when paid tiers launch.</span>'}</p></div>`;
   $('treasury-body').innerHTML = `${FEES.paidLive ? '' : '<p class="muted">Paid tiers aren\'t live yet, so no entry money has reached either wallet.</p>'}<div class="wal">
 ${card('Treasury wallet', W.treasury, e.treasury, tb, `Gets ${tr}% of every paid entry plus the extra charge on second and later pods. It pays for running Brawl: servers, the contract and prizes for events.`)}
-${card('Buyback reserve', W.buyback, e.burned, bbb, `Gets ${bb}% of every paid entry, saved for a future $BRAWL buy-and-burn. It isn't spent on anything else.`)}</div>`;
+${card('$BRAWL launch pool', W.launchpool, e.burned, bbb, `Gets ${bb}% of every paid entry, saved to launch $BRAWL. It isn't spent on anything else.`)}</div>`;
 }
 
 async function contractBalance() {
@@ -108,18 +108,19 @@ async function contractBalance() {
 }
 
 async function money(s) {
-  const st = Math.round(FEES.split.stakes * 100), tr = Math.round(FEES.split.treasury * 100), bb = Math.round(FEES.split.buyback * 100);
+  const st = Math.round(FEES.split.stakes * 100), tr = Math.round(FEES.split.treasury * 100), bb = Math.round(FEES.split.launchpool * 100);
   const rules = `<div class="card"><h3>Every paid entry, split by the contract</h3>
-<div class="split-bar" role="img" aria-label="${st}% fight stakes, ${tr}% treasury, ${bb}% buyback reserve"><div style="flex:${st};background:#00a8c6">${st}% fight stakes</div><div style="flex:${tr};background:#b04cf0"></div><div style="flex:${bb};background:#f2508f"></div></div>
-<div class="split-legend"><span><i style="background:#00a8c6"></i>${st}% fight stakes: won by the winner of each round</span><span><i style="background:#b04cf0"></i>${tr}% treasury</span><span><i style="background:#f2508f"></i>${bb}% buyback reserve for a future $BRAWL buy-and-burn</span></div>
-<p class="muted" style="margin-top:10px">Each extra pod a player enters in the same tournament costs ${Math.round(FEES.extraPod * 100)}% more; that extra goes to the treasury. If a tournament isn't paid out within 24 hours, every player can take their entry back from the contract.</p></div>`;
+<div class="split-bar" role="img" aria-label="${st}% fight stakes, ${tr}% treasury, ${bb}% $BRAWL launch pool"><div style="flex:${st};background:#00a8c6">${st}% fight stakes</div><div style="flex:${tr};background:#b04cf0"></div><div style="flex:${bb};background:#f2508f"></div></div>
+<div class="split-legend"><span><i style="background:#00a8c6"></i>${st}% fight stakes: won by the winner of each round</span><span><i style="background:#b04cf0"></i>${tr}% treasury</span><span><i style="background:#f2508f"></i>${bb}% $BRAWL launch pool</span></div>
+<p class="muted" style="margin-top:10px">Each extra pod a player enters in the same tournament costs ${Math.round(FEES.extraPod * 100)}% more; that extra goes to the treasury. If a tournament isn't paid out within 24 hours, every player can take their entry back from the contract.</p>
+<p class="muted" style="margin-top:8px">Prizes are paid in PLS for now. After launch they'll also be paid in $BRAWL and other PulseChain tokens, such as PCOCK.</p></div>`;
   if (!FEES.paidLive) {
     $('money-body').innerHTML = `<div class="card" style="margin-bottom:16px"><h3>No PLS has been taken</h3><p>Paid tiers aren't switched on yet, so every tournament and Versus fight so far has been free. Brawl holds no player funds.</p></div>${rules}`;
     return;
   }
   const e = s.eco || {}, held = await contractBalance();
   const t = [[pls(e.pls_in), 'PLS entered', 'all paid entries so far'], [pls(s.won_pls), 'PLS won by players', 'from finished tournaments'],
-    [pls(e.treasury), 'To the treasury', `${tr}% + extra-pod charges`], [pls(e.burned), 'Buyback reserve', `${bb}% of paid entries`]];
+    [pls(e.treasury), 'To the treasury', `${tr}% + extra-pod charges`], [pls(e.burned), '$BRAWL launch pool', `${bb}% of paid entries`]];
   $('money-body').innerHTML = `<div class="flow">${t.map(([b, l, sm]) => `<div class="tile"><b style="font-size:26px">${esc(b)}</b><span>${l}</span><small>${esc(sm)}</small></div>`).join('')}</div>
 <div class="card" style="margin-bottom:16px"><h3>Held in the escrow right now</h3><p>${held == null ? 'Couldn\'t read the balance just now.' : `<b>${pls(held)}</b>: open pots and winnings not yet claimed.`} Contract: <a href="${esc(CONFIG.explorer)}/address/${esc(FEES.escrow.address)}" target="_blank" rel="noopener">${esc(FEES.escrow.address)}</a></p></div>${rules}`;
 }

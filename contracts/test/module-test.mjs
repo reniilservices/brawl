@@ -16,7 +16,7 @@ await server.listen(8547);
 const RPC = 'http://127.0.0.1:8547';
 const rpc = async (method, params = []) => { const r = await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }).then(r => r.json()); if (r.error) throw new Error(r.error.message); return r.result; };
 const addrOf = k => accounts.privateKeyToAccount(k).address;
-const [ownerK, opK, treasuryK, buybackK, p1K, p2K, p3K] = KEYS;
+const [ownerK, opK, treasuryK, poolK, p1K, p2K, p3K] = KEYS;
 
 // Selectors in escrow.js must match the ABI
 const iface = new ethers.Interface(E.ESCROW_ABI);
@@ -27,7 +27,7 @@ const { abi, bytecode } = JSON.parse(fs.readFileSync('BrawlEscrow.json', 'utf8')
 const prov = new ethers.JsonRpcProvider(RPC);
 const ownerW = new ethers.Wallet(ownerK, prov);
 const price = [25_000, 50_000, 100_000].map(E.plsToWei);
-const c = await new ethers.ContractFactory(abi, bytecode, ownerW).deploy(addrOf(opK), addrOf(treasuryK), addrOf(buybackK), price);
+const c = await new ethers.ContractFactory(abi, bytecode, ownerW).deploy(addrOf(opK), addrOf(treasuryK), addrOf(poolK), price);
 await c.waitForDeployment();
 const address = await c.getAddress();
 
@@ -71,15 +71,15 @@ ok(await S.price(3) === price[2], 'tier price read');
 
 // Settle after the entry window, as the server does
 await rpc('evm_increaseTime', ['0x' + (start + 3600 + 600 - await now()).toString(16)]); await rpc('evm_mine');
-const stake = price[0] * 3n / 10n;
+const stake = price[0] * 85n / 100n / 3n;
 const st = await S.settle(start, 1, [r2, r1], [stake * 4n, stake * 2n], 20000);
 ok(st.mined && st.ok, 'settle mined');
 ok((await S.pot(start, 1)).settled, 'pot marked settled');
 const credit = async a => BigInt(await rpc('eth_call', [{ to: address, data: E.creditData(a) }, 'latest']));
-ok(await credit(addrOf(p2K)) === stake * 4n, 'winner of both fights gets 4 stakes (30,000 PLS)');
-ok(await credit(addrOf(p1K)) === stake * 2n, 'the other pod gets 2 stakes (15,000 PLS)');
-ok(E.weiToPls(await credit(addrOf(treasuryK))) === 3000, 'treasury 6% of 50K = 3,000 PLS');
-ok(E.weiToPls(await credit(addrOf(buybackK))) === 2000, 'buyback 4% of 50K = 2,000 PLS');
+ok(await credit(addrOf(p2K)) === stake * 4n, 'winner of both fights gets 4 stakes (about 28,333 PLS)');
+ok(await credit(addrOf(p1K)) === stake * 2n, 'the other pod gets 2 stakes (about 14,167 PLS)');
+ok(Math.abs(E.weiToPls(await credit(addrOf(treasuryK))) - 5000) < 1e-12, 'treasury 10% of 50K = 5,000 PLS (+ a few wei rounding)');
+ok(E.weiToPls(await credit(addrOf(poolK))) === 2500, 'launch pool 5% of 50K = 2,500 PLS');
 const st2 = await S.settle(start, 1, [r2, r1], [stake * 4n, stake * 2n], 20000).catch(e => ({ err: e.message }));
 ok(st2.err || !st2.ok, 'settling twice fails');
 

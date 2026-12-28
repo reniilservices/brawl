@@ -8,10 +8,11 @@ pragma solidity 0.8.24;
 /// - Entries are only taken during a tournament's 1-hour entry window.
 /// - A player's first pod in a pot costs the tier price; each extra pod costs 10% more than the
 ///   one before (2nd +10%, 3rd +20%, ...). The extra goes to the treasury.
-/// - Of every pod's base price, 10% is kept (6% treasury, 4% buyback reserve) and 90% is the
-///   pod's 3 fight stakes. Each fight's winner takes both stakes; a stake against a computer
-///   pod is returned. The operator reports each entry's winnings, which must add up to exactly
-///   90% of the base entries, and no entry can get more than 1.8x its base price (3 wins).
+/// - Of every pod's base price, 85% is the pod's 3 fight stakes, 10% goes to the treasury and
+///   5% to the $BRAWL launch pool. Each fight's winner takes both stakes; a stake against a
+///   computer pod is returned. The operator reports each entry's winnings, which must add up to
+///   85% of the base entries (less at most a few wei of rounding, which goes to the treasury),
+///   and no entry can get more than 1.7x its base price (3 wins).
 /// - If a pot isn't settled within 24 hours of the tournament start, every player can
 ///   take back what they paid. Nobody can withdraw a pot any other way, the owner included.
 /// - Winnings are credited and withdrawn with claim(), so one failing wallet can't block others.
@@ -20,10 +21,11 @@ contract BrawlEscrow {
     uint256 public constant ENTRY_WINDOW = 1 hours; // entries open for the first hour
     uint256 public constant SETTLE_WINDOW = 24 hours; // after this, unsettled pots refund
     uint256 public constant BPS = 10_000;
-    uint256 public constant STAKES_BPS = 9_000;     // 90% of each base price is fight stakes
-    uint256 public constant BUYBACK_BPS = 400;      // 4% buyback reserve; the treasury gets 6% + extra-pod charges
+    uint256 public constant STAKES_BPS = 8_500;     // 85% of each base price is fight stakes (paid to winners)
+    uint256 public constant LAUNCH_POOL_BPS = 500;  // 5% to the $BRAWL launch pool; the treasury gets 10% + extra-pod charges
     uint256 public constant EXTRA_POD_BPS = 1_000;  // each extra pod costs 10% more than the one before
-    uint256 public constant MAX_WIN_BPS = 18_000;   // 3 wins = 6 stakes = 1.8x the base price
+    uint256 public constant MAX_WIN_BPS = 17_000;   // 3 wins = 6 stakes = 1.7x the base price
+    uint256 public constant ROUNDS = 3;             // stakes per pod
     uint256 public constant MAX_TIER = 3;
 
     struct Pot {
@@ -36,7 +38,7 @@ contract BrawlEscrow {
     address public owner;
     address public operator;        // the game server's key: may only settle pots
     address public treasury;
-    address public buybackReserve;  // held for a future $BRAWL buy-and-burn
+    address public launchPool;      // funds the $BRAWL launch
     bool public entriesPaused;
 
     mapping(uint8 => uint128) public tierPrice;                 // tier 1..3, in wei
@@ -49,11 +51,11 @@ contract BrawlEscrow {
     uint256 private locked = 1;
 
     event Entered(uint64 indexed start, uint8 indexed tier, bytes32 indexed ref, address player, uint256 amount);
-    event Settled(uint64 indexed start, uint8 indexed tier, uint256 winnings, uint256 treasuryCut, uint256 buybackCut);
+    event Settled(uint64 indexed start, uint8 indexed tier, uint256 winnings, uint256 treasuryCut, uint256 launchPoolCut);
     event Refunded(uint64 indexed start, uint8 indexed tier, address indexed player, uint256 amount);
     event Claimed(address indexed to, uint256 amount);
     event TierPrice(uint8 indexed tier, uint128 price);
-    event Roles(address operator, address treasury, address buybackReserve);
+    event Roles(address operator, address treasury, address launchPool);
     event Paused(bool paused);
     event OwnerChanged(address owner);
 
@@ -75,9 +77,9 @@ contract BrawlEscrow {
     modifier onlyOwner() { if (msg.sender != owner) revert NotOwner(); _; }
     modifier nonReentrant() { require(locked == 1, "reentrant"); locked = 2; _; locked = 1; }
 
-    constructor(address operator_, address treasury_, address buyback_, uint128[3] memory prices) {
+    constructor(address operator_, address treasury_, address launchPool_, uint128[3] memory prices) {
         owner = msg.sender;
-        _setRoles(operator_, treasury_, buyback_);
+        _setRoles(operator_, treasury_, launchPool_);
         for (uint8 t = 1; t <= MAX_TIER; t++) { tierPrice[t] = prices[t - 1]; emit TierPrice(t, prices[t - 1]); }
         emit OwnerChanged(msg.sender);
     }
@@ -157,12 +159,13 @@ contract BrawlEscrow {
             credit[who] += amounts[i];
             paid += amounts[i];
         }
-        if (paid != stakes) revert BadRanking();
-        uint256 buybackCut = base * BUYBACK_BPS / BPS;
-        uint256 treasuryCut = uint256(p.total) - paid - buybackCut;   // 6% + extra-pod charges + rounding
-        credit[buybackReserve] += buybackCut;
+        // 85% doesn't always split into whole-wei stakes: allow up to 1 wei short per stake.
+        if (paid > stakes || stakes - paid > uint256(p.entries) * ROUNDS) revert BadRanking();
+        uint256 poolCut = base * LAUNCH_POOL_BPS / BPS;
+        uint256 treasuryCut = uint256(p.total) - paid - poolCut;   // 10% + extra-pod charges + rounding
+        credit[launchPool] += poolCut;
         credit[treasury] += treasuryCut;
-        emit Settled(start, tier, paid, treasuryCut, buybackCut);
+        emit Settled(start, tier, paid, treasuryCut, poolCut);
     }
 
     // ---------- owner (no access to pots) ----------
@@ -172,7 +175,7 @@ contract BrawlEscrow {
         tierPrice[tier] = price; // pots already open keep the price they started with
         emit TierPrice(tier, price);
     }
-    function setRoles(address operator_, address treasury_, address buyback_) external onlyOwner { _setRoles(operator_, treasury_, buyback_); }
+    function setRoles(address operator_, address treasury_, address launchPool_) external onlyOwner { _setRoles(operator_, treasury_, launchPool_); }
     function pauseEntries(bool paused) external onlyOwner { entriesPaused = paused; emit Paused(paused); }
     function transferOwnership(address to) external onlyOwner { if (to == address(0)) revert ZeroAddress(); owner = to; emit OwnerChanged(to); }
 
@@ -189,10 +192,10 @@ contract BrawlEscrow {
     }
     function potOf(uint64 start, uint8 tier) external view returns (Pot memory) { return pots[potId(start, tier)]; }
 
-    function _setRoles(address operator_, address treasury_, address buyback_) private {
-        if (operator_ == address(0) || treasury_ == address(0) || buyback_ == address(0)) revert ZeroAddress();
-        operator = operator_; treasury = treasury_; buybackReserve = buyback_;
-        emit Roles(operator_, treasury_, buyback_);
+    function _setRoles(address operator_, address treasury_, address launchPool_) private {
+        if (operator_ == address(0) || treasury_ == address(0) || launchPool_ == address(0)) revert ZeroAddress();
+        operator = operator_; treasury = treasury_; launchPool = launchPool_;
+        emit Roles(operator_, treasury_, launchPool_);
     }
 
     receive() external payable { revert WrongAmount(); }

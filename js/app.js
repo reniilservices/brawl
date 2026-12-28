@@ -122,7 +122,7 @@ const tierOf = id => FEES.tiers.find(t => t.id === id) || FEES.tiers[0];
 const priceOf = t => !t.pls ? 'Free' : P(t.pls);
 const canPay = () => true;               // the player's wallet checks the PLS balance when paying
 const paidLabel = paid => paid?.amt ? P(paid.amt) : '';
-// Each pod's base price: 90% is its 3 fight stakes (one per round), 10% is the house cut.
+// Each pod's base price: 85% is its 3 fight stakes (one per round), 15% is the house cut.
 const stakeOf = t => t.pls * FEES.split.stakes / FEES.rounds;
 // A player's k-th extra pod (k = pods they already entered in this tournament and tier) costs 10% more each.
 const podPrice = (t, k) => Math.round(t.pls * (1 + FEES.extraPod * k));
@@ -141,8 +141,8 @@ function burnCard() {
   return `<section class="card"><h2 style="font-size:20px">Where the PLS goes</h2>
 <div class="grid3" style="margin-top:6px"><div class="card dark"><div class="big" style="font-size:20px">${fmt(Math.round(Number(o.pls_in)))}</div><b style="font-size:11px">PLS entered</b></div>
 <div class="card dark"><div class="big" style="font-size:20px">${fmt(Math.round(Number(o.treasury)))}</div><b style="font-size:11px">PLS to treasury</b></div>
-<div class="card dark"><div class="big" style="font-size:20px;color:var(--r)">${fmt(Math.round(Number(o.burned)))}</div><b style="font-size:11px">PLS buyback reserve</b></div></div>
-<p class="muted" style="margin:6px 0 0">Fixed in the escrow contract: ${Math.round(FEES.split.stakes * 100)}% of every entry goes to fight winners, ${Math.round(FEES.split.treasury * 100)}% to the treasury (plus extra-pod charges), ${Math.round(FEES.split.buyback * 100)}% to a reserve for a future $BRAWL buy-and-burn.${FEES.escrow.address ? ` <a href="${esc(CONFIG.explorer)}/address/${esc(FEES.escrow.address)}" target="_blank" rel="noopener">View the contract ↗</a>` : ''}</p></section>`;
+<div class="card dark"><div class="big" style="font-size:20px;color:var(--r)">${fmt(Math.round(Number(o.burned)))}</div><b style="font-size:11px">PLS to $BRAWL launch pool</b></div></div>
+<p class="muted" style="margin:6px 0 0">Fixed in the escrow contract: ${Math.round(FEES.split.stakes * 100)}% of every entry goes to fight winners, ${Math.round(FEES.split.treasury * 100)}% to the treasury (plus extra-pod charges), ${Math.round(FEES.split.launchpool * 100)}% to the $BRAWL launch pool. Prizes are in PLS for now; later they'll also be paid in $BRAWL and other PulseChain tokens.${FEES.escrow.address ? ` <a href="${esc(CONFIG.explorer)}/address/${esc(FEES.escrow.address)}" target="_blank" rel="noopener">View the contract ↗</a>` : ''}</p></section>`;
 }
 
 // ---------- pods ----------
@@ -442,7 +442,7 @@ ${online ? tourHistOnline(tn) : ''}${!online && S.tourHist.length ? `<section cl
 <div class="kv"><span>Every 3 hours: 1 hour to enter, 1 hour of play (a round every 20 minutes), then 1 hour cooldown.</span></div>
 <div class="kv"><span>A pod is 3 of your NFTs. Build as many pods as you have NFTs for (10 NFTs = 3 pods), then enter each pod yourself${FEES.paidLive ? ` in one tier: ${FEES.tiers.map(t => `${t.name} ${priceOf(t)}`).join(', ')}. Paid entries go from your wallet into the Brawl escrow contract` : '. Entry is free for now'}.</span></div>
 <div class="kv"><span>Every pod entered plays in one table, however many there are. Each round pairs pods on similar points, never two pods from the same wallet and never the same two pods twice: 3 points for a win, 1 for a loss. After 3 rounds the table is ranked by points, then wins, then power.</span></div>
-${FEES.paidLive ? `<div class="kv"><span>Paid tiers: each pod's entry is split into 3 equal stakes, one per round, after a ${Math.round((FEES.split.treasury + FEES.split.buyback) * 100)}% house cut (${Math.round(FEES.split.treasury * 100)}% treasury, ${Math.round(FEES.split.buyback * 100)}% buyback reserve). The winner of each fight takes both pods' stakes; against a computer pod your stake comes back. A second pod costs ${Math.round(FEES.extraPod * 100)}% more, a third ${Math.round(FEES.extraPod * 200)}% more, and so on. The escrow contract pays out after the hour of play; if it hasn't within 24 hours, every player can take their entry back.</span></div>` : '<div class="kv"><span>After launch, paid tiers split each pot: 75% prizes in $BRAWL, 10% burned, 15% treasury.</span></div>'}</section>
+${FEES.paidLive ? `<div class="kv"><span>Paid tiers: each pod's entry is split into 3 equal stakes, one per round, after a ${Math.round((FEES.split.treasury + FEES.split.launchpool) * 100)}% house cut (${Math.round(FEES.split.treasury * 100)}% treasury, ${Math.round(FEES.split.launchpool * 100)}% $BRAWL launch pool), so ${Math.round(FEES.split.stakes * 100)}% goes to winners. The winner of each fight takes both pods' stakes; against a computer pod your stake comes back. A second pod costs ${Math.round(FEES.extraPod * 100)}% more, a third ${Math.round(FEES.extraPod * 200)}% more, and so on. The escrow contract pays out after the hour of play; if it hasn't within 24 hours, every player can take their entry back.</span></div>` : '<div class="kv"><span>After launch, paid tiers split each pot: 75% prizes in $BRAWL, 10% burned, 15% treasury.</span></div>'}</section>
 <p class="muted" style="margin:0">${online ? 'Online: real players. When a pod has no other player\'s pod left to meet, it fights a computer pod of similar power (computer pods are not ranked).' : 'Offline: rivals are computer-run. Connect a wallet and sign in to play real players.'}</p>`;
   },
 

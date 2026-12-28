@@ -1,6 +1,6 @@
 // Brawl game settings. Change numbers here to tune the game.
 export const CONFIG = {
-  version: '1.8.0',
+  version: '1.10.0',
   formula: 'Power v2',
   // WalletConnect / Reown project ID (free at dashboard.reown.com). Add your site's
   // domain to the project's allowed domains. Leave empty to use browser wallets only.
@@ -29,7 +29,8 @@ export const CONFIG = {
   // Public IPFS gateways, tried in order when an NFT image is on IPFS.
   // Checked Dec 2026: ipfs.io and dweb.link now answer embedded images with a bot
   // challenge that blocks them on other sites, so they are last resorts only.
-  ipfsGateways: ['https://gateway.pinata.cloud/ipfs/', 'https://ipfs.filebase.io/ipfs/', 'https://ipfs.io/ipfs/', 'https://dweb.link/ipfs/'],
+  // Filebase first: it fetches from the whole IPFS network and keeps a copy (Mintra uses it too)
+  ipfsGateways: ['https://ipfs.filebase.io/ipfs/', 'https://gateway.pinata.cloud/ipfs/', 'https://ipfs.io/ipfs/', 'https://dweb.link/ipfs/'],
   // Optional: address of the image proxy Worker (worker/image-proxy.js), ending in ?url=
   imageProxy: '',
 
@@ -62,6 +63,8 @@ export const CONFIG = {
     // Entries and prizes are in PLS, held by the BrawlEscrow contract (contracts/BrawlEscrow.sol).
     // Paste its address after deploying. The prices above must match the contract's tierPrice.
     escrow: { address: '', chainId: 369, rpc: 'https://rpc.pulsechain.com' },
+    // The wallets the escrow pays the house share to (contracts/DEPLOY.md). Shown with live balances on /stats.
+    wallets: { treasury: '', launchpool: '' },
     testPlsPerBrawl: 250,  // TEST price, used only until `brawl.token` and `brawl.pair` are set
     // After launch: paste the $BRAWL token and its PulseX $BRAWL/WPLS pair address.
     // The game then reads the live price from the pair at the entry stage.
@@ -70,10 +73,11 @@ export const CONFIG = {
     priceMaxMove: 0.02,    // if the price moved more than 2% since it was shown, ask the player to check again
     minLiquidityPLS: 1000000, // refuse $BRAWL-priced entries if the pool is thinner than this
     brawlDiscount: 0.10,   // paying in $BRAWL costs 10% less; the treasury covers the difference
-    // Fixed in the contract. Of each pod's base price: 10% house (6% treasury, 4% buyback reserve for a
-    // future $BRAWL buy-and-burn) and 90% fight stakes, 30% per round. Each fight's winner takes both
-    // stakes; a stake against a computer pod comes back. Extra pods cost 10% more each, to the treasury.
-    split: { stakes: 0.90, treasury: 0.06, buyback: 0.04 },
+    // Fixed in the contract. Of each pod's base price: 85% fight stakes for the winners (3 stakes of
+    // about 28.33%), 10% treasury and 5% $BRAWL launch pool. Each fight's winner takes both stakes; a
+    // stake against a computer pod comes back. Extra pods cost 10% more each, to the treasury.
+    // Prizes are PLS for now; later they'll also be paid in $BRAWL and other PulseChain tokens.
+    split: { stakes: 0.85, treasury: 0.10, launchpool: 0.05 },
     rounds: 3,
     extraPod: 0.10,
     demoPLS: 1000000,      // test PLS balance (unused while paidLive is false)

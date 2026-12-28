@@ -21,14 +21,14 @@ async function reverts(p, name, m) {
 const g = ganache.provider({ logging: { quiet: true }, wallet: { totalAccounts: 12, defaultBalance: 10_000_000 }, chain: { chainId: 369, hardfork: 'shanghai' } });
 const provider = new ethers.BrowserProvider(g);
 const S = await Promise.all([...Array(12).keys()].map(i => provider.getSigner(i)));
-const [owner, op, treasury, buyback, ...players] = S;
+const [owner, op, treasury, pool, ...players] = S;
 const addr = s => s.address;
 const now = async () => Number((await g.request({ method: 'eth_getBlockByNumber', params: ['latest', false] })).timestamp);
 const warpTo = async t => { const d = t - await now(); if (d > 0) await g.request({ method: 'evm_increaseTime', params: ['0x' + d.toString(16)] }); await g.request({ method: 'evm_mine', params: [] }); const n = await now(); if (n < t) await g.request({ method: 'evm_mine', params: [{ timestamp: t }] }); };
 const ref = s => ethers.id(s);
 
 const F = new ethers.ContractFactory(abi, bytecode, owner);
-const esc = await F.deploy(addr(op), addr(treasury), addr(buyback), PRICES);
+const esc = await F.deploy(addr(op), addr(treasury), addr(pool), PRICES);
 await esc.waitForDeployment();
 const as = s => esc.connect(s);
 const credit = async s => await esc.credit(addr(s));
@@ -70,8 +70,9 @@ ok(await esc.nextPrice(t0, 1, addr(players[5])) === P0, 'open pot keeps its base
 await (await as(owner).setTierPrice(1, P0)).wait();
 
 // --- settling ---
-const stake = P0 * 3000n / 10000n;               // 7,500 PLS: one round's stake
-const stakesTotal = P0 * 6n * 9000n / 10000n;    // 90% of 6 base prices
+const stake = P0 * 8500n / 10000n / 3n;          // about 7,083 PLS: one round's stake (rounded down to whole wei)
+const stakesTotal = P0 * 6n * 8500n / 10000n;    // 85% of 6 base prices
+const cap = P0 * 17000n / 10000n;                // 1.7x base: 3 wins
 const W = (r, n) => [ref(r), stake * BigInt(n)];
 // a: 3 wins (6 stakes), d: 2 wins (4), e: 1 win + 1 vs computer (3), f: 1 win (2), b: vs computer once (1), c: 0 -> 16? adjust to 18
 const good = [W('a', 6), W('d', 4), W('e', 3), W('f', 2), W('b', 3)];   // 18 stakes = 6 pods x 3
@@ -81,12 +82,15 @@ await warpTo(t0 + 3600 + 60);
 await reverts(as(players[5]).enter(t0, 1, ref('late'), { value: P0 }), 'EntriesClosed', 'enter after window');
 await reverts(as(owner).settle(t0, 1, R(good), A(good)), 'NotOperator', 'owner cannot settle');
 await reverts(as(op).settle(t0, 1, R(good), A(good).slice(0, 4)), 'BadRanking', 'refs and amounts must match');
-const short = good.map(([r, a], i) => [r, i === 0 ? a - 1n : a]);
-await reverts(as(op).settle(t0, 1, R(short), A(short)), 'BadRanking', 'amounts must add up exactly (1 wei short)');
-const over = good.map(([r, a], i) => [r, i === 0 ? a + 1n : a]);
-await reverts(as(op).settle(t0, 1, R(over), A(over)), 'BadRanking', 'amounts must add up exactly (1 wei over)');
-const capped = [[ref('a'), stake * 6n + 1n], [ref('d'), stake * 4n - 1n], ...good.slice(2)];
-await reverts(as(op).settle(t0, 1, R(capped), A(capped)), 'BadRanking', 'no entry above 1.8x base');
+const goodSum = A(good).reduce((a, b) => a + b, 0n);
+ok(stakesTotal - goodSum <= 18n && goodSum <= stakesTotal, `whole stakes fall short of 85% by at most 1 wei each (${stakesTotal - goodSum} wei)`);
+const short = good.map(([r, a], i) => [r, i === 0 ? a - 100n : a]);
+await reverts(as(op).settle(t0, 1, R(short), A(short)), 'BadRanking', 'amounts may not fall short of 85% by more than rounding');
+const dust = stakesTotal - goodSum;
+const over = good.map(([r, a], i) => [r, i === 0 ? a + dust + 1n : a]);
+await reverts(as(op).settle(t0, 1, R(over), A(over)), 'BadRanking', 'amounts may not exceed 85% (1 wei over)');
+const capped = [[ref('a'), cap + 1n], [ref('d'), stake * 4n - (cap + 1n - stake * 6n)], ...good.slice(2)];
+await reverts(as(op).settle(t0, 1, R(capped), A(capped)), 'BadRanking', 'no entry above 1.7x base');
 const dup = [W('a', 6), W('a', 4), ...good.slice(2)];
 await reverts(as(op).settle(t0, 1, R(dup), A(dup)), 'BadRanking', 'repeat ref');
 const stranger = [W('a', 6), [ref('zzz'), stake * 4n], ...good.slice(2)];
@@ -94,22 +98,23 @@ await reverts(as(op).settle(t0, 1, R(stranger), A(stranger)), 'BadRanking', 'ref
 const otherTier = [W('a', 6), [ref('s1'), stake * 4n], ...good.slice(2)];
 await reverts(as(op).settle(t0, 1, R(otherTier), A(otherTier)), 'BadRanking', 'ref from another tier');
 
-const before = await Promise.all([players[0], players[1], players[2], players[3], treasury, buyback].map(credit));
+const before = await Promise.all([players[0], players[1], players[2], players[3], treasury, pool].map(credit));
 try { await as(op).settle.staticCall(t0, 1, R(good), A(good)); } catch (e) { const d = e.data || e.info?.error?.data?.result; console.log('settle reverts with', d && iface.parseError(d)?.name, d); }
 await (await as(op).settle(t0, 1, R(good), A(good), { gasLimit: 1_000_000 })).wait();
-const after = await Promise.all([players[0], players[1], players[2], players[3], treasury, buyback].map(credit));
+const after = await Promise.all([players[0], players[1], players[2], players[3], treasury, pool].map(credit));
 ok(after[0] - before[0] === stake * 9n, 'player 0 credited for pods a + b (9 stakes)');
 ok(after[1] - before[1] === stake * 4n && after[2] - before[2] === stake * 3n && after[3] - before[3] === stake * 2n, 'other winners credited per stake');
-ok(after[5] - before[5] === P0 * 6n * 400n / 10000n, 'buyback reserve gets 4% of base entries');
-ok(after[4] - before[4] === P0 * 6n * 600n / 10000n + P0 * 3000n / 10000n, 'treasury gets 6% + the extra-pod charges');
+ok(after[5] - before[5] === P0 * 6n * 500n / 10000n, 'launch pool gets 5% of base entries');
+ok(after[4] - before[4] === P0 * 6n * 1000n / 10000n + P0 * 3000n / 10000n + dust, 'treasury gets 10% + the extra-pod charges + rounding dust');
 const credited = after.reduce((a, b) => a + b, 0n) - before.reduce((a, b) => a + b, 0n);
 ok(credited === paidIn, 'every wei paid in is credited');
 await reverts(as(op).settle(t0, 1, R(good), A(good)), 'AlreadySettled', 'settle twice');
 await reverts(as(players[0]).refund(t0, 1), 'AlreadySettled', 'no refund once settled');
 
-// Silver: a single pod meets only computer pods, so it gets its 3 stakes back (90%)
-await (await as(op).settle(t0, 2, [ref('s1')], [PRICES[1] * 9000n / 10000n], { gasLimit: 1_000_000 })).wait();
-ok(await credit(players[4]) === PRICES[1] * 9000n / 10000n, 'lone pod gets its stakes back');
+// Silver: a single pod meets only computer pods, so it gets its 3 stakes back (85%)
+const sStakes = PRICES[1] * 8500n / 10000n / 3n * 3n;
+await (await as(op).settle(t0, 2, [ref('s1')], [sStakes], { gasLimit: 1_000_000 })).wait();
+ok(await credit(players[4]) === sStakes, 'lone pod gets its stakes back');
 
 // --- claiming ---
 const bal0 = await provider.getBalance(addr(players[1]));
@@ -118,7 +123,7 @@ const gas = rc.gasUsed * rc.gasPrice;
 ok((await provider.getBalance(addr(players[1]))) === bal0 + stake * 4n - gas, 'claim pays out the credit');
 ok(await credit(players[1]) === 0n, 'credit cleared after claim');
 await reverts(as(players[1]).claim(), 'NothingToClaim', 'claim twice');
-await (await as(treasury).claim()).wait(); await (await as(buyback).claim()).wait();
+await (await as(treasury).claim()).wait(); await (await as(pool).claim()).wait();
 
 // --- refunds when the server never settles ---
 const t1 = t0 + CYCLE;
@@ -127,7 +132,7 @@ await (await as(players[6]).enter(t1, 3, ref('g1'), { value: PRICES[2] })).wait(
 await (await as(players[7]).enter(t1, 3, ref('g2'), { value: PRICES[2] })).wait();
 await reverts(as(players[6]).refund(t1, 3), 'TooEarly', 'refund before 24h');
 await warpTo(t1 + 24 * 3600 + 120); console.log('chain time vs deadline:', (await now()) - (t1 + 24 * 3600));
-await reverts(as(op).settle(t1, 3, [ref('g1')], [PRICES[2] * 2n * 9000n / 10000n]), 'TooLate', 'settle after 24h');
+await reverts(as(op).settle(t1, 3, [ref('g1')], [PRICES[2] * 2n * 8500n / 10000n]), 'TooLate', 'settle after 24h');
 await (await as(players[6]).refund(t1, 3, { gasLimit: 300000 })).wait();
 ok(await credit(players[6]) === PRICES[2], 'refund credits the full entry');
 await reverts(as(players[6]).refund(t1, 3), 'NothingToClaim', 'refund twice');
