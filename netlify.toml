@@ -32,6 +32,12 @@
   status = 301
   force = true
 
+# Public stats page.
+[[redirects]]
+  from = "/stats"
+  to = "/stats.html"
+  status = 200
+
 # The game lives at /play (play.html); the landing page is the site root.
 [[redirects]]
   from = "/play"

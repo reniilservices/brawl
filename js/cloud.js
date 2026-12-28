@@ -115,6 +115,11 @@ export async function cupAddWin(week, key, power) {
   const c = await client();
   must(await c.rpc('cup_add_win', { p_week: week, p_key: key, p_power: power }));
 }
+// Public totals for the stats page (no personal data).
+export async function publicStats() {
+  const c = await client();
+  return must(await c.rpc('public_stats'));
+}
 // Player leaderboard since a date: top `limit` players plus `me` (wallet) if they're further down.
 export async function playerBoard(since, limit = 50, me = null) {
   const c = await client();

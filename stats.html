@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Brawl stats: open numbers</title>
+<meta name="description" content="Live, public numbers for Brawl: players, fights, tournaments, where entry PLS goes, and links to the code and contract.">
+<meta name="theme-color" content="#07060c">
+<meta property="og:title" content="Brawl stats: open numbers">
+<meta property="og:description" content="Players, fights, tournaments and every PLS flow, live and public.">
+<meta property="og:url" content="https://brawlonpulse.xyz/stats">
+<meta property="og:image" content="https://brawlonpulse.xyz/icons/icon-512.png">
+<link rel="canonical" href="https://brawlonpulse.xyz/stats">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/landing.css">
+<link rel="stylesheet" href="css/stats.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <a class="logo" href="./" aria-label="Brawl home">BRAWL<b>.</b></a>
+  <nav aria-label="Sections"><a href="#activity">Activity</a><a href="#money">PLS</a><a href="#tournaments">Tournaments</a><a href="#verify">Verify</a></nav>
+  <a class="btn" href="play">Play now</a>
+</header>
+
+<main id="main">
+<section class="sec stats-hero">
+  <span class="kicker">Open numbers</span>
+  <h1>Brawl in numbers</h1>
+  <p class="lead">Everything here is read live from the game's public database and from PulseChain. No wallets or personal details are shown, only totals.</p>
+  <p class="note" id="updated" aria-live="polite">Loading…</p>
+</section>
+
+<section aria-label="Totals"><div class="tiles" id="tiles"></div></section>
+
+<section class="sec" id="activity">
+  <h2>Activity</h2>
+  <div class="card chart-card">
+    <div class="chart-head"><h3>Fights per day</h3><button class="tog" id="tableToggle" aria-pressed="false">Show as table</button></div>
+    <p class="muted" style="margin:0 0 10px">Last 14 days (UTC). Counts every fight once its round has been shown, against players and computer pods.</p>
+    <div id="chart" class="chart" role="img" aria-label="Bar chart of fights per day"></div>
+    <div id="chartTable" class="ctable" hidden></div>
+  </div>
+</section>
+
+<section class="sec" id="money">
+  <h2>Where entry PLS goes</h2>
+  <div id="money-body"></div>
+</section>
+
+<section class="sec" id="tournaments">
+  <h2>Recent tournaments</h2>
+  <p class="muted">A tournament starts every 3 hours. Paid tables are paid out by the escrow contract; each payout links to its PulseChain transaction.</p>
+  <div class="scrollx"><table class="tt" id="tourTable"><caption class="sr">Recent tournaments</caption></table></div>
+</section>
+
+<section class="sec" id="verify">
+  <h2>Check it yourself</h2>
+  <div class="cards three" id="verify-cards"></div>
+</section>
+</main>
+
+<footer class="foot">
+  <span class="logo small">BRAWL<b>.</b></span>
+  <span>Built on PulseChain · <a href="play">Play</a> · <a href="./">Home</a></span>
+  <span class="muted">Brawl is a game. Nothing here is financial advice.</span>
+</footer>
+
+<script type="module" src="js/statspage.js"></script>
+</body>
+</html>

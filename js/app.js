@@ -439,7 +439,7 @@ ${burnCard()}`;
     return `
 <section class="win" style="text-align:left;padding:20px 16px">
   <h1 style="font-size:40px">Leaders</h1>
-  <p>Players ranked by fight wins in tournaments and Versus${FEES.paidLive ? ', then PLS won' : ''}</p>
+  <p>Players ranked by fight wins in tournaments and Versus${FEES.paidLive ? ', then PLS won' : ''}. <a href="stats" target="_blank" rel="noopener">See the open stats</a></p>
 </section>
 <div class="seg" role="group" aria-label="Period">${[['week', 'This week'], ['all', 'All time']].map(([k, l]) => `<button class="${board.period === k ? 'on' : ''}" data-act="board-period" data-k="${k}">${l}</button>`).join('')}</div>
 ${!cloud.enabled() ? '<section class="card dark"><b>The leaderboard needs the online game.</b></section>'
