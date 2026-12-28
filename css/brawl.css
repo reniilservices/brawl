@@ -105,7 +105,7 @@ a{color:var(--y)}
 .tr.head{border:0;background:none;padding:0 10px;font-size:12px;font-weight:800;color:var(--m)}
 .tr .n{text-align:right;font-weight:800}
 
-.nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:480px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:rgba(17,13,28,.96);backdrop-filter:blur(8px);border-top:2px solid;border-image:var(--pc) 1;z-index:5}
+.nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:480px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:rgba(17,13,28,.96);backdrop-filter:blur(8px);border-top:2px solid;border-image:var(--pc) 1;z-index:5}
 .nav button{min-height:62px;border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px;font-weight:800;color:var(--m)}
 .nav button[aria-current=page]{color:var(--y)}
 .nav svg{width:22px;height:22px}
@@ -321,3 +321,12 @@ button,.btn,.chip{touch-action:manipulation;-webkit-tap-highlight-color:transpar
 .strip .sf span{font-size:11px;font-weight:700;opacity:.8}
 .strip .sf.on{border-color:var(--c,#00def9);box-shadow:0 0 14px rgba(0,222,249,.35)}
 .strip .sf:hover{border-color:var(--p,#ac0ded)}
+
+/* Player leaderboard */
+.lbt .tr.lb{grid-template-columns:36px minmax(0,1fr) 64px 64px}
+.lbt.paid .tr.lb{grid-template-columns:36px minmax(0,1fr) 56px 56px 84px}
+.tr.lb a{color:inherit;font-weight:800;text-decoration:none}
+.tr.lb a:hover{color:var(--c)}
+.tr.lb.me{background:rgba(0,222,249,.08);box-shadow:inset 3px 0 0 var(--c)}
+.tr.lb.gap{padding:2px 12px;min-height:0}
+@media (max-width:560px){.lbt.paid .tr.lb{grid-template-columns:28px minmax(0,1fr) 44px 48px 64px;font-size:13px}}

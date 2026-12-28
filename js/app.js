@@ -206,9 +206,10 @@ const ICONS = {
   home: 'M14.5 17.5 3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2',
   roster: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
   pod: 'M3 4h6v4H3zM3 16h6v4H3zM15 10h6v4h-6zM9 6h3v12H9M12 12h3',
-  cup: 'M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4M17 6h3v2a3 3 0 0 1-3 3M7 6H4v2a3 3 0 0 0 3 3'
+  cup: 'M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4M17 6h3v2a3 3 0 0 1-3 3M7 6H4v2a3 3 0 0 0 3 3',
+  ranks: 'M4 20V10M10 20V4M16 20v-7M22 20H2'
 };
-const nav = () => `<nav class="nav" aria-label="Main">${[['home', 'Fight', 'home'], ['roster', 'Roster', 'roster'], ['tour', 'Tourneys', 'pod'], ['cup', 'Cup', 'cup']].map(([v, l, ic]) =>
+const nav = () => `<nav class="nav" aria-label="Main">${[['home', 'Fight', 'home'], ['roster', 'Roster', 'roster'], ['tour', 'Tourneys', 'pod'], ['cup', 'Cup', 'cup'], ['leaders', 'Leaders', 'ranks']].map(([v, l, ic]) =>
   `<button data-act="go" data-v="${v}" ${view === v || (v === 'tour' && view === 'pod') || (v === 'home' && view === 'versus') ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[ic]}"/></svg>${l}</button>`).join('')}</nav>`;
 
 let walletMenu = false;
@@ -429,6 +430,34 @@ ${burnCard()}`;
   return `<button class="item ${on ? 'on' : ''}" data-act="pod-toggle" data-k="${esc(f.key)}" ${taken ? 'disabled style="opacity:.45"' : ''}>${pic(f)}<span><span class="nm">${esc(f.name)}</span><br><span style="font-size:12px;font-weight:600">${esc(f.collection)}</span><br><span class="tag">${f.cls}</span> <span style="font-size:12px;font-weight:800">${taken ? 'In ' + esc(other.name) : on ? 'Picked' : 'Lv ' + f.level}</span></span><span class="pw">${s.power}</span></button>`; }).join('')}</div></section>`;
   },
 
+  leaders() {
+    boardLoad();
+    const rows = board.rows[board.period], me = (S.wallet || '').toLowerCase();
+    const top = (rows || []).filter(r => r.rank <= 50), mine = (rows || []).find(r => r.wallet.toLowerCase() === me);
+    const row = r => { const isMe = r.wallet.toLowerCase() === me, rate = r.fights ? Math.round(r.wins / r.fights * 100) : 0;
+      return `<div class="tr lb ${isMe ? 'me' : ''}"><b>${r.rank}</b><span><a href="${esc(CONFIG.info.owner.replace('{address}', r.wallet))}" target="_blank" rel="noopener" title="See their NFTs on ${esc(CONFIG.info.name)}">${playerName(r)}</a>${isMe ? ' <span class="tag">You</span>' : ''}<br><span class="muted" style="font-size:12px">${fmt(r.fights)} fights · ${rate}% won${r.wins_vs_players ? ` · ${fmt(r.wins_vs_players)} vs players` : ''} · ${fmt(r.pods)} pod${Number(r.pods) === 1 ? '' : 's'}</span></span><span class="n">${fmt(r.wins)}</span><span class="n">${fmt(r.points)}</span>${FEES.paidLive ? `<span class="n">${fmt(Math.round(Number(r.pls_won)))}</span>` : ''}</div>`; };
+    return `
+<section class="win" style="text-align:left;padding:20px 16px">
+  <h1 style="font-size:40px">Leaders</h1>
+  <p>Players ranked by fight wins in tournaments and Versus${FEES.paidLive ? ', then PLS won' : ''}</p>
+</section>
+<div class="seg" role="group" aria-label="Period">${[['week', 'This week'], ['all', 'All time']].map(([k, l]) => `<button class="${board.period === k ? 'on' : ''}" data-act="board-period" data-k="${k}">${l}</button>`).join('')}</div>
+${!cloud.enabled() ? '<section class="card dark"><b>The leaderboard needs the online game.</b></section>'
+  : board.err ? `<section class="card dark"><b>Couldn't load the leaderboard.</b><p class="muted" style="margin:4px 0 0">${esc(board.err)}</p></section>`
+  : !rows ? '<section class="card dark"><b>Loading the leaderboard…</b></section>'
+  : !top.length ? `<section class="card dark"><b>No fights yet ${board.period === 'week' ? 'this week' : ''}</b><p class="muted" style="margin:4px 0 0">Enter a tournament or post a Versus fight to get on the board.</p></section>`
+  : `<div class="table lbt ${FEES.paidLive ? 'paid' : ''}"><div class="tr lb head"><span>#</span><span>Player</span><span class="n">Wins</span><span class="n">Points</span>${FEES.paidLive ? '<span class="n">PLS won</span>' : ''}</div>
+${top.map(row).join('')}
+${mine && mine.rank > 50 ? `<div class="tr lb gap"><span></span><span class="muted">…</span></div>${row(mine)}` : ''}</div>`}
+${S.wallet && rows && !mine ? '<p class="muted" style="margin:0">You\'re not on the board yet: win a fight in a tournament or Versus.</p>' : ''}
+${!S.wallet ? '<p class="muted" style="margin:0">Connect your wallet to see where you rank.</p>' : ''}
+<section class="card"><h2 style="font-size:20px">How it's ranked</h2>
+<div class="kv"><span>Wins counts every fight your pods win, against players and computer pods, once the fight has been shown.</span></div>
+<div class="kv"><span>Points are tournament points: 3 for a win, 1 for a loss.</span></div>
+${FEES.paidLive ? '<div class="kv"><span>PLS won is paid-tier winnings from finished tournaments.</span></div>' : ''}
+<div class="kv"><span>Ties go to more PLS won, then more points, then the better win rate.</span></div>
+<div class="kv"><span>Tap a player to see their NFTs on ${esc(CONFIG.info.name)}. "This week" starts on Monday (UTC).</span></div></section>`;
+  },
   cup() {
     // Real wins from every signed-in player this week, grouped by collection.
     cupLiveCard();
@@ -520,6 +549,20 @@ ${face(a, 'l')}${face(b, 'r')}
 const heroBurst = () => `<svg viewBox="0 0 400 200" preserveAspectRatio="xMidYMid slice" style="position:absolute;inset:0;width:100%;height:100%" aria-hidden="true"><defs><linearGradient id="bg2" x1="0" x2="1"><stop offset="0" stop-color="#0198ff"/><stop offset=".5" stop-color="#ac0ded"/><stop offset="1" stop-color="#f40b74"/></linearGradient></defs><g fill="url(#bg2)" opacity=".35">${Array.from({ length: 10 }, (_, i) => { const a = i / 10 * Math.PI * 2, b = a + 0.25; return `<path d="M200 100 L${200 + 400 * Math.cos(a)} ${100 + 400 * Math.sin(a)} L${200 + 400 * Math.cos(b)} ${100 + 400 * Math.sin(b)}Z"/>`; }).join('')}</g></svg>`;
 
 // ---------- Collection Cup ----------
+// ---------- player leaderboard ----------
+const board = { period: 'week', rows: {}, at: {}, err: '' };
+const weekStart = () => { const d = new Date(); const day = (d.getUTCDay() + 6) % 7; return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day); };
+function boardLoad() {
+  if (!cloud.enabled()) return;
+  const k = board.period;
+  if (Date.now() - (board.at[k] || 0) < 60e3) return;
+  board.at[k] = Date.now();
+  cloud.playerBoard(k === 'week' ? weekStart() : Date.UTC(2026, 0, 1), 50, S.wallet || null)
+    .then(r => { const ch = JSON.stringify(r) !== JSON.stringify(board.rows[k]); board.rows[k] = r || []; board.err = ''; if (ch && view === 'leaders' && !live) render(); })
+    .catch(e => { board.err = e.message; if (view === 'leaders' && !live) render(); });
+}
+const playerName = r => r.name ? esc(r.name) : esc(r.wallet.slice(0, 6) + '…' + r.wallet.slice(-4));
+
 function cupLiveCard() {
   if (!cloud.enabled()) return '';
   if (Date.now() - cloudLive.cupAt > 60e3) { cloudLive.cupAt = Date.now(); cloud.cupTop(S.cup.week, 300).then(r => { const ch = JSON.stringify(r) !== JSON.stringify(cloudLive.cup); cloudLive.cup = r || []; if (ch && view === 'cup' && !live) render(); }).catch(() => {}); }
@@ -1218,6 +1261,7 @@ document.addEventListener('click', async e => {
   else if (a === 'price') { refreshPrice(true).then(render); }
   else if (a === 'tier') { S.tier = b.dataset.t; persist(); render(); }
   else if (a === 'claim') { claimNow(); }
+  else if (a === 'board-period') { board.period = b.dataset.k; render(); }
   else if (a === 'refund') { refundNow(Number(b.dataset.s), b.dataset.t); }
   else if (a === 'vs-size') { vsSize = Number(b.dataset.n); vsPick = (vsPick || []).slice(0, vsSize); render(); }
   else if (a === 'vs-stake') { vsStake = b.dataset.n; render(); }

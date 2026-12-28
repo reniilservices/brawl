@@ -115,6 +115,11 @@ export async function cupAddWin(week, key, power) {
   const c = await client();
   must(await c.rpc('cup_add_win', { p_week: week, p_key: key, p_power: power }));
 }
+// Player leaderboard since a date: top `limit` players plus `me` (wallet) if they're further down.
+export async function playerBoard(since, limit = 50, me = null) {
+  const c = await client();
+  return must(await c.rpc('player_board', { since: new Date(since).toISOString(), lim: limit, me }));
+}
 export async function cupTop(week, limit = 30) {
   const c = await client();
   return must(await c.from('cup_wins').select('nft_key,contract,collection,token_id,name,image,wins,power').eq('week', week).order('wins', { ascending: false }).limit(limit));
