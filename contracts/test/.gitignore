@@ -3,3 +3,6 @@ BrawlEscrow.json
 server.bundle.mjs
 node_modules
 power.bundle.mjs
+sim.bundle.mjs
+sim-result.json
+sim-fights.txt
