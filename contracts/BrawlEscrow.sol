@@ -5,10 +5,13 @@ pragma solidity 0.8.24;
 /// @notice Holds each tournament's PLS entry fees and pays them out by fixed rules.
 ///
 /// Rules the contract enforces, whoever runs the server:
-/// - Entries are only taken during a tournament's 1-hour entry window, at that tier's price.
-/// - Each pot splits 75% prizes / 15% treasury / 10% buyback reserve.
-/// - Prizes go to the top 4 entries (50/28/14/8; shares are rescaled if there are fewer
-///   than 4 entries). The operator can only rank entries that actually paid into that pot.
+/// - Entries are only taken during a tournament's 1-hour entry window.
+/// - A player's first pod in a pot costs the tier price; each extra pod costs 10% more than the
+///   one before (2nd +10%, 3rd +20%, ...). The extra goes to the treasury.
+/// - Of every pod's base price, 10% is kept (6% treasury, 4% buyback reserve) and 90% is the
+///   pod's 3 fight stakes. Each fight's winner takes both stakes; a stake against a computer
+///   pod is returned. The operator reports each entry's winnings, which must add up to exactly
+///   90% of the base entries, and no entry can get more than 1.8x its base price (3 wins).
 /// - If a pot isn't settled within 24 hours of the tournament start, every player can
 ///   take back what they paid. Nobody can withdraw a pot any other way, the owner included.
 /// - Winnings are credited and withdrawn with claim(), so one failing wallet can't block others.
@@ -17,13 +20,15 @@ contract BrawlEscrow {
     uint256 public constant ENTRY_WINDOW = 1 hours; // entries open for the first hour
     uint256 public constant SETTLE_WINDOW = 24 hours; // after this, unsettled pots refund
     uint256 public constant BPS = 10_000;
-    uint256 public constant PRIZE_BPS = 7_500;
-    uint256 public constant TREASURY_BPS = 1_500;   // the remaining 10% is the buyback reserve
+    uint256 public constant STAKES_BPS = 9_000;     // 90% of each base price is fight stakes
+    uint256 public constant BUYBACK_BPS = 400;      // 4% buyback reserve; the treasury gets 6% + extra-pod charges
+    uint256 public constant EXTRA_POD_BPS = 1_000;  // each extra pod costs 10% more than the one before
+    uint256 public constant MAX_WIN_BPS = 18_000;   // 3 wins = 6 stakes = 1.8x the base price
     uint256 public constant MAX_TIER = 3;
 
     struct Pot {
-        uint128 price;      // price per entry, fixed when the pot's first entry arrives
-        uint128 total;      // PLS paid in
+        uint128 price;      // base price per pod, fixed when the pot's first entry arrives
+        uint128 total;      // PLS paid in (base prices + extra-pod charges)
         uint32 entries;
         bool settled;
     }
@@ -38,12 +43,13 @@ contract BrawlEscrow {
     mapping(bytes32 => Pot) public pots;                         // potId => pot
     mapping(bytes32 => mapping(bytes32 => address)) public entrantOf; // potId => entry ref => player
     mapping(bytes32 => mapping(address => uint256)) public paidBy;    // potId => player => PLS paid
+    mapping(bytes32 => mapping(address => uint32)) public podsBy;     // potId => player => pods entered
     mapping(address => uint256) public credit;                   // claimable PLS
 
     uint256 private locked = 1;
 
     event Entered(uint64 indexed start, uint8 indexed tier, bytes32 indexed ref, address player, uint256 amount);
-    event Settled(uint64 indexed start, uint8 indexed tier, bytes32[] ranked, uint256 prizes, uint256 treasuryCut, uint256 buybackCut);
+    event Settled(uint64 indexed start, uint8 indexed tier, uint256 winnings, uint256 treasuryCut, uint256 buybackCut);
     event Refunded(uint64 indexed start, uint8 indexed tier, address indexed player, uint256 amount);
     event Claimed(address indexed to, uint256 amount);
     event TierPrice(uint8 indexed tier, uint128 price);
@@ -92,9 +98,10 @@ contract BrawlEscrow {
             if (price == 0) revert BadTier();
             p.price = price;
         }
-        if (msg.value != p.price) revert WrongAmount();
+        if (msg.value != priceFor(p.price, podsBy[id][msg.sender])) revert WrongAmount();
         if (ref == bytes32(0) || entrantOf[id][ref] != address(0)) revert RefUsed();
         entrantOf[id][ref] = msg.sender;
+        podsBy[id][msg.sender] += 1;
         paidBy[id][msg.sender] += msg.value;
         p.total += uint128(msg.value);
         p.entries += 1;
@@ -126,9 +133,9 @@ contract BrawlEscrow {
 
     // ---------- game server ----------
 
-    /// @notice Pay out a pot. `ranked` lists entry refs from 1st place down: exactly
-    /// min(4, entries) refs, each paid into this pot, no repeats.
-    function settle(uint64 start, uint8 tier, bytes32[] calldata ranked) external nonReentrant {
+    /// @notice Pay out a pot. `refs` and `amounts` give each entry's fight winnings (entries that
+    /// won nothing can be left out). The amounts must add up to exactly 90% of the base entries.
+    function settle(uint64 start, uint8 tier, bytes32[] calldata refs, uint256[] calldata amounts) external nonReentrant {
         if (msg.sender != operator) revert NotOperator();
         bytes32 id = potId(start, tier);
         Pot storage p = pots[id];
@@ -136,29 +143,26 @@ contract BrawlEscrow {
         if (p.settled) revert AlreadySettled();
         if (block.timestamp < uint256(start) + ENTRY_WINDOW) revert TooEarly();
         if (block.timestamp >= uint256(start) + SETTLE_WINDOW) revert TooLate();
-        uint256 n = p.entries < 4 ? p.entries : 4;
-        if (ranked.length != n) revert BadRanking();
+        if (refs.length != amounts.length || refs.length > p.entries) revert BadRanking();
         p.settled = true;
 
-        uint256 total = p.total;
-        uint256 prizes = total * PRIZE_BPS / BPS;
-        uint256 treasuryCut = total * TREASURY_BPS / BPS;
-        uint16[4] memory share = [uint16(5_000), 2_800, 1_400, 800];
-        uint256 shareSum;
-        for (uint256 i = 0; i < n; i++) shareSum += share[i];
+        uint256 base = uint256(p.price) * p.entries;
+        uint256 stakes = base * STAKES_BPS / BPS;
+        uint256 cap = uint256(p.price) * MAX_WIN_BPS / BPS;
         uint256 paid;
-        for (uint256 i = 0; i < n; i++) {
-            address who = entrantOf[id][ranked[i]];
-            if (who == address(0)) revert BadRanking();
-            for (uint256 j = 0; j < i; j++) if (ranked[j] == ranked[i]) revert BadRanking();
-            uint256 amt = prizes * share[i] / shareSum;
-            credit[who] += amt;
-            paid += amt;
+        for (uint256 i = 0; i < refs.length; i++) {
+            address who = entrantOf[id][refs[i]];
+            if (who == address(0) || amounts[i] > cap) revert BadRanking();
+            for (uint256 j = 0; j < i; j++) if (refs[j] == refs[i]) revert BadRanking();
+            credit[who] += amounts[i];
+            paid += amounts[i];
         }
-        credit[treasury] += treasuryCut;
-        uint256 buybackCut = total - paid - treasuryCut; // 10% plus rounding dust
+        if (paid != stakes) revert BadRanking();
+        uint256 buybackCut = base * BUYBACK_BPS / BPS;
+        uint256 treasuryCut = uint256(p.total) - paid - buybackCut;   // 6% + extra-pod charges + rounding
         credit[buybackReserve] += buybackCut;
-        emit Settled(start, tier, ranked, paid, treasuryCut, buybackCut);
+        credit[treasury] += treasuryCut;
+        emit Settled(start, tier, paid, treasuryCut, buybackCut);
     }
 
     // ---------- owner (no access to pots) ----------
@@ -175,6 +179,14 @@ contract BrawlEscrow {
     // ---------- views ----------
 
     function potId(uint64 start, uint8 tier) public pure returns (bytes32) { return keccak256(abi.encode(start, tier)); }
+    /// @notice Price of a player's next pod, given the base price and how many pods they already entered.
+    function priceFor(uint256 base, uint32 podsAlready) public pure returns (uint256) { return base * (BPS + EXTRA_POD_BPS * podsAlready) / BPS; }
+    /// @notice What `player` pays for their next pod in this tournament and tier.
+    function nextPrice(uint64 start, uint8 tier, address player) external view returns (uint256) {
+        bytes32 id = potId(start, tier);
+        uint256 base = pots[id].entries == 0 ? tierPrice[tier] : pots[id].price;
+        return priceFor(base, podsBy[id][player]);
+    }
     function potOf(uint64 start, uint8 tier) external view returns (Pot memory) { return pots[potId(start, tier)]; }
 
     function _setRoles(address operator_, address treasury_, address buyback_) private {

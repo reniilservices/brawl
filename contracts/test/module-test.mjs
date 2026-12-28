@@ -20,7 +20,7 @@ const [ownerK, opK, treasuryK, buybackK, p1K, p2K, p3K] = KEYS;
 
 // Selectors in escrow.js must match the ABI
 const iface = new ethers.Interface(E.ESCROW_ABI);
-for (const n of ['enter', 'refund', 'claim', 'credit', 'potOf']) ok(iface.getFunction(n).selector === E.SEL[n], 'selector ' + n);
+for (const n of ['enter', 'refund', 'claim', 'credit', 'potOf', 'nextPrice']) ok(iface.getFunction(n).selector === E.SEL[n], 'selector ' + n);
 
 // Deploy
 const { abi, bytecode } = JSON.parse(fs.readFileSync('BrawlEscrow.json', 'utf8'));
@@ -50,6 +50,9 @@ const h3 = await send(p3K, E.enterData(start, 2, r3), price[1]);
 // Server verification
 const S = E.makeEscrow({ viem, accounts, rpc: RPC, address, key: opK });
 ok(S.operator === addrOf(opK), 'operator address from key');
+ok(await S.nextPrice(start, 1, addrOf(p1K)) === price[0] * 11n / 10n, 'next pod for player 1 costs 10% more');
+const rpcNext = BigInt(await rpc('eth_call', [{ to: address, data: E.nextPriceData(start, 1, addrOf(p1K)) }, 'latest']));
+ok(rpcNext === price[0] * 11n / 10n, 'game can read the next pod price with nextPriceData');
 const v1 = await S.verifyEntry(h1, { start, tier: 1, player: addrOf(p1K), price: price[0] });
 ok(v1.ref === r1 && v1.amount === price[0], 'verify returns the entry ref and amount');
 await throwsMsg(S.verifyEntry(h1, { start, tier: 1, player: addrOf(p2K), price: price[0] }), /different tournament, tier or wallet/, 'wrong wallet');
@@ -68,15 +71,16 @@ ok(await S.price(3) === price[2], 'tier price read');
 
 // Settle after the entry window, as the server does
 await rpc('evm_increaseTime', ['0x' + (start + 3600 + 600 - await now()).toString(16)]); await rpc('evm_mine');
-const st = await S.settle(start, 1, [r2, r1], 20000);
+const stake = price[0] * 3n / 10n;
+const st = await S.settle(start, 1, [r2, r1], [stake * 4n, stake * 2n], 20000);
 ok(st.mined && st.ok, 'settle mined');
 ok((await S.pot(start, 1)).settled, 'pot marked settled');
 const credit = async a => BigInt(await rpc('eth_call', [{ to: address, data: E.creditData(a) }, 'latest']));
-const prizes = price[0] * 2n * 7500n / 10000n;
-ok(await credit(addrOf(p2K)) === prizes * 5000n / 7800n, '1st of 2 gets 50/78 of prizes');
-ok(await credit(addrOf(p1K)) === prizes * 2800n / 7800n, '2nd of 2 gets 28/78 of prizes');
-ok(E.weiToPls(await credit(addrOf(treasuryK))) === 7500, 'treasury 15% of 50K = 7,500 PLS');
-const st2 = await S.settle(start, 1, [r2, r1], 20000).catch(e => ({ err: e.message }));
+ok(await credit(addrOf(p2K)) === stake * 4n, 'winner of both fights gets 4 stakes (30,000 PLS)');
+ok(await credit(addrOf(p1K)) === stake * 2n, 'the other pod gets 2 stakes (15,000 PLS)');
+ok(E.weiToPls(await credit(addrOf(treasuryK))) === 3000, 'treasury 6% of 50K = 3,000 PLS');
+ok(E.weiToPls(await credit(addrOf(buybackK))) === 2000, 'buyback 4% of 50K = 2,000 PLS');
+const st2 = await S.settle(start, 1, [r2, r1], [stake * 4n, stake * 2n], 20000).catch(e => ({ err: e.message }));
 ok(st2.err || !st2.ok, 'settling twice fails');
 
 // Game-side reads and the claim call
@@ -86,7 +90,7 @@ const before = BigInt(await rpc('eth_getBalance', [addrOf(p2K), 'latest']));
 const ch = await new ethers.Wallet(p2K, prov).sendTransaction({ to: address, data: E.claimData(), gasLimit: 100000 });
 const rc = await ch.wait();
 const after = BigInt(await rpc('eth_getBalance', [addrOf(p2K), 'latest']));
-ok(after - before + rc.gasUsed * rc.gasPrice === prizes * 5000n / 7800n, 'claim pays the winner');
+ok(after - before + rc.gasUsed * rc.gasPrice === stake * 4n, 'claim pays the winner');
 
 // Refund path for a pot the server never settles (Silver)
 await rpc('evm_increaseTime', ['0x' + (start + 24 * 3600 + 300 - await now()).toString(16)]); await rpc('evm_mine');

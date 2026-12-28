@@ -1,4 +1,4 @@
-# Brawl — v1.5.0
+# Brawl — v1.6.0
 
 Live at https://brawlonpulse.xyz (game: https://brawlonpulse.xyz/play).
 
@@ -177,9 +177,11 @@ Buy links list PulseMarket and Mintra (`CONFIG.markets`); PulseScan stays as the
 
 ## Paid PLS tournaments (off until you switch them on)
 
-Entries and prizes are in PLS, held by the `BrawlEscrow` contract (`contracts/BrawlEscrow.sol`):
-75% prizes to the top 4, 15% treasury, 10% buyback reserve for a future $BRAWL buy-and-burn,
-refunds if a pot isn't paid out within 24 hours. A Free tier with no prizes always stays open.
+Entries and winnings are in PLS, held by the `BrawlEscrow` contract (`contracts/BrawlEscrow.sol`).
+Every fight pays: each pod's entry becomes 3 stakes (one per round) after a 10% house cut
+(6% treasury, 4% buyback reserve). A fight's winner takes both stakes; against a computer pod the
+stake comes back. Extra pods cost 10% more each. Refunds if a tournament isn't paid out within 24 hours.
+A Free tier with no prizes always stays open.
 
 - Game: pays entries from the player's wallet, retries entries the server hasn't recorded yet,
   and shows a Claim card for winnings and refunds (`js/escrow.js` builds the contract calls).

@@ -146,9 +146,9 @@ async function tourEnter(uid: string, b: any) {
     const dup = must(await db.from('tour_entries').select('id').eq('paid->>tx', tx).limit(1)) as any[];
     if (dup.length) throw new Fail('That payment has already been used for an entry.');
     let v;
-    try { v = await ESC.verifyEntry(tx, { start: id / 1000, tier: t.chainTier, player: prof.wallet, price: BigInt(t.pls) * WEI }); }
+    try { v = await ESC.verifyEntry(tx, { start: id / 1000, tier: t.chainTier, player: prof.wallet }); }   // the contract enforces the price (+10% per extra pod)
     catch (e) { throw new Fail((e as Error).message); }
-    paid = { cur: 'PLS', amt: t.pls, tx, ref: v.ref };
+    paid = { cur: 'PLS', amt: Number(v.amount / WEI), tx, ref: v.ref };
   }
   await db.from('tournaments').upsert({ id, status: 'open' }, { onConflict: 'id', ignoreDuplicates: true });
   return must(await db.from('tour_entries').insert({ tournament_id: id, tier: t.id, owner: uid, pod_id: b.pod_id, pod_name: b.pod_name, snap, power: power(snap), paid, rate }).select().single());
@@ -162,7 +162,7 @@ function botPod(like: any[], seed: string, n = 0) {
     return { f: { key: `bot:${seed}:${i}`, name: `${name} #${100 + Math.floor(R() * 900)}`, collection: 'Rival pod', cls: m.f.cls, skill: m.f.skill, level: m.f.level, dna: '' }, s, owner: null }; }) };
 }
 
-// One table per tier: every pod from every player is ranked together. Each of the 3 rounds
+// One table per tier: every pod from every player is ranked together (paid tiers: each fight is its own pot). Each of the 3 rounds
 // pairs pods on similar points (Swiss style), never two pods from the same wallet and never
 // the same two pods twice. A pod with no valid opponent meets a computer pod of similar power
 // (computer pods are not ranked).
@@ -174,7 +174,7 @@ async function groupTournament(id: number) {
   for (const t of F.tiers) {
     const list = entries.filter(e => e.tier === t.id);
     if (!list.length) continue;
-    const pods = list.map(e => ({ entry: e, label: e.pod_name || 'Pod', snap: e.snap, owner: e.owner, pts: 0, wins: 0, met: new Set<string>() }));
+    const pods = list.map(e => ({ entry: e, label: e.pod_name || 'Pod', snap: e.snap, owner: e.owner, pts: 0, wins: 0, stakes: 0, met: new Set<string>() }));
     const rows: any[] = []; let botN = 0;
     for (let r = 0; r < 3; r++) {
       const order = [...pods].sort((a, b) => b.pts - a.pts || b.wins - a.wins || power(b.snap) - power(a.snap));
@@ -189,7 +189,10 @@ async function groupTournament(id: number) {
         const seed = `tour:${id}:${t.id}:${r}:${a.entry.id}:${b.entry?.id || 'bot' + botN}`, res = simulate(a.snap, b.snap, seed);
         const aw = res.winner === 'A';
         a.pts += aw ? 3 : 1; a.wins += aw ? 1 : 0;
-        if (b.entry) { b.pts += aw ? 1 : 3; b.wins += aw ? 0 : 1; a.met.add(b.entry.id); b.met.add(a.entry.id); }
+        if (b.entry) {
+          b.pts += aw ? 1 : 3; b.wins += aw ? 0 : 1; a.met.add(b.entry.id); b.met.add(a.entry.id);
+          (aw ? a : b).stakes += 2;            // the winner takes both pods' stakes for this round
+        } else a.stakes += 1;                  // against a computer pod the stake comes back, win or lose
         rows.push({ kind: 'tour', seed, tournament_id: id, tier: t.id, group_no: 0, round: r + 1, visible_at: new Date(id + H + r * 20 * 6e4).toISOString(),
           a_owner: a.owner, b_owner: b.owner, a_snap: a.snap, b_snap: b.snap, a_label: a.label, b_label: b.label,
           a_entry: a.entry.id, b_entry: b.entry?.id || null, winner: res.winner });
@@ -197,13 +200,12 @@ async function groupTournament(id: number) {
     }
     for (let x = 0; x < rows.length; x += 200) must(await db.from('matches').insert(rows.slice(x, x + 200)));
     const ranked = [...pods].sort((a, b) => b.pts - a.pts || b.wins - a.wins || power(b.snap) - power(a.snap));
-    // Prizes (paid tiers only), in PLS, worked out exactly as the escrow will pay them:
-    // the top min(4, entries) share 75% of the pot; shares are rescaled if there are fewer than 4.
-    const prize = t.pls * pods.length * F.split.prizes, nWin = Math.min(4, pods.length);
-    const shareSum = F.places.slice(0, nWin).reduce((a: number, x: number) => a + x, 0);
+    // Winnings (paid tiers only), in PLS: one stake = 30% of the base price, so a pod wins
+    // 2 stakes per fight won against a player and gets 1 back per fight against a computer pod.
+    // All stakes add up to exactly 90% of the base entries, which is what the escrow requires.
+    const stake = t.pls * F.split.stakes / F.rounds;
     for (const [place, p] of ranked.entries()) {
-      const share = place < nWin ? F.places[place] / shareSum : 0;
-      await db.from('tour_entries').update({ group_no: 0, points: p.pts, place, payout: Math.round(prize * share), status: 'grouped' }).eq('id', p.entry.id);
+      await db.from('tour_entries').update({ group_no: 0, points: p.pts, place, payout: t.pls ? p.stakes * stake : 0, status: 'grouped' }).eq('id', p.entry.id);
     }
     tables++;
   }
@@ -229,9 +231,12 @@ async function chainSettle(id: number, entries: any[]) {
       continue;
     }
     if (chain[t.id]?.tx && Date.now() - chain[t.id].sent < 10 * 6e4) { pending = true; continue; }   // wait for the last attempt
-    const ranked = [...list].sort((a, b) => a.place - b.place).slice(0, Math.min(4, list.length)).map(e => e.paid.ref);
+    // Each entry's winnings in wei, from its stakes: exactly the 90% of base entries the escrow expects.
+    const stakeWei = BigInt(t.pls) * WEI * BigInt(Math.round(F.split.stakes * 10000)) / 10000n / BigInt(F.rounds);
+    const won = list.filter(e => Number(e.payout) > 0);
+    const refs = won.map(e => e.paid.ref), amounts = won.map(e => BigInt(Math.round(Number(e.payout) * F.rounds / (t.pls * F.split.stakes))) * stakeWei);
     try {
-      const r = await ESC.settle(id / 1000, t.chainTier, ranked);
+      const r = await ESC.settle(id / 1000, t.chainTier, refs, amounts);
       chain[t.id] = { tx: r.hash, sent: Date.now(), done: r.mined && r.ok };
       if (!chain[t.id].done) pending = true;
     } catch (e) { chain[t.id] = { ...(chain[t.id] || {}), error: String((e as Error).message).slice(0, 200), sent: Date.now() }; pending = true; }
@@ -247,7 +252,8 @@ async function settleTournament(id: number) {
   if (!claimed.length) return 0;
   for (const t of F.tiers.filter((x: any) => x.pls)) {
     const n = entries.filter(e => e.tier === t.id && e.paid?.ref).length;
-    if (n) await db.rpc('eco_add', { p_pls: n * t.pls, p_bought: 0, p_burned: n * t.pls * F.split.buyback, p_treasury: n * t.pls * F.split.treasury });
+    if (n) { const paidIn = entries.filter(e => e.tier === t.id && e.paid?.ref).reduce((a, e) => a + Number(e.paid.amt), 0);
+      await db.rpc('eco_add', { p_pls: paidIn, p_bought: 0, p_burned: n * t.pls * F.split.buyback, p_treasury: paidIn - n * t.pls * (F.split.stakes + F.split.buyback) }); }
   }
   const ms = must(await db.from('matches').select('*').eq('tournament_id', id)) as any[];
   for (const m of ms) { await award(m.a_snap, m.winner === 'A'); await award(m.b_snap, m.winner === 'B'); }

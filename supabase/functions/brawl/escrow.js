@@ -3,7 +3,8 @@
 
 export const ESCROW_ABI = [
   { type: 'function', name: 'enter', stateMutability: 'payable', inputs: [{ name: 'start', type: 'uint64' }, { name: 'tier', type: 'uint8' }, { name: 'ref', type: 'bytes32' }], outputs: [] },
-  { type: 'function', name: 'settle', stateMutability: 'nonpayable', inputs: [{ name: 'start', type: 'uint64' }, { name: 'tier', type: 'uint8' }, { name: 'ranked', type: 'bytes32[]' }], outputs: [] },
+  { type: 'function', name: 'settle', stateMutability: 'nonpayable', inputs: [{ name: 'start', type: 'uint64' }, { name: 'tier', type: 'uint8' }, { name: 'refs', type: 'bytes32[]' }, { name: 'amounts', type: 'uint256[]' }], outputs: [] },
+  { type: 'function', name: 'nextPrice', stateMutability: 'view', inputs: [{ name: 'start', type: 'uint64' }, { name: 'tier', type: 'uint8' }, { name: 'player', type: 'address' }], outputs: [{ type: 'uint256' }] },
   { type: 'function', name: 'refund', stateMutability: 'nonpayable', inputs: [{ name: 'start', type: 'uint64' }, { name: 'tier', type: 'uint8' }], outputs: [] },
   { type: 'function', name: 'claim', stateMutability: 'nonpayable', inputs: [], outputs: [] },
   { type: 'function', name: 'credit', stateMutability: 'view', inputs: [{ name: '', type: 'address' }], outputs: [{ type: 'uint256' }] },
@@ -14,7 +15,7 @@ export const ESCROW_ABI = [
 ];
 
 // Function selectors (first 4 bytes of keccak256 of the signature), checked by the tests.
-export const SEL = { enter: '0x41a02eac', refund: '0xcb71a841', claim: '0x4e71d92d', credit: '0xd5d44d80', potOf: '0x702916c4' };
+export const SEL = { enter: '0x41a02eac', refund: '0xcb71a841', claim: '0x4e71d92d', credit: '0xd5d44d80', potOf: '0x702916c4', nextPrice: '0x408d58d8' };
 
 const word = hex => hex.replace(/^0x/, '').padStart(64, '0');
 const num = n => BigInt(n).toString(16);
@@ -28,6 +29,7 @@ export const refundData = (startSec, tier) => SEL.refund + word(num(startSec)) +
 export const claimData = () => SEL.claim;
 export const creditData = address => SEL.credit + word(address.toLowerCase());
 export const potOfData = (startSec, tier) => SEL.potOf + word(num(startSec)) + word(num(tier));
+export const nextPriceData = (startSec, tier, player) => SEL.nextPrice + word(num(startSec)) + word(num(tier)) + word(player.toLowerCase());
 
 // A fresh 32-byte entry reference, so a payment can be tied to exactly one pod.
 export function newRef() {
@@ -62,10 +64,11 @@ export function makeEscrow({ viem, accounts, rpc, address, chainId = 369, key = 
       return { price: p.price, total: p.total, entries: Number(p.entries), settled: p.settled };
     },
     async price(tier) { return await pub.readContract({ address, abi: ESCROW_ABI, functionName: 'tierPrice', args: [tier] }); },
-    // Sends settle(); waits up to `waitMs` for it to be mined. Returns { hash, mined, ok }.
-    async settle(start, tier, ranked, waitMs = 45000) {
+    async nextPrice(start, tier, player) { return await pub.readContract({ address, abi: ESCROW_ABI, functionName: 'nextPrice', args: [BigInt(start), tier, player] }); },
+    // Sends settle() with each entry's winnings (wei); waits up to `waitMs`. Returns { hash, mined, ok }.
+    async settle(start, tier, refs, amounts, waitMs = 45000) {
       if (!wallet) throw new Error('Escrow operator key is not set.');
-      const hash = await wallet.writeContract({ address, abi: ESCROW_ABI, functionName: 'settle', args: [BigInt(start), tier, ranked] });
+      const hash = await wallet.writeContract({ address, abi: ESCROW_ABI, functionName: 'settle', args: [BigInt(start), tier, refs, amounts.map(a => BigInt(a))] });
       try { const rc = await pub.waitForTransactionReceipt({ hash, timeout: waitMs }); return { hash, mined: true, ok: rc.status === 'success' }; }
       catch { return { hash, mined: false, ok: false }; }
     }

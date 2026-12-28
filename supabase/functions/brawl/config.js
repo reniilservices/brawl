@@ -1,6 +1,6 @@
 // Brawl game settings. Change numbers here to tune the game.
 export const CONFIG = {
-  version: '1.5.0',
+  version: '1.6.0',
   formula: 'Power v2',
   // WalletConnect / Reown project ID (free at dashboard.reown.com). Add your site's
   // domain to the project's allowed domains. Leave empty to use browser wallets only.
@@ -52,9 +52,7 @@ export const CONFIG = {
   podSize: 4,              // pods per group: your pod + 3 other players' pods, 3 rounds
   maxTurns: 40,
 
-  // Entries can be paid in PLS or $BRAWL; prizes are always paid in $BRAWL.
-  // PLS entries are swapped to $BRAWL (buyback), then every pot is split:
-  // 75% prizes, 10% bought-back $BRAWL burned, 15% treasury.
+  // Tournament entries and winnings in PLS, held by the BrawlEscrow contract.
   fees: {
     tiers: [
       { id: 'bronze', name: 'Bronze', pls: 25000, chainTier: 1 },
@@ -72,9 +70,12 @@ export const CONFIG = {
     priceMaxMove: 0.02,    // if the price moved more than 2% since it was shown, ask the player to check again
     minLiquidityPLS: 1000000, // refuse $BRAWL-priced entries if the pool is thinner than this
     brawlDiscount: 0.10,   // paying in $BRAWL costs 10% less; the treasury covers the difference
-    // Fixed in the contract: 75% prizes, 15% treasury, 10% buyback reserve (for a future $BRAWL buy-and-burn).
-    split: { prizes: 0.75, buyback: 0.10, treasury: 0.15 },
-    places: [0.50, 0.28, 0.14, 0.08],  // share of the prize part for 1st–4th of the table (rescaled if fewer than 4 entries)
+    // Fixed in the contract. Of each pod's base price: 10% house (6% treasury, 4% buyback reserve for a
+    // future $BRAWL buy-and-burn) and 90% fight stakes, 30% per round. Each fight's winner takes both
+    // stakes; a stake against a computer pod comes back. Extra pods cost 10% more each, to the treasury.
+    split: { stakes: 0.90, treasury: 0.06, buyback: 0.04 },
+    rounds: 3,
+    extraPod: 0.10,
     demoPLS: 1000000,      // test PLS balance (unused while paidLive is false)
     // Paid PLS tournaments stay off until the escrow is deployed, its address is set above,
     // the server has its operator key, and you have legal advice. While false, everything is free.

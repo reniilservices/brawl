@@ -120,11 +120,12 @@ const tierOf = id => FEES.tiers.find(t => t.id === id) || FEES.tiers[0];
 const priceOf = t => !t.pls ? 'Free' : P(t.pls);
 const canPay = () => true;               // the player's wallet checks the PLS balance when paying
 const paidLabel = paid => paid?.amt ? P(paid.amt) : '';
-// Prize for a place in a table of n pods, worked out exactly as the escrow pays it.
-function tourPrize(t, place, n = 4) {
-  const w = Math.min(4, n), sum = FEES.places.slice(0, w).reduce((a, x) => a + x, 0);
-  return place < w ? Math.round(t.pls * n * FEES.split.prizes * FEES.places[place] / sum) : 0;
-}
+// Each pod's base price: 90% is its 3 fight stakes (one per round), 10% is the house cut.
+const stakeOf = t => t.pls * FEES.split.stakes / FEES.rounds;
+// A player's k-th extra pod (k = pods they already entered in this tournament and tier) costs 10% more each.
+const podPrice = (t, k) => Math.round(t.pls * (1 + FEES.extraPod * k));
+const myPaidPods = (tn, t) => (tourOn.entries[tn.start] || []).filter(e => e.tier === t.id && e.paid).length + pendingAll().filter(x => x.start === tn.start && x.tier === t.id).length;
+const tourPrize = () => 0;   // old place-based prizes (replaced by per-fight winnings)
 // Old offline-mode helpers (offline tournaments and Versus are gone): they no longer move any balance.
 const px = { at: 0, rate: 1 }; const isLive = () => false; const refreshPrice = async () => px; const quoteOk = async () => true;
 const fullBrawl = () => 0; const brawlPrice = () => 0; const pay = () => null; const refund = () => {}; const settlePot = () => 0;
@@ -139,7 +140,7 @@ function burnCard() {
 <div class="grid3" style="margin-top:6px"><div class="card dark"><div class="big" style="font-size:20px">${fmt(Math.round(Number(o.pls_in)))}</div><b style="font-size:11px">PLS entered</b></div>
 <div class="card dark"><div class="big" style="font-size:20px">${fmt(Math.round(Number(o.treasury)))}</div><b style="font-size:11px">PLS to treasury</b></div>
 <div class="card dark"><div class="big" style="font-size:20px;color:var(--r)">${fmt(Math.round(Number(o.burned)))}</div><b style="font-size:11px">PLS buyback reserve</b></div></div>
-<p class="muted" style="margin:6px 0 0">Every paid pot, fixed in the escrow contract: ${Math.round(FEES.split.prizes * 100)}% prizes, ${Math.round(FEES.split.treasury * 100)}% treasury, ${Math.round(FEES.split.buyback * 100)}% held for a future $BRAWL buy-and-burn.${FEES.escrow.address ? ` <a href="${esc(CONFIG.explorer)}/address/${esc(FEES.escrow.address)}" target="_blank" rel="noopener">View the contract ↗</a>` : ''}</p></section>`;
+<p class="muted" style="margin:6px 0 0">Fixed in the escrow contract: ${Math.round(FEES.split.stakes * 100)}% of every entry goes to fight winners, ${Math.round(FEES.split.treasury * 100)}% to the treasury (plus extra-pod charges), ${Math.round(FEES.split.buyback * 100)}% to a reserve for a future $BRAWL buy-and-burn.${FEES.escrow.address ? ` <a href="${esc(CONFIG.explorer)}/address/${esc(FEES.escrow.address)}" target="_blank" rel="noopener">View the contract ↗</a>` : ''}</p></section>`;
 }
 
 // ---------- pods ----------
@@ -359,12 +360,12 @@ ${r.levelUps?.length ? `<p class="card" style="margin:0;font-weight:800">Level u
 <section class="card" style="display:flex;flex-direction:column;gap:8px">
   ${FEES.paidLive ? `<div class="seg" role="group" aria-label="Tier">${FEES.tiers.map(t => `<button class="${t.id === tier.id ? 'on' : ''}" data-act="tier" data-t="${t.id}">${t.name}<br><span style="font-weight:600;font-size:12px">${t.pls ? fmt(t.pls / 1000) + 'K PLS' : 'No prizes'}</span></button>`).join('')}</div>
   ${payToggle()}
-  <p class="muted" style="margin:0">${tier.pls ? `${tier.name} entry: <b>${P(tier.pls)}</b>. Prizes go to the top 4 of the table: 50% / 28% / 14% / 8% of the prize pot.` : 'Free entry: no prizes, just XP, levels and Collection Cup wins.'}</p>` : `<p style="margin:0"><b>Free entry</b> for now. Every pod plays in one table, 3 rounds, against other players' pods on similar points. No prizes yet: you play for XP, levels and Collection Cup wins.</p>`}
+  <p class="muted" style="margin:0">${tier.pls ? `${tier.name}: <b>${P(tier.pls)}</b> a pod (+${Math.round(FEES.extraPod * 100)}% for each extra pod). Every fight is its own pot: beat another player's pod and you take <b>${P(stakeOf(tier) * 2)}</b>. Against a computer pod your ${P(stakeOf(tier))} stake comes back.` : 'Free entry: no prizes, just XP, levels and Collection Cup wins.'}</p>` : `<p style="margin:0"><b>Free entry</b> for now. Every pod plays in one table, 3 rounds, against other players' pods on similar points. No prizes yet: you play for XP, levels and Collection Cup wins.</p>`}
 </section>
 <div class="grid3">
   <div class="card"><div class="big" style="font-size:26px">${fmt(fldT.total)}</div><b style="font-size:12px">${FEES.paidLive ? tier.name + ' pods' : 'Pods'}${tn.phase === 'entry' ? ' so far' : ''}</b></div>
   <div class="card"><div class="big" style="font-size:26px">${fmt(fldT.players)}</div><b style="font-size:12px">Player${fldT.players === 1 ? '' : 's'}</b></div>
-  ${FEES.paidLive && tier.pls ? `<div class="card"><div class="big" style="font-size:22px">${fmt(Math.round(nT * tier.pls * FEES.split.prizes))}</div><b style="font-size:12px">PLS prize pot</b></div>` : `<div class="card"><div class="big" style="font-size:26px">3</div><b style="font-size:12px">Rounds each</b></div>`}
+  ${FEES.paidLive && tier.pls ? `<div class="card"><div class="big" style="font-size:22px">${fmt(stakeOf(tier) * 2)}</div><b style="font-size:12px">PLS per fight won</b></div>` : `<div class="card"><div class="big" style="font-size:26px">3</div><b style="font-size:12px">Rounds each</b></div>`}
 </div>
 ${online ? podsCard(tn, entered) : signInCard('Tournaments')}
 ${online ? claimCard(tn) : ''}
@@ -379,7 +380,7 @@ ${online ? tourHistOnline(tn) : ''}${!online && S.tourHist.length ? `<section cl
 <div class="kv"><span>Every 3 hours: 1 hour to enter, 1 hour of play (a round every 20 minutes), then 1 hour cooldown.</span></div>
 <div class="kv"><span>A pod is 3 of your NFTs. Build as many pods as you have NFTs for (10 NFTs = 3 pods), then enter each pod yourself${FEES.paidLive ? ` in one tier: ${FEES.tiers.map(t => `${t.name} ${priceOf(t)}`).join(', ')}. Paid entries go from your wallet into the Brawl escrow contract` : '. Entry is free for now'}.</span></div>
 <div class="kv"><span>Every pod entered plays in one table, however many there are. Each round pairs pods on similar points, never two pods from the same wallet and never the same two pods twice: 3 points for a win, 1 for a loss. After 3 rounds the table is ranked by points, then wins, then power.</span></div>
-${FEES.paidLive ? `<div class="kv"><span>Each tier is its own table and pot. The escrow contract pays every paid pot by fixed rules: ${Math.round(FEES.split.prizes * 100)}% prizes in PLS to the top 4 (1st ${Math.round(FEES.places[0] * 100)}%, 2nd ${Math.round(FEES.places[1] * 100)}%, 3rd ${Math.round(FEES.places[2] * 100)}%, 4th ${Math.round(FEES.places[3] * 100)}%), ${Math.round(FEES.split.treasury * 100)}% treasury, ${Math.round(FEES.split.buyback * 100)}% buyback reserve. If a pot isn't paid out within 24 hours, every player can take their entry back from the contract.</span></div>` : '<div class="kv"><span>After launch, paid tiers split each pot: 75% prizes in $BRAWL, 10% burned, 15% treasury.</span></div>'}</section>
+${FEES.paidLive ? `<div class="kv"><span>Paid tiers: each pod's entry is split into 3 equal stakes, one per round, after a ${Math.round((FEES.split.treasury + FEES.split.buyback) * 100)}% house cut (${Math.round(FEES.split.treasury * 100)}% treasury, ${Math.round(FEES.split.buyback * 100)}% buyback reserve). The winner of each fight takes both pods' stakes; against a computer pod your stake comes back. A second pod costs ${Math.round(FEES.extraPod * 100)}% more, a third ${Math.round(FEES.extraPod * 200)}% more, and so on. The escrow contract pays out after the hour of play; if it hasn't within 24 hours, every player can take their entry back.</span></div>` : '<div class="kv"><span>After launch, paid tiers split each pot: 75% prizes in $BRAWL, 10% burned, 15% treasury.</span></div>'}</section>
 <p class="muted" style="margin:0">${online ? 'Online: real players. When a pod has no other player\'s pod left to meet, it fights a computer pod of similar power (computer pods are not ranked).' : 'Offline: rivals are computer-run. Connect a wallet and sign in to play real players.'}</p>`;
   },
 
@@ -851,9 +852,10 @@ function entryCardOnline(tn, e) {
     const m = ms.find(x => x.round === r), at = tn.playStarts + (r - 1) * 20 * 6e4;
     if (!m) return `<div class="kv"><span>Round ${r}</span><b>at ${clock(at)}</b></div>`;
     const meA = m.a_entry === e.id, won = (m.winner === 'A') === meA, opp = (meA ? m.b_label : m.a_label) || 'Rival';
-    return `<div class="kv"><span>Round ${r} vs ${esc(opp)}: <b style="color:${won ? 'var(--y)' : 'var(--r)'}">${won ? 'Won' : 'Lost'}</b></span><button class="chip" data-act="tour-watch" data-t="${e.tournament_id}" data-m="${esc(m.id)}" data-e="${esc(e.id)}">Watch</button></div>`;
+    const money = !e.paid ? '' : !(meA ? m.b_entry : m.a_entry) ? ` · ${P(stakeOf(tier))} stake back` : won ? ` · +${P(stakeOf(tier) * 2)}` : '';
+    return `<div class="kv"><span>Round ${r} vs ${esc(opp)}: <b style="color:${won ? 'var(--y)' : 'var(--r)'}">${won ? 'Won' : 'Lost'}</b>${money}</span><button class="chip" data-act="tour-watch" data-t="${e.tournament_id}" data-m="${esc(m.id)}" data-e="${esc(e.id)}">Watch</button></div>`;
   }).join('');
-  const final = ms.length >= 3 && e.place !== null ? `<p style="margin:6px 0 0;font-weight:800">Finished ${ord(e.place + 1)}${realCounts(tn)[e.tier] ? ' of ' + realCounts(tn)[e.tier] : ''} · ${e.points} pts · ${e.status === 'refunded' ? 'not paid out: take your entry back from the escrow' : e.payout > 0 ? '+' + P(e.payout) + (e.status === 'settled' ? ' to claim' : ' (paid out when the hour ends)') : e.paid ? 'no prize' : 'free entry'}</p>` : '';
+  const final = ms.length >= 3 && e.place !== null ? `<p style="margin:6px 0 0;font-weight:800">Finished ${ord(e.place + 1)}${realCounts(tn)[e.tier] ? ' of ' + realCounts(tn)[e.tier] : ''} · ${e.points} pts · ${e.status === 'refunded' ? 'not paid out: take your entry back from the escrow' : e.payout > 0 ? P(e.payout) + ' won' + (e.status === 'settled' ? ', ready to claim' : ' (paid out when the hour ends)') : e.paid ? 'no winnings' : 'free entry'}</p>` : '';
   return `<div class="card">${head}${rows}${final}</div>`;
 }
 function tourHistOnline(tn) {
@@ -878,7 +880,7 @@ async function payProvider() {
   return prov;
 }
 // What the escrow's refusals mean, in plain words (keyed by the contract's error codes).
-const ESCROW_ERRORS = { '0xb8d36c1b': 'Entries for this tournament are closed.', '0x49986e73': "That isn't this tier's entry price.", '0x21a9b143': 'That tier is not open.',
+const ESCROW_ERRORS = { '0xb8d36c1b': 'Entries for this tournament are closed.', '0x49986e73': 'The entry price changed (each extra pod costs 10% more). Refresh and try again.', '0x21a9b143': 'That tier is not open.',
   '0x5fb01790': "That isn't a tournament start time.", '0xac0292f0': 'That entry was already paid.', '0x969bf728': 'Nothing to claim or refund there.',
   '0x560ff900': 'That pot has already been paid out.', '0x085de625': 'Too early: refunds open 24 hours after the tournament starts.' };
 async function sendTx(data, valueWei, what) {
@@ -962,7 +964,10 @@ async function enterTourneyOnline(podId) {
       // Paid tier: pay the escrow from the player's wallet first, then record the entry.
       if (pendingAll().some(x => x.podId === p.id && x.start === tn.start)) return toast('That pod already has a payment waiting to be recorded. Keep this page open.');
       const ref = escrow.newRef();
-      const tx = await sendTx(escrow.enterData(tn.start / 1000, tier.chainTier, ref), escrow.plsToWei(tier.pls), `the ${P(tier.pls)} entry`);
+      // The contract sets the price (+10% for each extra pod), so ask it rather than guess.
+      let wei = escrow.plsToWei(podPrice(tier, myPaidPods(tn, tier)));
+      try { wei = BigInt(await readRpc('eth_call', [{ to: FEES.escrow.address, data: escrow.nextPriceData(tn.start / 1000, tier.chainTier, S.wallet) }, 'latest'])); } catch {}
+      const tx = await sendTx(escrow.enterData(tn.start / 1000, tier.chainTier, ref), wei, `the ${P(escrow.weiToPls(wei))} entry`);
       const item = { tx, ref, start: tn.start, tier: tier.id, podId: p.id, podName: p.name, keys: p.keys };
       pendingSet([...pendingAll(), item]);
       try { r = await recordPaid(item); }
@@ -993,7 +998,7 @@ function podsCard(tn, entered) {
     if (open && entered.has(p.id)) return `<button class="btn alt" disabled style="color:var(--y);border-color:var(--y)">✓ Entered · ${esc(entered.get(p.id))}</button>`;
     if (!open) return `<button class="btn" disabled>${opens}</button>`;
     if (entered.has(p.id)) return '';
-    return `<button class="btn" data-act="tour-enter" data-p="${esc(p.id)}" ${p.f.length !== POD || !canPay(tier) ? 'disabled' : ''}>${FEES.paidLive ? `Enter ${tier.name} · ${priceOf(tier)}` : 'Enter tournament · Free'}</button>`;
+    return `<button class="btn" data-act="tour-enter" data-p="${esc(p.id)}" ${p.f.length !== POD || !canPay(tier) ? 'disabled' : ''}>${FEES.paidLive ? `Enter ${tier.name} · ${tier.pls ? P(podPrice(tier, myPaidPods(tn, tier))) : 'Free'}` : 'Enter tournament · Free'}</button>`;
   };
   const row = p => `<div class="card" style="display:flex;flex-direction:column;gap:8px;padding:12px">
   <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:18px">${esc(p.name)}</b><span style="font-weight:800">power ${teamPower(p.f)}</span></div>

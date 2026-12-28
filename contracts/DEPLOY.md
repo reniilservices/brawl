@@ -6,16 +6,19 @@ Paid tiers stay off until every step below is done. Until then the game is free 
 
 `BrawlEscrow.sol` holds each tournament's PLS and pays it out by fixed rules:
 
-- Entries are only accepted during a tournament's 1-hour entry window, at that tier's exact price.
-- Each pot is split 75% prizes, 15% treasury and 10% buyback reserve (held for a future $BRAWL buy-and-burn).
-- Prizes go to the top 4 of the table: 50 / 28 / 14 / 8%, rescaled if there are fewer than 4 entries.
-- The game server (the "operator") can only rank entries that actually paid into that pot.
-- If a pot isn't paid out within 24 hours, every player can take their entry back.
-- Nobody can withdraw a pot any other way, the owner included.
-- Winnings are credited in the contract; players claim them from the game.
+- Entries are only accepted during a tournament's 1-hour entry window.
+- A player's first pod in a tier costs the tier price; each extra pod costs 10% more (2nd +10%, 3rd +20%...).
+  The extra goes to the treasury.
+- Of each pod's base price, 10% is kept (6% treasury, 4% buyback reserve for a future $BRAWL buy-and-burn)
+  and 90% becomes its 3 fight stakes, one per round (7,500 PLS each in Bronze).
+- Each fight's winner takes both pods' stakes (15,000 PLS in Bronze). Against a computer pod, the stake comes back.
+- The server reports each entry's winnings. They must add up to exactly 90% of the base entries, and no
+  entry can get more than 1.8x its price (3 wins), or the contract refuses the payout.
+- If a tournament isn't paid out within 24 hours, every player can take their entry back.
+- Nobody can withdraw a pot any other way, the owner included. Winnings are claimed from the game.
 
-What it can't stop: the operator chooses the ranking among paid entries. The server computes the
-ranking from the fights, but whoever controls the operator key could rank differently. Keep that key
+What it can't stop: the operator reports the winnings. The server works them out from the fights, but
+whoever controls the operator key could share the 90% differently among that tournament's paid entries. Keep that key
 safe. Whoever owns the contract can also replace the operator, so keep the owner wallet safest of all.
 
 ## 1. Prepare four wallets

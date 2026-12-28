@@ -47,56 +47,75 @@ await reverts(as(players[0]).enter(t0 + CYCLE, 1, ref('x'), { value: PRICES[0] }
 await reverts(as(players[0]).enter(t0 - CYCLE, 1, ref('x'), { value: PRICES[0] }), 'EntriesClosed', 'past tournament');
 await reverts(as(players[0]).enter(t0, 1, ethers.ZeroHash, { value: PRICES[0] }), 'RefUsed', 'zero ref');
 
-// 6 entries in Bronze from 4 players (player 0 enters 3 pods), 1 in Silver
-const bronze = [[0, 'a'], [0, 'b'], [0, 'c'], [1, 'd'], [2, 'e'], [3, 'f']];
-for (const [p, r] of bronze) await (await as(players[p]).enter(t0, 1, ref(r), { value: PRICES[0] })).wait();
-await reverts(as(players[1]).enter(t0, 1, ref('a'), { value: PRICES[0] }), 'RefUsed', 'duplicate ref');
+// Bronze: player 0 enters 3 pods (25,000 / 27,500 / 30,000 PLS), players 1-3 one pod each; Silver: one pod
+const P0 = PRICES[0], pct = k => P0 * (10000n + 1000n * BigInt(k)) / 10000n;
+ok(await esc.nextPrice(t0, 1, addr(players[0])) === P0, 'first pod costs the base price');
+await (await as(players[0]).enter(t0, 1, ref('a'), { value: P0 })).wait();
+ok(await esc.nextPrice(t0, 1, addr(players[0])) === pct(1), 'second pod costs 10% more');
+await reverts(as(players[0]).enter(t0, 1, ref('b'), { value: P0 }), 'WrongAmount', 'second pod at base price refused');
+await (await as(players[0]).enter(t0, 1, ref('b'), { value: pct(1) })).wait();
+await (await as(players[0]).enter(t0, 1, ref('c'), { value: pct(2) })).wait();
+for (const [p, r] of [[1, 'd'], [2, 'e'], [3, 'f']]) await (await as(players[p]).enter(t0, 1, ref(r), { value: P0 })).wait();
+await reverts(as(players[1]).enter(t0, 1, ref('a'), { value: pct(1) }), 'RefUsed', 'duplicate ref');
 await (await as(players[4]).enter(t0, 2, ref('s1'), { value: PRICES[1] })).wait();
 const potB = await esc.potOf(t0, 1);
-ok(potB[2] === 6n && potB[1] === PRICES[0] * 6n, 'bronze pot total');
-ok(await esc.paidBy(await esc.potId(t0, 1), addr(players[0])) === PRICES[0] * 3n, 'paidBy tracks multiple entries');
+const paidIn = P0 * 6n + P0 * 3000n / 10000n;   // 6 base prices + 10% + 20% extra
+ok(potB[2] === 6n && potB[1] === paidIn, 'bronze pot total includes extra-pod charges');
+ok(await esc.paidBy(await esc.potId(t0, 1), addr(players[0])) === P0 + pct(1) + pct(2), 'paidBy tracks all of a player\'s pods');
+ok(await esc.podsBy(await esc.potId(t0, 1), addr(players[0])) === 3n, 'podsBy counts pods');
 
 // Price change doesn't affect a pot that already started
-await (await as(owner).setTierPrice(1, PRICES[0] * 2n)).wait();
-await (await as(players[5]).enter(t0, 1, ref('g'), { value: PRICES[0] })).wait();
-ok((await esc.potOf(t0, 1))[2] === 7n, 'open pot keeps its price after a price change');
-await (await as(owner).setTierPrice(1, PRICES[0])).wait();
+await (await as(owner).setTierPrice(1, P0 * 2n)).wait();
+ok(await esc.nextPrice(t0, 1, addr(players[5])) === P0, 'open pot keeps its base price');
+await (await as(owner).setTierPrice(1, P0)).wait();
 
 // --- settling ---
-await reverts(as(op).settle(t0, 1, [ref('a'), ref('d'), ref('e'), ref('f')]), 'TooEarly', 'settle during entry window');
+const stake = P0 * 3000n / 10000n;               // 7,500 PLS: one round's stake
+const stakesTotal = P0 * 6n * 9000n / 10000n;    // 90% of 6 base prices
+const W = (r, n) => [ref(r), stake * BigInt(n)];
+// a: 3 wins (6 stakes), d: 2 wins (4), e: 1 win + 1 vs computer (3), f: 1 win (2), b: vs computer once (1), c: 0 -> 16? adjust to 18
+const good = [W('a', 6), W('d', 4), W('e', 3), W('f', 2), W('b', 3)];   // 18 stakes = 6 pods x 3
+const R = l => l.map(x => x[0]), A = l => l.map(x => x[1]);
+await reverts(as(op).settle(t0, 1, R(good), A(good)), 'TooEarly', 'settle during entry window');
 await warpTo(t0 + 3600 + 60);
-await reverts(as(players[5]).enter(t0, 1, ref('late'), { value: PRICES[0] }), 'EntriesClosed', 'enter after window');
-await reverts(as(owner).settle(t0, 1, [ref('a'), ref('d'), ref('e'), ref('f')]), 'NotOperator', 'owner cannot settle');
-await reverts(as(op).settle(t0, 1, [ref('a'), ref('d'), ref('e')]), 'BadRanking', 'too few ranked');
-await reverts(as(op).settle(t0, 1, [ref('a'), ref('d'), ref('e'), ref('f'), ref('g')]), 'BadRanking', 'too many ranked');
-await reverts(as(op).settle(t0, 1, [ref('a'), ref('a'), ref('e'), ref('f')]), 'BadRanking', 'repeat ref');
-await reverts(as(op).settle(t0, 1, [ref('a'), ref('zzz'), ref('e'), ref('f')]), 'BadRanking', 'ref not in pot');
-await reverts(as(op).settle(t0, 1, [ref('a'), ref('s1'), ref('e'), ref('f')]), 'BadRanking', 'ref from another tier');
+await reverts(as(players[5]).enter(t0, 1, ref('late'), { value: P0 }), 'EntriesClosed', 'enter after window');
+await reverts(as(owner).settle(t0, 1, R(good), A(good)), 'NotOperator', 'owner cannot settle');
+await reverts(as(op).settle(t0, 1, R(good), A(good).slice(0, 4)), 'BadRanking', 'refs and amounts must match');
+const short = good.map(([r, a], i) => [r, i === 0 ? a - 1n : a]);
+await reverts(as(op).settle(t0, 1, R(short), A(short)), 'BadRanking', 'amounts must add up exactly (1 wei short)');
+const over = good.map(([r, a], i) => [r, i === 0 ? a + 1n : a]);
+await reverts(as(op).settle(t0, 1, R(over), A(over)), 'BadRanking', 'amounts must add up exactly (1 wei over)');
+const capped = [[ref('a'), stake * 6n + 1n], [ref('d'), stake * 4n - 1n], ...good.slice(2)];
+await reverts(as(op).settle(t0, 1, R(capped), A(capped)), 'BadRanking', 'no entry above 1.8x base');
+const dup = [W('a', 6), W('a', 4), ...good.slice(2)];
+await reverts(as(op).settle(t0, 1, R(dup), A(dup)), 'BadRanking', 'repeat ref');
+const stranger = [W('a', 6), [ref('zzz'), stake * 4n], ...good.slice(2)];
+await reverts(as(op).settle(t0, 1, R(stranger), A(stranger)), 'BadRanking', 'ref not in pot');
+const otherTier = [W('a', 6), [ref('s1'), stake * 4n], ...good.slice(2)];
+await reverts(as(op).settle(t0, 1, R(otherTier), A(otherTier)), 'BadRanking', 'ref from another tier');
 
 const before = await Promise.all([players[0], players[1], players[2], players[3], treasury, buyback].map(credit));
-await (await as(op).settle(t0, 1, [ref('d'), ref('a'), ref('e'), ref('f')])).wait();
-const total = PRICES[0] * 7n, prizes = total * 7500n / 10000n;
-const exp = [prizes * 2800n / 10000n, prizes * 5000n / 10000n, prizes * 1400n / 10000n, prizes * 800n / 10000n];
+try { await as(op).settle.staticCall(t0, 1, R(good), A(good)); } catch (e) { const d = e.data || e.info?.error?.data?.result; console.log('settle reverts with', d && iface.parseError(d)?.name, d); }
+await (await as(op).settle(t0, 1, R(good), A(good), { gasLimit: 1_000_000 })).wait();
 const after = await Promise.all([players[0], players[1], players[2], players[3], treasury, buyback].map(credit));
-ok(after[1] - before[1] === exp[1], '1st place gets 50% of prizes');
-ok(after[0] - before[0] === exp[0], '2nd place gets 28%');
-ok(after[2] - before[2] === exp[2] && after[3] - before[3] === exp[3], '3rd/4th get 14%/8%');
-ok(after[4] - before[4] === total * 1500n / 10000n, 'treasury gets 15%');
+ok(after[0] - before[0] === stake * 9n, 'player 0 credited for pods a + b (9 stakes)');
+ok(after[1] - before[1] === stake * 4n && after[2] - before[2] === stake * 3n && after[3] - before[3] === stake * 2n, 'other winners credited per stake');
+ok(after[5] - before[5] === P0 * 6n * 400n / 10000n, 'buyback reserve gets 4% of base entries');
+ok(after[4] - before[4] === P0 * 6n * 600n / 10000n + P0 * 3000n / 10000n, 'treasury gets 6% + the extra-pod charges');
 const credited = after.reduce((a, b) => a + b, 0n) - before.reduce((a, b) => a + b, 0n);
-ok(credited === total, 'every wei of the pot is credited (buyback takes the rest)');
-ok(after[5] - before[5] >= total / 10n, 'buyback reserve gets at least 10%');
-await reverts(as(op).settle(t0, 1, [ref('d'), ref('a'), ref('e'), ref('f')]), 'AlreadySettled', 'settle twice');
+ok(credited === paidIn, 'every wei paid in is credited');
+await reverts(as(op).settle(t0, 1, R(good), A(good)), 'AlreadySettled', 'settle twice');
 await reverts(as(players[0]).refund(t0, 1), 'AlreadySettled', 'no refund once settled');
 
-// Silver pot has a single entry: the only ranked entry gets the whole 75%
-await (await as(op).settle(t0, 2, [ref('s1')])).wait();
-ok(await credit(players[4]) === PRICES[1] * 7500n / 10000n, 'single entry gets all prizes');
+// Silver: a single pod meets only computer pods, so it gets its 3 stakes back (90%)
+await (await as(op).settle(t0, 2, [ref('s1')], [PRICES[1] * 9000n / 10000n], { gasLimit: 1_000_000 })).wait();
+ok(await credit(players[4]) === PRICES[1] * 9000n / 10000n, 'lone pod gets its stakes back');
 
 // --- claiming ---
 const bal0 = await provider.getBalance(addr(players[1]));
 const rc = await (await as(players[1]).claim()).wait();
 const gas = rc.gasUsed * rc.gasPrice;
-ok((await provider.getBalance(addr(players[1]))) === bal0 + exp[1] - gas, 'claim pays out the credit');
+ok((await provider.getBalance(addr(players[1]))) === bal0 + stake * 4n - gas, 'claim pays out the credit');
 ok(await credit(players[1]) === 0n, 'credit cleared after claim');
 await reverts(as(players[1]).claim(), 'NothingToClaim', 'claim twice');
 await (await as(treasury).claim()).wait(); await (await as(buyback).claim()).wait();
@@ -108,7 +127,7 @@ await (await as(players[6]).enter(t1, 3, ref('g1'), { value: PRICES[2] })).wait(
 await (await as(players[7]).enter(t1, 3, ref('g2'), { value: PRICES[2] })).wait();
 await reverts(as(players[6]).refund(t1, 3), 'TooEarly', 'refund before 24h');
 await warpTo(t1 + 24 * 3600 + 120); console.log('chain time vs deadline:', (await now()) - (t1 + 24 * 3600));
-await reverts(as(op).settle(t1, 3, [ref('g1'), ref('g2')]), 'TooLate', 'settle after 24h');
+await reverts(as(op).settle(t1, 3, [ref('g1')], [PRICES[2] * 2n * 9000n / 10000n]), 'TooLate', 'settle after 24h');
 await (await as(players[6]).refund(t1, 3, { gasLimit: 300000 })).wait();
 ok(await credit(players[6]) === PRICES[2], 'refund credits the full entry');
 await reverts(as(players[6]).refund(t1, 3), 'NothingToClaim', 'refund twice');
