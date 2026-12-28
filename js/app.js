@@ -153,23 +153,35 @@ function podName() { for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') if (!S.pods.s
 const B = n => `${fmt(n)} ${CONFIG.token.symbol}`;
 
 // ---------- NFT images ----------
-// An <img> with backup addresses: on error, or after imageTimeoutMs with no
-// picture, it tries the next one. A gateway that fails for an IPFS folder is
-// skipped for every other NFT in that folder, so one dead collection doesn't
-// keep the page waiting. When nothing works, the NFT gets a "Lost art"
-// portrait drawn from its DNA and trait colours.
-const deadImg = new Set(cacheGet('deadimg') || []);
+// An <img> with backup addresses. A gateway that answers "not found" for an
+// IPFS folder is skipped for that folder for a few hours. A gateway that is
+// only slow (common the first time a file is fetched) is never marked dead:
+// after imageTimeoutMs the next address is tried, but the slow download keeps
+// going in the background and swaps in if it finishes first, even after the
+// "Lost art" portrait is showing. When every address fails, the token's link
+// is read again from its contract once, in case the creator moved the art.
+const DEAD_HOURS = 6;
+const deadImg = (() => { const v = cacheGet('deadimg2'), now = Date.now(); const m = new Map(); if (v && typeof v === 'object' && !Array.isArray(v)) Object.entries(v).forEach(([k, t]) => now - t < DEAD_HOURS * 36e5 && m.set(k, t)); return m; })();
+const saveDead = () => cacheSet('deadimg2', Object.fromEntries([...deadImg].slice(-400)));
 function imgKey(u) {
   const g = CONFIG.ipfsGateways.find(x => u.startsWith(x));
   if (g) return g + '|' + u.slice(g.length).split('/')[0];
   try { return new URL(u).host + '|' + u; } catch { return null; }
 }
-const alive = list => list.filter(u => !deadImg.has(imgKey(u)));
-const lostArt = (dna, cls, hints) => `<div class="lost">${fighterSVG(dna, cls, 160, hints || {})}<span class="lostb" title="This NFT's picture is no longer online">Lost art</span></div>`;
-function imgTag(urls, dna, cls, hints) {
-  const list = alive(imageCandidates(urls));
-  if (!list.length) return dna ? lostArt(dna, cls, hints) : '<span class="noimg">Art offline</span>';
-  return `<img src="${esc(list[0])}" alt="" referrerpolicy="no-referrer" data-t="0" data-alt="${esc(JSON.stringify(list.slice(1)))}"${dna ? ` data-dna="${esc(dna)}" data-cls="${esc(cls)}" data-h="${esc(JSON.stringify(hints || {}))}"` : ''}>`;
+const isDead = u => { const k = imgKey(u), t = k && deadImg.get(k); if (t && Date.now() - t > DEAD_HOURS * 36e5) { deadImg.delete(k); return false; } return !!t; };
+const alive = list => list.filter(u => !isDead(u));
+let pidN = 0;
+const lateArt = new Map();          // "contract:id" -> an address that worked late, for this visit
+const lostArt = (dna, cls, hints, pid) => `<div class="lost"${pid ? ` data-pid="${pid}"` : ''}>${fighterSVG(dna, cls, 160, hints || {})}<span class="lostb" title="This NFT's picture is no longer online">Lost art</span></div>`;
+function imgTag(urls, dna, cls, hints, nft) {
+  const late = nft?.contract ? lateArt.get(`${String(nft.contract).toLowerCase()}:${nft.tokenId}`) : null;
+  const list = [...new Set([late, ...alive(imageCandidates(urls))].filter(Boolean))], pid = 'p' + (++pidN);
+  const tok = nft?.contract && nft?.tokenId != null && !/^(bot|demo):/.test(String(nft.contract)) ? ` data-c="${esc(nft.contract)}" data-tid="${esc(nft.tokenId)}"` : '';
+  if (!list.length) {
+    if (tok) setTimeout(() => refetchArt(pid, nft.contract, nft.tokenId), 0);
+    return dna ? lostArt(dna, cls, hints, pid) : `<span class="noimg" data-pid="${pid}">Art offline</span>`;
+  }
+  return `<img src="${esc(list[0])}" alt="" referrerpolicy="no-referrer" data-pid="${pid}" data-t="0" data-alt="${esc(JSON.stringify(list.slice(1)))}"${tok}${dna ? ` data-dna="${esc(dna)}" data-cls="${esc(cls)}" data-h="${esc(JSON.stringify(hints || {}))}"` : ''}>`;
 }
 // A stand-in DNA for fighters that have none (server computer pods): same name, same portrait.
 const fakeDna = t => { let h = ''; let x = 2166136261; for (let i = 0; i < 64; i++) { x = Math.imul(x ^ (String(t).charCodeAt(i % String(t).length || 0) || 7) ^ i, 16777619) >>> 0; h += (x & 255).toString(16).padStart(2, '0'); } return h.slice(0, 64); };
@@ -177,28 +189,75 @@ function pic(f, cls = '') {
   if (!f.dna) f = { ...f, dna: fakeDna(f.key || f.name || 'brawl'), cls: f.cls || 'Warrior' };
   const urls = [...(f.images || []), f.image].filter(Boolean);
   const hints = traitHints(f.traits);
-  return `<div class="pic ${cls}">${urls.length ? imgTag(urls, f.dna, f.cls, hints) : f.demo || /^(bot|demo):/.test(String(f.contract)) ? fighterSVG(f.dna, f.cls) : lostArt(f.dna, f.cls, hints)}</div>`;
+  return `<div class="pic ${cls}">${urls.length ? imgTag(urls, f.dna, f.cls, hints, f) : f.demo || /^(bot|demo):/.test(String(f.contract)) ? fighterSVG(f.dna, f.cls) : imgTag([], f.dna, f.cls, hints, f)}</div>`;
 }
-function imgFail(t) {
-  const k = imgKey(t.src);
-  if (k && !deadImg.has(k)) { deadImg.add(k); cacheSet('deadimg', [...deadImg].slice(-300)); }
+// Pictures found late (slow gateway, re-read link) for each element, so a page
+// redraw doesn't lose them: remembered by NFT for this visit.
+const artKey = el => el.dataset.c ? `${el.dataset.c.toLowerCase()}:${el.dataset.tid}` : null;
+function swapIn(pid, url) {
+  const el = document.querySelector(`[data-pid="${pid}"]`);   // a redrawn page gets it from lateArt in checkImages
+  if (!el) return;
+  if (el.tagName === 'IMG' && el.complete && el.naturalWidth) return;       // something already showed
+  const k = artKey(el); if (k) lateArt.set(k, url);
+  const img = Object.assign(document.createElement('img'), { alt: '', src: url, referrerPolicy: 'no-referrer' });
+  img.dataset.pid = pid;
+  if (el.dataset.c) { img.dataset.c = el.dataset.c; img.dataset.tid = el.dataset.tid; }
+  el.replaceWith(img);
+}
+// Puts a working address first on the saved fighter, so the next visit shows it at once.
+function rememberArt(key, url) {
+  const f = Object.values(S.fighters || {}).find(x => `${String(x.contract).toLowerCase()}:${x.tokenId}` === key);
+  if (!f || (f.images || [])[0] === url) return;
+  f.images = [url, ...(f.images || []).filter(u => u !== url)].slice(0, 6); f.image = url;
+  persist();
+}
+const keepGoing = new Set();
+function keepLoading(pid, url, key) {
+  if (keepGoing.has(pid + url)) return; keepGoing.add(pid + url);
+  const im = new Image(); im.referrerPolicy = 'no-referrer';
+  im.onload = () => { if (!im.naturalWidth) return; if (key && !lateArt.has(key)) { lateArt.set(key, url); rememberArt(key, url); } swapIn(pid, url); };
+  im.src = url;
+}
+const refetched = new Set();
+async function refetchArt(pid, contract, tokenId) {
+  const k = `${String(contract).toLowerCase()}:${tokenId}`;
+  if (lateArt.has(k)) return swapIn(pid, lateArt.get(k));
+  if (refetched.has(k)) return; refetched.add(k);
+  try {
+    const m = await chain.resolveMeta(contract, tokenId, true);
+    const fresh = alive(imageCandidates(chain.metaImages(m)));
+    for (const u of fresh.slice(0, 4)) keepLoading(pid, u, k);
+  } catch {}
+}
+function imgFail(t, timedOut) {
+  const pid = t.dataset.pid, k = imgKey(t.src);
+  if (timedOut) keepLoading(pid, t.src, artKey(t));                                  // slow, not dead: let it finish
+  else if (k && !deadImg.has(k)) { deadImg.set(k, Date.now()); saveDead(); }
   let rest = []; try { rest = alive(JSON.parse(t.dataset.alt || '[]')); } catch {}
   if (rest.length) { t.dataset.alt = JSON.stringify(rest.slice(1)); t.dataset.t = '0'; t.src = rest[0]; return; }
   let h = {}; try { h = JSON.parse(t.dataset.h || '{}'); } catch {}
-  if (t.dataset.dna) t.outerHTML = lostArt(t.dataset.dna, t.dataset.cls, h);
+  const c = t.dataset.c, tid = t.dataset.tid;
+  if (t.dataset.dna) t.outerHTML = lostArt(t.dataset.dna, t.dataset.cls, h, pid);
   else t.replaceWith(Object.assign(document.createElement('span'), { className: 'noimg', textContent: 'Art offline' }));
+  const el = document.querySelector(`[data-pid="${pid}"]`);
+  if (el && c) { el.dataset.c = c; el.dataset.tid = tid; refetchArt(pid, c, tid); }
 }
-document.addEventListener('error', e => { const t = e.target; if (t.tagName === 'IMG' && t.dataset.alt !== undefined) imgFail(t); }, true);
+document.addEventListener('error', e => { const t = e.target; if (t.tagName === 'IMG' && t.dataset.alt !== undefined) imgFail(t, false); }, true);
 // Gateways that never answer don't fire "error": time them out. Only images on
 // screen are timed, so ones further down the page aren't skipped unfairly.
+// Also puts back pictures found late after the page was redrawn.
 function checkImages() {
   const now = Date.now(), h = innerHeight;
+  document.querySelectorAll('[data-pid][data-c]').forEach(el => {
+    const u = lateArt.get(artKey(el));
+    if (u && !(el.tagName === 'IMG' && el.getAttribute('src') === u)) swapIn(el.dataset.pid, u);
+  });
   document.querySelectorAll('img[data-alt]').forEach(t => {
     if (t.complete && t.naturalWidth) return;
     const r = t.getBoundingClientRect(), seen = r.bottom > 0 && r.top < h && r.width > 0;
     if (!seen) { t.dataset.t = '0'; return; }
     if (t.dataset.t === '0') { t.dataset.t = String(now); return; }
-    if (now - Number(t.dataset.t) > CONFIG.imageTimeoutMs) imgFail(t);
+    if (now - Number(t.dataset.t) > CONFIG.imageTimeoutMs) imgFail(t, true);
   });
 }
 
@@ -291,7 +350,7 @@ ${fighters().length ? '' : '<p class="card" style="margin:0">No fighters yet. Re
 ${S.wallet ? `<section class="sec"><h2>In your wallet</h2>
   ${busy ? `<p class="card" style="margin:0;font-weight:800">${esc(busy)}</p>` : ''}
   ${unreg.length ? `<p class="muted" style="margin:0 0 8px">${unreg.length} NFTs not registered yet.</p>
-  <div class="list">${unreg.slice(0, 40).map(n => `<div class="item"><div class="pic" style="background:var(--k)">${imgTag([...(n.images || []), n.image].filter(Boolean))}</div><span><span class="nm">${esc(n.meta?.name || '#' + n.tokenId)}</span><br><span style="font-size:12px;font-weight:600">${esc(n.collection)}</span> <a href="${esc(CONFIG.info.item.replace('{contract}', n.contract).replace('{id}', n.tokenId))}" target="_blank" rel="noopener" style="font-size:12px;font-weight:700;color:var(--c)">Check ↗</a></span><button class="btn" style="min-height:40px;font-size:14px" data-act="register" data-c="${esc(n.contract)}" data-t="${esc(n.tokenId)}" ${busy ? 'disabled' : ''}>Register</button></div>`).join('')}</div>
+  <div class="list">${unreg.slice(0, 40).map(n => `<div class="item"><div class="pic" style="background:var(--k)">${imgTag([...(n.images || []), n.image].filter(Boolean), null, null, null, n)}</div><span><span class="nm">${esc(n.meta?.name || '#' + n.tokenId)}</span><br><span style="font-size:12px;font-weight:600">${esc(n.collection)}</span> <a href="${esc(CONFIG.info.item.replace('{contract}', n.contract).replace('{id}', n.tokenId))}" target="_blank" rel="noopener" style="font-size:12px;font-weight:700;color:var(--c)">Check ↗</a></span><button class="btn" style="min-height:40px;font-size:14px" data-act="register" data-c="${esc(n.contract)}" data-t="${esc(n.tokenId)}" ${busy ? 'disabled' : ''}>Register</button></div>`).join('')}</div>
   <div class="row" style="margin-top:8px"><button class="btn" data-act="register-all" ${busy ? 'disabled' : ''}>Register all (${Math.min(unreg.length, 40)})</button></div>`
   : `<p class="muted" style="margin:0">${S.found.length ? 'Every NFT found is registered.' : 'No NFTs scanned yet.'}</p>`}
   <div class="row" style="margin-top:8px"><button class="btn alt" data-act="scan" ${busy ? 'disabled' : ''}>Rescan wallet</button><button class="btn alt" data-act="forms" ${busy ? 'disabled' : ''}>Refresh power data</button></div>

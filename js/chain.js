@@ -126,8 +126,8 @@ export function metaImages(m) {
   if (typeof m.image_data === 'string' && m.image_data.trim().startsWith('<svg')) out.push('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(m.image_data));
   return out;
 }
-export async function resolveMeta(contract, id) {
-  const k = `meta:${contract}:${id}`, c = cacheGet(k);
+export async function resolveMeta(contract, id, fresh = false) {
+  const k = `meta:${contract}:${id}`, c = fresh ? null : cacheGet(k);
   if (c) return c;
   const uri = await tokenURI(contract, id);
   if (!uri) return null;

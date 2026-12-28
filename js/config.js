@@ -1,6 +1,6 @@
 // Brawl game settings. Change numbers here to tune the game.
 export const CONFIG = {
-  version: '1.8.0',
+  version: '1.8.1',
   formula: 'Power v2',
   // WalletConnect / Reown project ID (free at dashboard.reown.com). Add your site's
   // domain to the project's allowed domains. Leave empty to use browser wallets only.
@@ -29,7 +29,8 @@ export const CONFIG = {
   // Public IPFS gateways, tried in order when an NFT image is on IPFS.
   // Checked Dec 2026: ipfs.io and dweb.link now answer embedded images with a bot
   // challenge that blocks them on other sites, so they are last resorts only.
-  ipfsGateways: ['https://gateway.pinata.cloud/ipfs/', 'https://ipfs.filebase.io/ipfs/', 'https://ipfs.io/ipfs/', 'https://dweb.link/ipfs/'],
+  // Filebase first: it fetches from the whole IPFS network and keeps a copy (Mintra uses it too)
+  ipfsGateways: ['https://ipfs.filebase.io/ipfs/', 'https://gateway.pinata.cloud/ipfs/', 'https://ipfs.io/ipfs/', 'https://dweb.link/ipfs/'],
   // Optional: address of the image proxy Worker (worker/image-proxy.js), ending in ?url=
   imageProxy: '',
 
