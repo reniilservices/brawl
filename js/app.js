@@ -3,6 +3,7 @@ import { CONFIG } from './config.js';
 import { STATS, SKILL_TEXT, makeFighter, finalStats, powerParts, powerBits, collectionBits, openRarity, cupScore } from './stats.js';
 import { simulate } from './battle.js';
 import { fighterSVG, traitHints } from './art.js';
+import { makeArena, webglOK } from './arena3d.js';
 import { posterSVG } from './body.js';
 import { raceSeries, drawRace } from './race.js';
 import * as wallet from './wallet.js';
@@ -682,15 +683,54 @@ function playBattle(mine, opp, seed, onDone) {
 function step() {
   if (!live) return;
   clearTimeout(live.timer);
+  const seq = live.seq = (live.seq || 0) + 1;
+  if (live.mode === undefined) init3d(live);
+  if (live.loading3d) { renderBattle(); return; }
   if (!live.series) live.series = raceSeries(live.res);
   if (!raceRAF) raceRAF = requestAnimationFrame(raceLoop);
   if (live.i >= live.res.events.length) {
-    if (!live.done) { live.done = true; live.doneAt = performance.now(); renderBattle(); live.timer = setTimeout(step, 1900 / live.speed); return; }
-    const l = live; live = null; l.onDone(l.res); return;
+    if (!live.done) {
+      live.done = true; live.doneAt = performance.now();
+      if (live.arena) { const last = live.res.events[live.res.events.length - 1]; if (last) live.arena.sync(last.hp); live.arena.end(live.res.winner); }
+      renderBattle(); live.timer = setTimeout(step, (live.arena ? 2600 : 1900) / live.speed); return;
+    }
+    const l = live; live = null; l.arena?.destroy(); l.onDone(l.res); return;
   }
   live.i++; live.stepAt = performance.now();
   renderBattle();
+  if (live.arena) {
+    const l = live;
+    l.arena.play(l.res.events[l.i - 1], l.speed).then(() => { if (live === l && l.seq === seq) l.timer = setTimeout(step, 160 / l.speed); });
+    return;
+  }
   live.timer = setTimeout(step, 900 / live.speed);
+}
+// 3D view: fighters built from their NFT art replay the same fight (see arena3d.js).
+// Falls back to the line race when WebGL is missing or the 3D files can't load.
+const want3d = () => S.battle3d !== false && webglOK();
+function init3d(l) {
+  l.mode = want3d() ? '3d' : 'race';
+  if (l.mode !== '3d') return;
+  l.loading3d = true;
+  const pick = (u) => (u.side === 'A' ? l.A : l.B)[Number(u.id.slice(1))]?.f;
+  const units = l.res.units.map(u => ({ ...u, f: pick(u) })).filter(u => u.f);
+  const giveUp = () => { if (!l.loading3d) return; l.loading3d = false; l.mode = 'race'; if (live === l) step(); };
+  const timer = setTimeout(giveUp, 20000);
+  makeArena(units).then(a => {
+    clearTimeout(timer);
+    if (live !== l || l.mode !== '3d') return a.destroy();
+    l.arena = a; l.loading3d = false;
+    const ev = l.res.events[l.i - 1]; if (ev) a.sync(ev.hp);
+    step();
+  }).catch(e => { console.warn('3D arena unavailable', e); clearTimeout(timer); giveUp(); });
+}
+function toggle3d() {
+  if (!live) return;
+  const to3d = live.mode !== '3d';
+  S.battle3d = to3d; persist();
+  if (to3d) { live.mode = undefined; }
+  else { live.arena?.destroy(); live.arena = null; live.loading3d = false; live.mode = 'race'; }
+  step();
 }
 let raceRAF = 0;
 function raceLoop(now) {
@@ -699,7 +739,7 @@ function raceLoop(now) {
   const n = live.res.events.length, dur = 900 / live.speed;
   const p = live.done ? n : Math.max(0, live.i - 1 + Math.min(1, (now - (live.stepAt || now)) / (dur * 0.8)));
   const crash = live.done ? Math.min(1, (now - live.doneAt) / (1100 / live.speed)) : 0;
-  drawRace(document.getElementById('race'), live.series, p, { done: live.done, crash, winner: live.res.winner, me: 'You', opp: live.opp });
+  if (live.mode !== '3d') drawRace(document.getElementById('race'), live.series, p, { done: live.done, crash, winner: live.res.winner, me: 'You', opp: live.opp });
   raceRAF = requestAnimationFrame(raceLoop);
 }
 function renderBattle() {
@@ -714,17 +754,19 @@ function renderBattle() {
 <div class="arena race-arena">
   <div class="race-head"><span><i class="dot" style="background:var(--r)"></i>${esc(opp)}</span><span>Round ${ev ? ev.round : 1}</span></div>
   <div class="side mini-side rival">${B.map((m, k) => unit(m, 'B' + k)).join('')}</div>
-  <div class="race-wrap"><canvas id="race" aria-label="Battle race: your line against your rival's line"></canvas>
+  <div class="race-wrap${live.mode === '3d' ? ' a3d-wrap' : ''}">${live.mode === '3d' ? (live.arena ? '<div id="a3d-slot"></div>' : '<div class="a3d-load">Building the fighters from their NFT art…</div>') : `<canvas id="race" aria-label="Battle race: your line against your rival's line"></canvas>`}
     <div class="race-call ${live.done ? 'end' : ''}">${live.done ? '' : ev ? `${ko ? '<span class="big">K.O.!</span>' : crit ? '<span class="big">CRIT!</span>' : ev.skill ? `<span class="big">${esc(ev.skill)}</span>` : ''}<span>${esc(ev.text)}</span>` : '<span class="big">FIGHT!</span>'}</div></div>
   <div class="side mini-side">${A.map((m, k) => unit(m, 'A' + k)).join('')}</div>
-  <div class="race-head"><span><i class="dot" style="background:var(--y)"></i>${esc(live.me || 'You')}</span><span>First to 2.00× wins</span></div>
+  <div class="race-head"><span><i class="dot" style="background:var(--y)"></i>${esc(live.me || 'You')}</span><span>${live.mode === '3d' ? 'Last team standing wins' : 'First to 2.00× wins'}</span></div>
 </div>
 <div class="log" aria-label="Battle log">${last.map(e => `<div><b style="color:var(--y)">R${e.round}</b> ${esc(e.text)}</div>`).join('')}</div>
 <div class="grid3">
   <button class="btn ${live.speed === 1 ? 'y' : 'alt'}" data-act="speed" data-s="1">1×</button>
   <button class="btn ${live.speed === 3 ? 'y' : 'alt'}" data-act="speed" data-s="3">3×</button>
   <button class="btn alt" data-act="skip">Skip</button>
-</div></main>`;
+</div>
+<button class="btn alt" data-act="view3d" style="margin-top:8px;width:100%">${live.mode === '3d' ? 'Switch to line race' : 'Switch to 3D arena'}</button></main>`;
+  const slot = document.getElementById('a3d-slot'); if (slot && live.arena) slot.replaceWith(live.arena.el);
 }
 
 async function quickFight() {
@@ -864,7 +906,7 @@ async function vsFight(entry, rivalName, k = 0.92 + Math.random() * 0.16) {
   const [opp] = await botTeams(seed, 1, Math.round(entry.power * k), avgLevel(list), entry.size);
   if (rivalName) opp.player = rivalName;
   S.vs.open = null; persist();
-  live = null;
+  live?.arena?.destroy(); live = null;
   playBattle(list, opp, seed, res => {
     const won = res.winner === 'A', r = rewardTeam(won, list);
     let payout = 0;
@@ -1352,6 +1394,7 @@ document.addEventListener('click', async e => {
   }
   else if (a === 'watch') watchRound(b.dataset.id, b.dataset.e, Number(b.dataset.r));
   else if (a === 'speed') { live.speed = Number(b.dataset.s); renderBattle(); }
+  else if (a === 'view3d') toggle3d();
   else if (a === 'hide-ios') { S.hideIosHint = true; persist(); render(); }
   else if (a === 'install') { const e = installEvt; installEvt = null; if (e) { e.prompt(); e.userChoice.finally(render); } }
   else if (a === 'skip') { if (!live.done) { live.i = live.res.events.length; step(); } else step(); }

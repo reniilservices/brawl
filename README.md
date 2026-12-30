@@ -189,3 +189,12 @@ A Free tier with no prizes always stays open.
   out through the contract with its operator key (Edge Function secret `ESCROW_OPERATOR_KEY`).
 - Versus stays free (paid stakes would need their own escrow pots).
 - To switch on: follow `contracts/DEPLOY.md`. Tests: `cd contracts/test && npm i && npm test`.
+
+## 3D battle arena (v1.14.0)
+Battles play in a 3D arena by default (js/arena3d.js); a button on the battle screen switches to the line race, and the choice is remembered.
+- Each fighter is built from its own NFT picture in the player's browser: pixel art (grids 16–64) becomes a voxel bust, other art an inflated cutout. The background is removed automatically.
+- The bust sits on an animated body: "RobotExpressive" by Tomás Laulhé (CC0, assets/fighter.glb), coloured from the NFT and its class, with class gear.
+- The 3D view replays the exact same battle events as the server, so results don't change.
+- Three.js r128 is in js/vendor/three and loads only when a 3D battle opens. Without WebGL, or if loading fails, the line race shows instead.
+- The page can only read pixels from image hosts that allow it (IPFS gateways normally do). For other hosts the fighter's Brawl portrait is used in 3D.
+- Check page: tools/arena3d-test.html runs a real 3v3 battle with the test NFTs in proto/arena3d.

@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brawl 3D arena check</title>
+<base href="../">
+<link rel="stylesheet" href="css/brawl.css">
+<style>body{margin:0;background:#07060c;color:#fff;font:14px Inter,sans-serif}#slot{height:70vh}#log{padding:8px;font-size:13px}</style>
+</head>
+<body>
+<div id="slot"></div>
+<div id="log">Loading…</div>
+<script type="module">
+import { makeArena } from './js/arena3d.js';
+import { simulate } from './js/battle.js';
+const P = new URL('proto/arena3d/', document.baseURI).href;
+const F = [
+  { key: 'a', name: 'Pulse Punk #1307', cls: 'Assassin', skill: 'Double Tap', image: P + 'punk1307.png' },
+  { key: 'b', name: 'PulsePhunk #340', cls: 'Tank', skill: 'Ground Slam', image: P + 'phunk340.png' },
+  { key: 'c', name: 'HeartHead #29383', cls: 'Warrior', skill: 'Cleave', image: P + 'heart29383.jpg' },
+  { key: 'd', name: 'Mintra Punk #7369', cls: 'Warrior', skill: 'Haymaker', image: P + 'mintra7369.png' },
+  { key: 'e', name: 'PulsePhunk #5112', cls: 'Mage', skill: 'Pulse Nova', image: P + 'phunk5112.png' },
+  { key: 'f', name: 'Lost art fighter', cls: 'Assassin', skill: 'Backstab', image: 'https://example.invalid/none.png', dna: 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90' }
+];
+const s = { HP: 60, ATK: 40, DEF: 30, SPD: 50, CRIT: 30 };
+const A = F.slice(0, 3).map(f => ({ f, s })), B = F.slice(3).map(f => ({ f, s }));
+const res = simulate(A, B, location.hash.slice(1) || 'check-1');
+const units = res.units.map(u => ({ ...u, f: (u.side === 'A' ? A : B)[+u.id.slice(1)].f }));
+const arena = await makeArena(units);
+document.getElementById('slot').append(arena.el);
+window.arenaReady = true;
+const speed = +(new URLSearchParams(location.search).get('s') || 1);
+for (const ev of res.events) { document.getElementById('log').textContent = 'R' + ev.round + ' ' + ev.text; await arena.play(ev, speed); }
+arena.end(res.winner);
+document.getElementById('log').textContent = 'Winner: ' + res.winner;
+window.arenaDone = true;
+</script>
+</body>
+</html>
