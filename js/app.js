@@ -188,7 +188,8 @@ const isDead = u => { const k = imgKey(u), t = k && deadImg.get(k); if (t && Dat
 const alive = list => list.filter(u => !isDead(u));
 let pidN = 0;
 const lateArt = new Map();          // "contract:id" -> an address that worked late, for this visit
-const lostArt = (dna, cls, hints, pid) => `<div class="lost"${pid ? ` data-pid="${pid}"` : ''}>${fighterSVG(dna, cls, 160, hints || {})}<span class="lostb" title="This NFT's picture is no longer online">Lost art</span></div>`;
+// An NFT whose picture can't be found shows the Brawl icon, marked "Lost art".
+const lostArt = (dna, cls, hints, pid) => `<div class="lost"${pid ? ` data-pid="${pid}"` : ''}><img class="lostimg" src="icons/icon-512.png" alt=""><span class="lostb" title="This NFT's picture is no longer online">Lost art</span></div>`;
 function imgTag(urls, dna, cls, hints, nft) {
   const late = nft?.contract ? lateArt.get(`${String(nft.contract).toLowerCase()}:${nft.tokenId}`) : null;
   const list = [...new Set([late, ...alive(imageCandidates(urls))].filter(Boolean))], pid = 'p' + (++pidN);

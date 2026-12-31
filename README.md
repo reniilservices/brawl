@@ -209,3 +209,4 @@ Battles play in a 3D arena by default (js/arena3d.js); a button on the battle sc
 ## Whole-wallet roster and look-alike copies (v1.16.0)
 - No fixed team of 3 any more: every registered NFT is in the roster. Practice has its own picker (1v1, 2v2 or 3v3, choosing from all NFTs), like Versus. The default pick is the strongest NFTs.
 - Look-alike copies (the same NFT on another contract: same name, and the same picture or the same collection name) count as one NFT. A practice or Versus team can't hold two copies, a pod can't hold two copies, and a copy can't sit in a second pod. Older pods holding two copies must be edited before they can be entered. These rules are checked in the game, not yet on the server.
+- v1.16.1: an NFT whose picture can't be found now shows the Brawl B icon (marked Lost art) instead of a drawn portrait, in pictures and in 3D. Computer fighters keep their drawn portraits.

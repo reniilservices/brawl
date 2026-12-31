@@ -49,6 +49,8 @@ async function artOf(f) {
   }
   const img = tries.length ? await Promise.race([Promise.any(tries), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 9000))]).catch(() => null) : null;
   if (img) return { img, own: true };
+  // a real NFT whose picture can't be read gets the Brawl icon; computer fighters keep their portrait
+  if (f.contract && !/^(bot|demo):/.test(String(f.contract))) { try { return { img: await loadImg('icons/icon-512.png', false), own: false, icon: true }; } catch {} }
   const svg = fighterSVG(f.dna || 'b'.repeat(64), f.cls || 'Warrior', 256, traitHints(f.traits));
   return { img: await loadImg('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg), false), own: false };
 }
@@ -155,9 +157,10 @@ async function buildArt(f) {
   const key = f.key || `${f.contract}:${f.tokenId}:${f.name}`;
   if (artCache.has(key)) return artCache.get(key);
   const p = (async () => {
-    const { img, own } = await artOf(f);
+    const { img, own, icon } = await artOf(f);
     const g = gridSize(img); let n = g, col, fg, mode;
-    if (g) { col = cells(img, n); fg = cutout(col, n, 46); mode = 'voxel'; }
+    if (icon) { n = 96; col = cells(img, n); fg = Uint8Array.from(col, c => c[3] > 128 ? 1 : 0); mode = 'cutout'; }   // keep the whole icon
+    else if (g) { col = cells(img, n); fg = cutout(col, n, 46); mode = 'voxel'; }
     else {
       n = 96; col = cells(img, n); fg = cutout(col, n, 30); mode = 'cutout';
       // a cut-out that kept too little, too much, or runs along the frame means a busy background:
@@ -168,7 +171,7 @@ async function buildArt(f) {
       const share = k / (n * n), ragged = per * per / (4 * Math.PI * Math.max(1, k));
       if (own && (share < .2 || share > .9 || edge / (3 * n) > .45 || ragged > 3)) { fg = rounded(n); mode = 'card'; }
     }
-    return { img, col, fg, n, mode, own, shirt: clothes(col, fg, n) };
+    return { img, col, fg, n, mode, own, icon, shirt: clothes(col, fg, n) };
   })();
   artCache.set(key, p);
   return p;
@@ -466,7 +469,7 @@ export async function makeViewer(f) {
   const fi = makeFighter(f, art, 'A'); scene.add(fi.root);
   const MOVES = [['Idle', 'Idle'], ['Punch', 'Punch'], ['Jump', 'Jump'], ['Wave', 'Wave'], ['Dance', 'Dance'], ['KO', 'Death']];
   const how = art.mode === 'voxel' ? `Voxel figure from ${art.n}×${art.n} pixel art` : !art.own ? null : art.mode === 'card' ? 'Rounded card of the NFT picture (its background is too busy to cut out)' : 'Inflated cutout of the NFT picture';
-  const how2 = how || 'Brawl portrait (the NFT picture\'s host doesn\'t allow 3D)';
+  const how2 = how || (art.icon ? 'Brawl icon (this NFT\'s picture couldn\'t be loaded)' : 'Brawl portrait');
   const info = document.createElement('div'); info.className = 'v3d-info';
   info.innerHTML = `<div class="v3d-moves">${MOVES.map(([l, c]) => `<button type="button" class="chip" data-move="${c}">${l}</button>`).join('')}</div><p class="muted">${how2}${fi.gear.length ? ' · Gear from traits: <b>' + fi.gear.join(', ') + '</b>' : ''} · Drag to spin</p>`;
   el.append(info);

@@ -125,9 +125,9 @@ details.cupc>summary::-webkit-details-marker{display:none}
 .links .chip{text-decoration:none;min-height:32px;display:inline-flex;align-items:center;border-color:var(--y);color:var(--y)}
 
 .noimg{display:flex;align-items:center;justify-content:center;width:100%;height:100%;font-size:10px;font-weight:800;color:var(--m);text-align:center}
-/* Lost art: the NFT's picture is no longer online, so a portrait is drawn */
+/* Lost art: the NFT's picture is no longer online, so the Brawl icon shows */
 .lost{position:relative;width:100%;height:100%}
-.lost svg{width:100%;height:100%;display:block}
+.lost svg,.lost .lostimg{width:100%;height:100%;display:block;object-fit:cover}
 .lostb{position:absolute;left:3px;bottom:3px;font:800 9px/1.2 Inter,sans-serif;letter-spacing:.06em;text-transform:uppercase;background:#07060cd9;color:#00def9;border:1px solid #00def9;border-radius:4px;padding:1px 4px;white-space:nowrap}
 
 button.item{font:inherit;cursor:pointer}
