@@ -5,7 +5,7 @@
 // Three.js and the body load only when a 3D battle is opened.
 import { imageCandidates } from './images.js';
 import { CONFIG } from './config.js';
-import { fighterSVG, traitHints, colourIn } from './art.js';
+import { fighterSVG, houseSVG, traitHints, colourIn } from './art.js';
 
 const CLS = { Warrior: '#00def9', Mage: '#ac0ded', Assassin: '#f40b74', Tank: '#4736f8' };
 const RANGED = new Set(['Fireball', 'Pulse Nova', 'Hex Bolt']);
@@ -68,7 +68,7 @@ async function artOf(f) {
   try { window.brawl3dNotes = artNotes; } catch {}
   // a real NFT whose picture can't be read gets the Brawl icon; computer fighters keep their portrait
   if (f.contract && !/^(bot|demo):/.test(String(f.contract))) { try { return { img: await loadImg('icons/icon-512.png', false), own: false, icon: true, why }; } catch {} }
-  const svg = fighterSVG(f.dna || 'b'.repeat(64), f.cls || 'Warrior', 256, traitHints(f.traits));
+  const svg = String(f.contract) === 'bot:brawl' ? houseSVG(f.dna || 'b'.repeat(64), 256, f.tokenId) : fighterSVG(f.dna || 'b'.repeat(64), f.cls || 'Warrior', 256, traitHints(f.traits));
   return { img: await loadImg('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg), false), own: false };
 }
 

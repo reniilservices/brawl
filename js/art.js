@@ -48,3 +48,28 @@ ${hints.hat ? `<path d="M50 62 Q80 30 110 62 Z" fill="${hints.hat}" stroke="${in
 ${gear}
 </svg>`;
 }
+
+// Brawl Fighters (the house NFTs) before their art is revealed: a mystery egg with the
+// Brawl B. The egg's colour comes from the fighter's DNA, so each one looks a little different.
+const EGG = [['#00def9', '#0198ff'], ['#ac0ded', '#7311c8'], ['#f40b74', '#b3075a'], ['#4736f8', '#2a1fb0'], ['#ffd23d', '#e8a313'], ['#2bd67b', '#119a52'], ['#d716df', '#8f0e96'], ['#ff8a3d', '#d4561a']];
+export function houseSVG(dnaHex, size = 160, id = null) {
+  const b = i => parseInt(String(dnaHex).slice(i * 2, i * 2 + 2), 16) || 0;
+  const n = Number(id), [c1, c2] = EGG[Number.isFinite(n) && n > 0 ? (n * 5) % EGG.length : b(14) % EGG.length], gid = 'e' + String(dnaHex).slice(0, 8);
+  const tilt = (b(16) % 13) - 6, crack = b(17) % 3;
+  const cracks = ['M68 66 L76 74 L70 80 L80 88', 'M96 58 L90 68 L98 74 L92 84', 'M62 100 L72 96 L76 104 L86 100'][crack];
+  const spark = [[28, 34, 3], [132, 30, 2.4], [140, 120, 3.2], [22, 128, 2], [40, 78, 1.6], [124, 74, 1.8]]
+    .map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" opacity="${(0.4 + (b(18 + (x % 5)) % 50) / 100).toFixed(2)}"/>`).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="${size}" height="${size}">
+<defs><radialGradient id="${gid}g" cx="50%" cy="46%" r="62%"><stop offset="0" stop-color="${c1}" stop-opacity=".55"/><stop offset="1" stop-color="#0b0716" stop-opacity="1"/></radialGradient>
+<linearGradient id="${gid}e" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs>
+<rect width="160" height="160" fill="#0b0716"/><rect width="160" height="160" fill="url(#${gid}g)"/>${spark}
+<ellipse cx="80" cy="140" rx="38" ry="7" fill="#000" opacity=".45"/>
+<g transform="rotate(${tilt} 80 88)">
+<path d="M80 22 C112 22 128 66 128 96 C128 124 106 140 80 140 C54 140 32 124 32 96 C32 66 48 22 80 22 Z" fill="url(#${gid}e)" stroke="#0b0716" stroke-width="4"/>
+<path d="M60 40 C52 52 46 66 45 80" stroke="#fff" stroke-width="6" stroke-linecap="round" fill="none" opacity=".45"/>
+<path d="${cracks}" stroke="#0b0716" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/>
+<text x="80" y="118" text-anchor="middle" font-family="Anton, Impact, 'Arial Black', sans-serif" font-size="64" font-weight="900" fill="#fff" stroke="#0b0716" stroke-width="4" paint-order="stroke">B</text>
+</g>
+<text x="146" y="22" text-anchor="end" font-family="Anton, Impact, 'Arial Black', sans-serif" font-size="18" fill="#fff" opacity=".85">?</text>
+</svg>`;
+}

@@ -2,7 +2,7 @@
 import { CONFIG } from './config.js';
 import { STATS, SKILL_TEXT, makeFighter, finalStats, powerParts, powerBits, collectionBits, openRarity, cupScore } from './stats.js';
 import { simulate } from './battle.js';
-import { fighterSVG, traitHints } from './art.js';
+import { fighterSVG, houseSVG, traitHints } from './art.js';
 import { makeArena, makeViewer, webglOK } from './arena3d.js';
 import { posterSVG } from './body.js';
 import { raceSeries, drawRace } from './race.js';
@@ -206,7 +206,7 @@ function pic(f, cls = '') {
   if (!f.dna) f = { ...f, dna: fakeDna(f.key || f.name || 'brawl'), cls: f.cls || 'Warrior' };
   const urls = [...(f.images || []), f.image].filter(Boolean);
   const hints = traitHints(f.traits);
-  return `<div class="pic ${cls}">${urls.length ? imgTag(urls, f.dna, f.cls, hints, f) : f.demo || /^(bot|demo):/.test(String(f.contract)) ? fighterSVG(f.dna, f.cls) : imgTag([], f.dna, f.cls, hints, f)}</div>`;
+  return `<div class="pic ${cls}">${urls.length ? imgTag(urls, f.dna, f.cls, hints, f) : String(f.contract) === 'bot:brawl' ? houseSVG(f.dna, 160, f.tokenId) : f.demo || /^(bot|demo):/.test(String(f.contract)) ? fighterSVG(f.dna, f.cls) : imgTag([], f.dna, f.cls, hints, f)}</div>`;
 }
 // Pictures found late (slow gateway, re-read link) for each element, so a page
 // redraw doesn't lose them: remembered by NFT for this visit.
@@ -343,7 +343,7 @@ ${live ? `<section class="card" style="display:flex;flex-direction:column;gap:10
 ${info?.saleOpen ? `<div class="row">${[1, 3, 10].map(n => `<button class="btn ${n === 1 ? 'y' : 'alt'}" data-act="nft-mint" data-n="${n}" ${S.wallet ? '' : 'disabled'}>Mint ${n}</button>`).join('')}</div>${S.wallet ? '' : '<p class="muted" style="margin:0">Connect a wallet to mint.</p>'}` : '<p class="muted" style="margin:0">The sale isn\'t open yet.</p>'}</section>` : `<p class="card dark" style="margin:0;font-weight:800">Minting isn't open yet. Follow <a href="https://x.com/BrawlonPulse" target="_blank" rel="noopener">@BrawlonPulse</a> for the date.</p>`}
 ${mine.length ? `<section class="sec"><h2>Yours</h2><div class="list">${mine.map(f => `<div class="item">${pic(f)}<span><span class="nm">${esc(f.name)}</span><br><span style="font-size:12px;font-weight:800">${nftStakes[f.tokenId] != null ? fmt(nftStakes[f.tokenId]) + ' BRAWL stake' : 'Reading stake…'}</span></span></div>`).join('')}</div></section>` : ''}
 <section class="sec"><h2>Some of the House</h2><div class="strip">${sample.map(({ f, s }) => `<div class="sf" style="pointer-events:none">${pic(f)}<b>${esc(f.name)}</b><span>${f.cls} · ${s.power}</span></div>`).join('') || '<p class="muted">Loading…</p>'}</div>
-<p class="muted" style="margin:8px 0 0">These are placeholder portraits until the art is revealed.</p></section>
+<p class="muted" style="margin:8px 0 0">Unrevealed: each Brawl Fighter shows its egg until the art is revealed.</p></section>
 <p class="muted" style="margin:0">Brawl Fighters are game items with a locked token stake. They are not an investment and carry no promise of value.</p>`;
   },
   home() {
