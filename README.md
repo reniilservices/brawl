@@ -198,3 +198,8 @@ Battles play in a 3D arena by default (js/arena3d.js); a button on the battle sc
 - Three.js r128 is in js/vendor/three and loads only when a 3D battle opens. Without WebGL, or if loading fails, the line race shows instead.
 - The page can only read pixels from image hosts that allow it (IPFS gateways normally do). For other hosts the fighter's Brawl portrait is used in 3D.
 - Check page: tools/arena3d-test.html runs a real 3v3 battle with the test NFTs in proto/arena3d.
+
+## 3D fighter viewer and trait gear (v1.15.0)
+- Fighter page: "View in 3D" shows the fighter on a turntable. Drag sideways to spin, use the mouse wheel to zoom, and tap Idle, Punch, Jump, Wave, Dance or KO to try the moves. It says how the fighter was built (voxel, cutout or Brawl portrait) and which gear its traits gave it.
+- Trait gear (arena3d.js `traitGear`): trait words common across collections add gear to the 3D body, with no art needed per collection. Gold → gold armour; diamond/crystal/ice → crystal fists; robot/cyborg/armour/metal → steel plating; boots/shoes/sneakers → coloured boots; cape/cloak/wings/king/queen/royal/crown → cape; laser/fire/neon/zombie/ghost/alien → aura; muscle/buff/ripped → bigger arms. Background traits are ignored.
+- Fixed: Warriors' and Tanks' arms showed in the T-pose because their gear shared a material with the skinned hands.

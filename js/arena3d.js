@@ -4,7 +4,7 @@
 // assets/fighter.glb) dressed in the NFT's colours and its class gear.
 // Three.js and the body load only when a 3D battle is opened.
 import { imageCandidates } from './images.js';
-import { fighterSVG, traitHints } from './art.js';
+import { fighterSVG, traitHints, colourIn } from './art.js';
 
 const CLS = { Warrior: '#00def9', Mage: '#ac0ded', Assassin: '#f40b74', Tank: '#4736f8' };
 const RANGED = new Set(['Fireball', 'Pulse Nova', 'Hex Bolt']);
@@ -146,6 +146,31 @@ async function buildArt(f) {
   return p;
 }
 
+// ---------- gear from traits ----------
+// Trait words that many collections share give the 3D body extra gear. No art is
+// needed per collection: the NFT's own picture stays the head.
+const RULES = [
+  { re: /\bgold(en)?\b/, label: 'Gold armour', apply: st => { st.gold = true; } },
+  { re: /diamond|crystal|\bice\b|frozen|frost/, label: 'Crystal fists', apply: st => { st.crystal = true; } },
+  { re: /robot|cyborg|\bmech|android|armou?r|\bmetal|steel|chrome|titanium/, label: 'Steel plating', apply: st => { st.metal = true; } },
+  { re: /boot|shoe|sneaker|footwear|\bfeet\b/, label: 'Boots', apply: (st, v) => { st.boots = colourIn(v) || st.boots || '#f3f0ff'; } },
+  { re: /cape|cloak|wings?\b|\bking\b|queen|royal|crown/, label: 'Cape', apply: (st, v) => { st.cape = colourIn(v) || st.cape || '#ac0ded'; } },
+  { re: /laser|fire|flame|blaze|lava|neon|electric|lightning|zombie|ghost|alien|toxic|glow/, label: 'Aura', apply: (st, v) => {
+      st.aura = colourIn(v) || (/fire|flame|blaze|lava/.test(v) ? '#ff7a1a' : /laser/.test(v) ? '#ff2848' : /zombie|alien|toxic/.test(v) ? '#5dff6b' : /ghost/.test(v) ? '#e8f0ff' : '#00def9'); } },
+  { re: /muscle|buff|ripped|\bstrong|brawny|beefy/, label: 'Muscles', apply: st => { st.bulk = true; } }
+];
+export function traitGear(traits) {
+  const st = { labels: [] };
+  for (const t of traits || []) {
+    const type = String(t.type ?? t.trait_type ?? '').toLowerCase(), val = String(t.value ?? '').toLowerCase();
+    if (!val || /^(none|no|nothing|null|-)$/.test(val) || /back|bg|sky|scene|setting/.test(type)) continue;
+    for (const r of RULES) if (r.re.test(type + ' ' + val) && (r.label === 'Boots' || r.re.test(val) || /boot|shoe|foot|cape|cloak|wing/.test(type))) {
+      r.apply(st, val); if (!st.labels.includes(r.label)) st.labels.push(r.label);
+    }
+  }
+  return st;
+}
+
 // ---------- fighter ----------
 function gear(cls, acc) {
   const g = new T.Group(), steel = new T.MeshStandardMaterial({ color: 0xdfe6ff, metalness: .8, roughness: .25 });
@@ -159,20 +184,27 @@ function gear(cls, acc) {
 function makeFighter(f, art, side) {
   const acc = new T.MeshStandardMaterial({ color: CLS[f.cls] || '#00def9', emissive: CLS[f.cls] || '#00def9', emissiveIntensity: .25, roughness: .4 });
   const sc = art.shirt || new T.Color(CLS[f.cls] || '#4736f8').getHexString().match(/../g).map(h => parseInt(h, 16) * .55);
+  const st = traitGear(f.traits);
   const shirt = new T.MeshStandardMaterial({ color: srgb(sc), roughness: .6 }), pants = new T.MeshStandardMaterial({ color: srgb(sc.map(v => v * .35)), roughness: .7 });
-  const model = T.SkeletonUtils.clone(bodyGLTF.scene), mats = [acc, shirt, pants];
+  if (st.metal) { shirt.metalness = .5; shirt.roughness = .3; pants.metalness = .45; pants.roughness = .35; }
+  if (st.gold) { shirt.color.set('#f2c230'); shirt.metalness = .45; shirt.roughness = .3; shirt.emissive.set('#4a3200'); shirt.emissiveIntensity = .6; }
+  if (st.crystal) { acc.color.set('#8fe9ff'); acc.emissive.set('#3fd0ff'); acc.emissiveIntensity = .55; acc.metalness = .5; acc.roughness = .15; }
+  const boots = st.boots ? new T.MeshStandardMaterial({ color: st.boots, roughness: .5, metalness: .2 }) : pants;
+  const model = T.SkeletonUtils.clone(bodyGLTF.scene), mats = [acc, shirt, pants, boots];
   mats.forEach(m => { m.skinning = true; });          // three r128: skinned body parts need this
-  let head = null, handR = null, handL = null;
+  let head = null, handR = null, handL = null, torsoBone = null;
   model.traverse(o => {
     if (o.isBone) {
       if (/^(Palm\d|Thumb)[LR]?$/.test(o.name.replace(/_\d+$/, ''))) o.scale.multiplyScalar(.55);   // smaller fists
+      if (st.bulk && /^UpperArm[LR]$/.test(o.name.replace(/_\d+$/, ''))) o.scale.multiplyScalar(1.18);
+      if (/^Torso(_\d+)?$/.test(o.name)) torsoBone = o;
       if (/^Head(_\d+)?$/.test(o.name)) head = o;
       if (/^Palm2R/.test(o.name) || (!handR && /^LowerArmR/.test(o.name))) handR = o;
       if (/^Palm2L/.test(o.name) || (!handL && /^LowerArmL/.test(o.name))) handL = o;
       return;
     }
     if (o.name === 'Head') { o.visible = false; return; }               // the body's own head; the NFT takes its place
-    if (o.isMesh) { o.castShadow = true; o.material = /Leg|Foot/.test(o.name) ? pants : /Hand/.test(o.name) ? acc : shirt; }
+    if (o.isMesh) { o.castShadow = true; o.material = /Foot/.test(o.name) ? boots : /Leg/.test(o.name) ? pants : /Hand/.test(o.name) ? acc : shirt; }
   });
   // fit the body to 2.3 units tall (its own head included, which is hidden)
   const box = new T.Box3().setFromObject(model), h = box.max.y - box.min.y || 1;
@@ -188,13 +220,36 @@ function makeFighter(f, art, side) {
   };
   if (head) attach(head, bust.obj, 1, new T.Vector3(0, BUST * .3, .05));
   else { bust.obj.position.y = 2.3; body.add(bust.obj); }
+  // gear is rigid, so it gets its own copy of the accent material: sharing one with the
+  // skinned hands makes three r128 draw the hands in the T-pose
+  const accGear = acc.clone(); accGear.skinning = false; mats.push(accGear);
   const hand = f.cls === 'Tank' ? handL : handR;
-  if (hand) attach(hand, gear(f.cls, acc), 1);
-  if (f.cls === 'Assassin' && handL) attach(handL, gear('Assassin', acc), 1);
+  if (hand) attach(hand, gear(f.cls, accGear), 1);
+  if (f.cls === 'Assassin' && handL) attach(handL, gear('Assassin', accGear), 1);
+  if (st.cape && torsoBone) {
+    const g = new T.PlaneGeometry(.75, 1.2, 4, 6); g.translate(0, -.6, 0);
+    const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setX(i, p.getX(i) * (1 + Math.max(0, -y) * .3)); p.setZ(i, -.08 * Math.max(0, -y) ** 1.4); }
+    g.computeVertexNormals();
+    const cm = new T.MeshStandardMaterial({ color: st.cape, side: T.DoubleSide, roughness: .7 }); mats.push(cm);
+    const cape = new T.Mesh(g, cm); cape.castShadow = true;
+    attach(torsoBone, cape, 1); root.updateMatrixWorld(true);
+    cape.position.copy(torsoBone.worldToLocal(new T.Vector3(0, 1.62, -.26)));   // top edge behind the shoulders
+  }
+  let aura = null;
+  if (st.aura) {
+    aura = new T.Group();
+    const ring = new T.Mesh(new T.RingGeometry(.55, .75, 48), new T.MeshBasicMaterial({ color: st.aura, transparent: true, opacity: .55, blending: T.AdditiveBlending, side: T.DoubleSide, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = .03; aura.add(ring);
+    const N = 26, pg = new T.BufferGeometry(), pp = new Float32Array(N * 3); for (let i = 0; i < N; i++) { const a = Math.random() * 6.28, r = .35 + Math.random() * .45; pp.set([Math.cos(a) * r, Math.random() * 2.4, Math.sin(a) * r], i * 3); }
+    pg.setAttribute('position', new T.BufferAttribute(pp, 3));
+    aura.add(new T.Points(pg, new T.PointsMaterial({ color: st.aura, size: .09, transparent: true, opacity: .9, blending: T.AdditiveBlending, depthWrite: false })));
+    aura.userData.tick = (dt) => { ring.rotation.z += dt * .8; for (let i = 0; i < N; i++) { let y = pp[i * 3 + 1] + dt * (.6 + (i % 5) * .12); if (y > 2.6) y = 0; pp[i * 3 + 1] = y; } pg.attributes.position.needsUpdate = true; };
+    root.add(aura);
+  }
   const mixer = new T.AnimationMixer(model), acts = {};
   bodyGLTF.animations.forEach(c => { acts[c.name] = mixer.clipAction(c); });
-  const fighter = { f, root, body, bust: bust.obj, mats, mixer, acts, side, cur: null, ko: false, mode: art.mode, own: art.own };
-  play(fighter, 'Idle');
+  const fighter = { f, root, body, bust: bust.obj, mats, mixer, acts, side, cur: null, ko: false, mode: art.mode, own: art.own, gear: st.labels, aura };
+  play(fighter, 'Idle'); mixer.update(0);          // start in the idle pose, never the T-pose
   return fighter;
 }
 function play(fi, name, { once = false, fade = .15, speed = 1 } = {}) {
@@ -279,7 +334,7 @@ export async function makeArena(units, opts = {}) {
     flash(t); sparks(headPos(t)); popup(t, (h.crit ? 'CRIT ' : '') + h.dmg, h.crit ? 'crit' : ''); shake = h.crit ? .45 : .22;
     if (h.stun) setTimeout(() => popup(t, 'STUNNED', 'miss'), 250 / speed);
     const hx = t.home.x; tween(200, p => { if (!t.ko) t.root.position.x = hx - t.dir * .4 * Math.sin(p * Math.PI); });
-    if (h.ko) { t.ko = true; setTimeout(() => play(t, 'Death', { once: true, speed: 1.3 }), 120 / speed); t.bar.classList.add('ko'); }
+    if (h.ko) { t.ko = true; if (t.aura) t.aura.visible = false; setTimeout(() => play(t, 'Death', { once: true, speed: 1.3 }), 120 / speed); t.bar.classList.add('ko'); }
   }
   async function act(ev) {
     const a = U[ev.actor]; if (!a || a.ko) return;
@@ -324,7 +379,7 @@ export async function makeArena(units, opts = {}) {
     const dt = Math.min(.05, clock.getDelta());
     for (let i = tweens.length - 1; i >= 0; i--) { const w = tweens[i], p = Math.min(1, (now - w.t) / w.ms); w.fn(w.ease(p)); if (p >= 1) { tweens.splice(i, 1); w.r(); } }
     Object.values(U).forEach(fi => {
-      fi.mixer.update(dt);
+      fi.mixer.update(dt); fi.aura?.userData.tick(dt);
       v.copy(fi.root.position); v.y += 2.75; const [x, y] = toScreen(v); fi.bar.style.left = x + '%'; fi.bar.style.top = y + '%';
     });
     if (spT < .7) { spT += dt; for (let i = 0; i < SP; i++) { spV[i][1] -= 9 * dt; spP[i * 3] += spV[i][0] * dt; spP[i * 3 + 1] += spV[i][1] * dt; spP[i * 3 + 2] += spV[i][2] * dt; } spG.attributes.position.needsUpdate = true; spM.opacity = Math.max(0, 1 - spT / .7); }
@@ -344,4 +399,58 @@ export async function makeArena(units, opts = {}) {
     end(winner) { Object.values(U).forEach(fi => { if (fi.side === winner && !fi.ko) play(fi, 'Dance'); }); },
     destroy() { alive = false; cancelAnimationFrame(raf); ro.disconnect(); renderer.dispose(); renderer.forceContextLoss?.(); el.remove(); }
   };
+}
+
+// ---------- single fighter viewer (fighter page) ----------
+// Drag to spin, wheel to zoom, buttons to try the moves.
+export async function makeViewer(f) {
+  await three();
+  const art = await buildArt(f);
+  const el = document.createElement('div'); el.className = 'v3d';
+  const renderer = new T.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.outputEncoding = T.sRGBEncoding;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
+  const cv = renderer.domElement; cv.setAttribute('aria-label', `3D view of ${f.name}. Drag sideways to spin.`); cv.setAttribute('role', 'img');
+  el.append(cv);
+  const scene = new T.Scene(); scene.background = new T.Color(0x07060c);
+  const cam = new T.PerspectiveCamera(34, 1, .1, 50); let dist = 5.2;
+  scene.add(new T.HemisphereLight(0x8f86c8, 0x0a0612, .65));
+  const key = new T.DirectionalLight(0xffffff, 1.15); key.position.set(2.5, 6, 5); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); Object.assign(key.shadow.camera, { left: -3, right: 3, top: 4, bottom: -2 }); scene.add(key);
+  const rc = new T.PointLight(0x00def9, 1.3, 10); rc.position.set(-3, 2.5, -1.5); const rp = new T.PointLight(0xf40b74, 1.3, 10); rp.position.set(3, 2.5, -1.5); scene.add(rc, rp);
+  const disc = new T.Mesh(new T.CylinderGeometry(1.6, 1.7, .16, 48), new T.MeshStandardMaterial({ color: 0x120d20, roughness: .8 })); disc.position.y = -.08; disc.receiveShadow = true; scene.add(disc);
+  const ring = new T.Mesh(new T.TorusGeometry(1.65, .035, 8, 64), new T.MeshStandardMaterial({ color: 0xac0ded, emissive: 0xac0ded, emissiveIntensity: 1.5 })); ring.rotation.x = Math.PI / 2; scene.add(ring);
+  const fi = makeFighter(f, art, 'A'); scene.add(fi.root);
+  const MOVES = [['Idle', 'Idle'], ['Punch', 'Punch'], ['Jump', 'Jump'], ['Wave', 'Wave'], ['Dance', 'Dance'], ['KO', 'Death']];
+  const how = art.mode === 'voxel' ? `Voxel figure from ${art.n}×${art.n} pixel art` : art.own ? 'Inflated cutout of the NFT picture' : 'Brawl portrait (the NFT picture\'s host doesn\'t allow 3D)';
+  const info = document.createElement('div'); info.className = 'v3d-info';
+  info.innerHTML = `<div class="v3d-moves">${MOVES.map(([l, c]) => `<button type="button" class="chip" data-move="${c}">${l}</button>`).join('')}</div><p class="muted">${how}${fi.gear.length ? ' · Gear from traits: <b>' + fi.gear.join(', ') + '</b>' : ''} · Drag to spin</p>`;
+  el.append(info);
+  let back = 0;
+  info.addEventListener('click', e => {
+    const b = e.target.closest('[data-move]'); if (!b) return; const c = b.dataset.move; clearTimeout(back);
+    if (c === 'Idle' || c === 'Dance') { play(fi, c); return; }
+    const d = play(fi, c, { once: true }); if (c !== 'Death') back = setTimeout(() => play(fi, 'Idle', { fade: .25 }), d * 1000 + 150);
+    else back = setTimeout(() => play(fi, 'Idle', { fade: .4 }), d * 1000 + 1200);
+  });
+  // spin and zoom
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let yaw = -.35, drag = null, idleAt = 0;
+  cv.style.touchAction = 'pan-y';
+  cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, yaw }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', e => { if (drag) { yaw = drag.yaw + (e.clientX - drag.x) * .012; idleAt = performance.now(); } });
+  const up = () => { drag = null; idleAt = performance.now(); }; cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  cv.addEventListener('wheel', e => { e.preventDefault(); dist = Math.max(3.6, Math.min(8, dist + Math.sign(e.deltaY) * .4)); }, { passive: false });
+  const ro = new ResizeObserver(() => { const w = el.clientWidth || 1, h = cv.clientHeight || 1; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); });
+  ro.observe(el);
+  const clock = new T.Clock(); let raf = 0, alive = true;
+  function frame(now) {
+    if (!alive) return;
+    const dt = Math.min(.05, clock.getDelta());
+    if (!drag && !calm && now - idleAt > 2500) yaw += dt * .45;
+    fi.root.rotation.y = yaw; fi.mixer.update(dt); fi.aura?.userData.tick(dt);
+    cam.position.set(0, 1.85 + (dist - 5.2) * .1, dist); cam.lookAt(0, 1.5, 0);
+    renderer.render(scene, cam); raf = requestAnimationFrame(frame);
+  }
+  raf = requestAnimationFrame(frame);
+  return { el, gear: fi.gear, fighter: fi, destroy() { alive = false; cancelAnimationFrame(raf); clearTimeout(back); ro.disconnect(); renderer.dispose(); renderer.forceContextLoss?.(); el.remove(); } };
 }

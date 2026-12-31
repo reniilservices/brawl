@@ -6,7 +6,7 @@ const SKIN = ['#3b2a22', '#5a3825', '#7a4b2a', '#c68a5a', '#f1c79b', '#9ef7ff', 
 // Colour words found in an NFT's traits, so a lost-art portrait still looks
 // like the NFT: "Background: Blue" gives a blue backdrop, "Fur: Gold" gold skin.
 const COLOURS = { red: '#f9040c', pink: '#f40b74', magenta: '#d716df', purple: '#ac0ded', violet: '#7311c8', indigo: '#4736f8', blue: '#0198ff', navy: '#1b2a6b', cyan: '#00def9', teal: '#14b8a6', aqua: '#00def9', green: '#2bd67b', lime: '#a3e635', mint: '#7ef0c0', yellow: '#ffd23d', gold: '#e8b923', golden: '#e8b923', orange: '#ff8a3d', brown: '#7a4b2a', tan: '#c68a5a', cream: '#f1e3c6', white: '#f3f0ff', silver: '#c0c4d6', grey: '#8a8aa0', gray: '#8a8aa0', black: '#1a1426', dark: '#2a2140', pulse: '#d716df', zombie: '#7fbf6a', alien: '#9ef7ff', robot: '#c0c4d6' };
-const colourIn = v => { const w = String(v).toLowerCase().match(/[a-z]+/g) || []; for (const x of w) if (COLOURS[x]) return COLOURS[x]; return null; };
+export const colourIn = v => { const w = String(v).toLowerCase().match(/[a-z]+/g) || []; for (const x of w) if (COLOURS[x]) return COLOURS[x]; return null; };
 export function traitHints(traits) {
   const h = {};
   for (const t of traits || []) {

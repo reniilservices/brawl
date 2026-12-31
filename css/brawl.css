@@ -345,3 +345,12 @@ button,.btn,.chip{touch-action:manipulation;-webkit-tap-highlight-color:transpar
 .a3d-wrap .race-call{z-index:2}
 .a3d-load{height:100%;display:flex;align-items:center;justify-content:center;color:var(--mut,#b3a8d6);font-weight:600;padding:12px;text-align:center}
 @media (min-width:760px){.a3d-wrap{height:460px}}
+/* 3D fighter viewer */
+.v3d{width:100%;background:#07060c}
+.v3d canvas{display:block;width:100%;height:min(78vw,420px);cursor:grab}
+.v3d canvas:active{cursor:grabbing}
+.v3d-info{padding:10px 14px 0}
+.v3d-info p{margin:8px 0 0;font-size:13px}
+.v3d-moves{display:flex;flex-wrap:wrap;gap:6px}
+.v3d-moves .chip{min-height:40px;padding:0 14px}
+.v3d-wait{height:min(78vw,420px);display:flex;align-items:center;justify-content:center;color:var(--mut,#b3a8d6);font-weight:600}

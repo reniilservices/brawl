@@ -3,7 +3,7 @@ import { CONFIG } from './config.js';
 import { STATS, SKILL_TEXT, makeFighter, finalStats, powerParts, powerBits, collectionBits, openRarity, cupScore } from './stats.js';
 import { simulate } from './battle.js';
 import { fighterSVG, traitHints } from './art.js';
-import { makeArena, webglOK } from './arena3d.js';
+import { makeArena, makeViewer, webglOK } from './arena3d.js';
 import { posterSVG } from './body.js';
 import { raceSeries, drawRace } from './race.js';
 import * as wallet from './wallet.js';
@@ -23,7 +23,7 @@ S.forms = S.forms || {};   // buyers this week, per collection (Cup display only
 S.cols = S.cols || {};     // Power v2 collection bonuses
 S.found = S.found || [];
 const T = CONFIG.token;
-let view = 'home', selKey = null, live = null, busy = '', lastTick = '';
+let view = 'home', selKey = null, live = null, busy = '', lastTick = '', viewer3d = null;
 const podCache = {};
 S.tour = S.tour || {};
 S.tourHist = S.tourHist || [];
@@ -293,9 +293,19 @@ function header() {
 }
 
 function render() {
+  if (viewer3d && (live || view !== 'fighter' || selKey !== viewer3d.key)) { viewer3d.v?.destroy(); viewer3d = null; }
   if (live) return renderBattle();
   const body = (VIEWS[view] || VIEWS.home)();
   app.innerHTML = header() + nav() + `<main class="screen">${body}</main>`;
+  const slot = document.getElementById('v3d-slot'); if (slot && viewer3d?.v) slot.replaceWith(viewer3d.v.el);
+}
+// 3D view of one fighter on its page (see arena3d.js makeViewer)
+function openViewer(key) {
+  const f = S.fighters[key]; if (!f) return;
+  if (viewer3d) { viewer3d.v?.destroy(); viewer3d = null; render(); return; }
+  viewer3d = { key, v: null }; render();
+  makeViewer(f).then(v => { if (viewer3d?.key === key && !viewer3d.v) { viewer3d.v = v; render(); } else v.destroy(); })
+    .catch(e => { console.warn('3D viewer unavailable', e); viewer3d = null; toast('The 3D view could not load on this device.'); render(); });
 }
 
 // ---------- views ----------
@@ -366,7 +376,8 @@ ${S.wallet ? `<section class="sec"><h2>In your wallet</h2>
     const xpNeed = CONFIG.xpPerLevel;
     return `
 <section class="card dark" style="padding:0;border-color:var(--k)">
-  <div style="aspect-ratio:1;max-height:320px;width:100%;overflow:hidden">${pic(f)}</div>
+  ${viewer3d?.key === f.key ? (viewer3d.v ? '<div id="v3d-slot"></div>' : '<div class="v3d-wait">Building the fighter in 3D…</div>') : `<div style="aspect-ratio:1;max-height:320px;width:100%;overflow:hidden">${pic(f)}</div>`}
+  ${webglOK() ? `<button class="btn alt" data-act="fighter3d" data-k="${esc(f.key)}" style="margin:10px 14px 0;width:calc(100% - 28px)">${viewer3d?.key === f.key ? 'Show the NFT picture' : 'View in 3D'}</button>` : ''}
   <div style="padding:14px;display:flex;flex-direction:column;gap:6px">
     <div><span class="tag">${f.cls} · Lv ${f.level}</span>${f.p2?.rank && col.supply ? ` <span class="chip" style="border-color:var(--y);color:var(--y)">Rarity #${fmt(f.p2.rank)} of ${fmt(col.supply)}</span>` : f.rarityPct !== null ? ` <span class="chip" style="border-color:var(--y);color:var(--y)">Rarer than ${f.rarityPct}%</span>` : ''}</div>
     <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-end"><div><h1 style="font-size:34px;color:var(--y)">${esc(f.name)}</h1><div class="muted">${esc(f.collection)}${f.demo ? ' · demo NFT' : ' · registered ' + new Date(f.lockedAt).toLocaleDateString()}</div></div><div style="text-align:right"><div class="big" style="font-size:40px">${s.power}</div><small style="font-weight:800">power</small></div></div>
@@ -1395,6 +1406,7 @@ document.addEventListener('click', async e => {
   else if (a === 'watch') watchRound(b.dataset.id, b.dataset.e, Number(b.dataset.r));
   else if (a === 'speed') { live.speed = Number(b.dataset.s); renderBattle(); }
   else if (a === 'view3d') toggle3d();
+  else if (a === 'fighter3d') openViewer(b.dataset.k);
   else if (a === 'hide-ios') { S.hideIosHint = true; persist(); render(); }
   else if (a === 'install') { const e = installEvt; installEvt = null; if (e) { e.prompt(); e.userChoice.finally(render); } }
   else if (a === 'skip') { if (!live.done) { live.i = live.res.events.length; step(); } else step(); }
