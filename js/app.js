@@ -726,7 +726,7 @@ function init3d(l) {
   const pick = (u) => (u.side === 'A' ? l.A : l.B)[Number(u.id.slice(1))]?.f;
   const units = l.res.units.map(u => ({ ...u, f: pick(u) })).filter(u => u.f);
   const giveUp = () => { if (!l.loading3d) return; l.loading3d = false; l.mode = 'race'; if (live === l) step(); };
-  const timer = setTimeout(giveUp, 20000);
+  const timer = setTimeout(giveUp, 30000);
   makeArena(units).then(a => {
     clearTimeout(timer);
     if (live !== l || l.mode !== '3d') return a.destroy();

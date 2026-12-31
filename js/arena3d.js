@@ -4,6 +4,7 @@
 // assets/fighter.glb) dressed in the NFT's colours and its class gear.
 // Three.js and the body load only when a 3D battle is opened.
 import { imageCandidates } from './images.js';
+import { CONFIG } from './config.js';
 import { fighterSVG, traitHints, colourIn } from './art.js';
 
 const CLS = { Warrior: '#00def9', Mage: '#ac0ded', Assassin: '#f40b74', Tank: '#4736f8' };
@@ -35,9 +36,19 @@ const loadImg = (src, cors, ms = 7000) => new Promise((ok, no) => {
 });
 const readable = img => { try { const c = document.createElement('canvas'); c.width = c.height = 2; const x = c.getContext('2d'); x.drawImage(img, 0, 0, 2, 2); x.getImageData(0, 0, 1, 1); return true; } catch { return false; } };
 // The NFT's own picture if any address lets the page read its pixels; otherwise its Brawl portrait.
+// Every address is tried at once (directly, and through Brawl's image relay when it is set up),
+// the first readable picture wins, and after 9 seconds the portrait is used.
+const relay = u => CONFIG.imgRelay && /^https:/.test(u) ? CONFIG.imgRelay + encodeURIComponent(u) : null;
 async function artOf(f) {
   const urls = imageCandidates([...(f.images || []), f.image].filter(Boolean)).slice(0, 6);
-  for (const u of urls) { try { const img = await loadImg(u, !u.startsWith('data:')); if (readable(img)) return { img, own: true }; } catch {} }
+  const tries = [];
+  for (const u of urls) {
+    const data = u.startsWith('data:');
+    tries.push(loadImg(u, !data, 6000).then(img => readable(img) ? img : Promise.reject(new Error('locked'))));
+    const r = relay(u); if (r) tries.push(loadImg(r, true, 9000).then(img => readable(img) ? img : Promise.reject(new Error('locked'))));
+  }
+  const img = tries.length ? await Promise.race([Promise.any(tries), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 9000))]).catch(() => null) : null;
+  if (img) return { img, own: true };
   const svg = fighterSVG(f.dna || 'b'.repeat(64), f.cls || 'Warrior', 256, traitHints(f.traits));
   return { img: await loadImg('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg), false), own: false };
 }
@@ -92,6 +103,14 @@ function cutout(col, n, tol) {
   if (bestN < n * n * .05 || bestN > n * n * .97) for (let i = 0; i < n * n; i++) fg[i] = col[i][3] < 128 ? 0 : 1;
   return fg;
 }
+function rounded(n) {
+  const fg = new Uint8Array(n * n), r = n * .2;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const dx = Math.max(r - x, 0, x - (n - 1 - r)), dy = Math.max(r - y, 0, y - (n - 1 - r));
+    fg[y * n + x] = dx * dx + dy * dy <= r * r ? 1 : 0;
+  }
+  return fg;
+}
 function distance(fg, n) {
   const d = new Float32Array(n * n); for (let i = 0; i < n * n; i++) d[i] = fg[i] ? 1e9 : 0;
   const at = (x, y) => x < 0 || y < 0 || x >= n || y >= n ? 0 : d[y * n + x];
@@ -139,7 +158,16 @@ async function buildArt(f) {
     const { img, own } = await artOf(f);
     const g = gridSize(img); let n = g, col, fg, mode;
     if (g) { col = cells(img, n); fg = cutout(col, n, 46); mode = 'voxel'; }
-    else { n = 96; col = cells(img, n); fg = cutout(col, n, 30); mode = 'cutout'; }
+    else {
+      n = 96; col = cells(img, n); fg = cutout(col, n, 30); mode = 'cutout';
+      // a cut-out that kept too little, too much, or runs along the frame means a busy background:
+      // use the whole picture as a rounded card instead
+      let k = 0, edge = 0; for (let i = 0; i < n * n; i++) k += fg[i];
+      for (let i = 0; i < n; i++) edge += fg[i] + fg[i * n] + fg[i * n + n - 1];
+      let per = 0; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const i = y * n + x; if (fg[i] && (x === 0 || y === 0 || x === n - 1 || y === n - 1 || !fg[i - 1] || !fg[i + 1] || !fg[i - n] || !fg[i + n])) per++; }
+      const share = k / (n * n), ragged = per * per / (4 * Math.PI * Math.max(1, k));
+      if (own && (share < .2 || share > .9 || edge / (3 * n) > .45 || ragged > 3)) { fg = rounded(n); mode = 'card'; }
+    }
     return { img, col, fg, n, mode, own, shirt: clothes(col, fg, n) };
   })();
   artCache.set(key, p);
@@ -437,9 +465,10 @@ export async function makeViewer(f) {
   const ring = new T.Mesh(new T.TorusGeometry(1.65, .035, 8, 64), new T.MeshStandardMaterial({ color: 0xac0ded, emissive: 0xac0ded, emissiveIntensity: 1.5 })); ring.rotation.x = Math.PI / 2; scene.add(ring);
   const fi = makeFighter(f, art, 'A'); scene.add(fi.root);
   const MOVES = [['Idle', 'Idle'], ['Punch', 'Punch'], ['Jump', 'Jump'], ['Wave', 'Wave'], ['Dance', 'Dance'], ['KO', 'Death']];
-  const how = art.mode === 'voxel' ? `Voxel figure from ${art.n}×${art.n} pixel art` : art.own ? 'Inflated cutout of the NFT picture' : 'Brawl portrait (the NFT picture\'s host doesn\'t allow 3D)';
+  const how = art.mode === 'voxel' ? `Voxel figure from ${art.n}×${art.n} pixel art` : !art.own ? null : art.mode === 'card' ? 'Rounded card of the NFT picture (its background is too busy to cut out)' : 'Inflated cutout of the NFT picture';
+  const how2 = how || 'Brawl portrait (the NFT picture\'s host doesn\'t allow 3D)';
   const info = document.createElement('div'); info.className = 'v3d-info';
-  info.innerHTML = `<div class="v3d-moves">${MOVES.map(([l, c]) => `<button type="button" class="chip" data-move="${c}">${l}</button>`).join('')}</div><p class="muted">${how}${fi.gear.length ? ' · Gear from traits: <b>' + fi.gear.join(', ') + '</b>' : ''} · Drag to spin</p>`;
+  info.innerHTML = `<div class="v3d-moves">${MOVES.map(([l, c]) => `<button type="button" class="chip" data-move="${c}">${l}</button>`).join('')}</div><p class="muted">${how2}${fi.gear.length ? ' · Gear from traits: <b>' + fi.gear.join(', ') + '</b>' : ''} · Drag to spin</p>`;
   el.append(info);
   let back = 0;
   info.addEventListener('click', e => {
