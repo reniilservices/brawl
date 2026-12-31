@@ -205,3 +205,7 @@ Battles play in a 3D arena by default (js/arena3d.js); a button on the battle sc
 - Fixed: Warriors' and Tanks' arms showed in the T-pose because their gear shared a material with the skinned hands.
 - v1.15.1: every 3D fighter wears its full NFT picture as a badge on its chest, framed in its class colour, so fighters are easy to tell apart in battle.
 - v1.15.2: NFT pictures for 3D load from every address at once with a 9-second cap per fighter, so the battle no longer falls back to the line race while waiting. Pictures with busy backgrounds become a rounded card instead of a messy cut-out. Added the image relay (supabase/functions/img, deploy with verify_jwt off): it fetches public NFT images and returns them with the permission browsers need to read their pixels; set in CONFIG.imgRelay.
+
+## Whole-wallet roster and look-alike copies (v1.16.0)
+- No fixed team of 3 any more: every registered NFT is in the roster. Practice has its own picker (1v1, 2v2 or 3v3, choosing from all NFTs), like Versus. The default pick is the strongest NFTs.
+- Look-alike copies (the same NFT on another contract: same name, and the same picture or the same collection name) count as one NFT. A practice or Versus team can't hold two copies, a pod can't hold two copies, and a copy can't sit in a second pod. Older pods holding two copies must be edited before they can be entered. These rules are checked in the game, not yet on the server.

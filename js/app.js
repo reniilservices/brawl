@@ -150,6 +150,19 @@ function burnCard() {
 const POD = CONFIG.teamSize;
 const pods = () => S.pods.map(p => ({ ...p, f: p.keys.map(k => S.fighters[k]).filter(Boolean) }));
 const podOf = key => S.pods.find(p => p.keys.includes(key));
+// Look-alike copies: the same NFT on another contract (same name, and the same picture or collection).
+// A team or pod may hold only one of them, and only one may sit in pods at a time.
+const picId = f => { const u = String(f.image || f.images?.[0] || ''); const m = u.match(/(?:ipfs:\/\/|\/ipfs\/)(.+)$/); return (m ? m[1] : u).slice(0, 300); };
+const nmKey = f => String(f.name || '').trim().toLowerCase();
+const sameNFT = (a, b) => a && b && a.key !== b.key && nmKey(a) && nmKey(a) === nmKey(b) && ((picId(a) && picId(a) === picId(b)) || String(a.collection).toLowerCase() === String(b.collection).toLowerCase());
+const copyIn = (keys, f) => keys.map(k => S.fighters[k]).find(x => sameNFT(x, f));
+const podOfCopy = (f, notId) => S.pods.find(p => p.id !== notId && p.keys.some(k => sameNFT(S.fighters[k], f)));
+// The strongest n fighters with no two copies of the same NFT: the default pick for a fight.
+function bestPicks(n) {
+  const out = [];
+  for (const { f } of fighters().map(withStats).sort((a, b) => b.s.power - a.s.power)) { if (out.length >= n) break; if (!out.some(x => sameNFT(x, f))) out.push(f); }
+  return out.map(f => f.key);
+}
 const maxPods = () => Math.floor(fighters().length / POD);
 const freeFighters = () => fighters().filter(f => !podOf(f.key));
 function podName() { for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') if (!S.pods.some(p => p.name === 'Pod ' + c)) return 'Pod ' + c; return 'Pod ' + (S.pods.length + 1); }
@@ -314,7 +327,7 @@ const standalone = matchMedia('(display-mode: standalone)').matches || navigator
 const iosHint = () => isIOS && !standalone && !S.hideIosHint ? `<section class="card dark" style="display:flex;gap:10px;align-items:center"><span style="flex:1"><b>Install Brawl on your iPhone</b><br><span class="muted">In Safari tap Share, then <b>Add to Home Screen</b>. It opens full screen like an app.</span></span><button class="chip" data-act="hide-ios">Hide</button></section>` : '';
 const VIEWS = {
   home() {
-    const t = teamF(), p = teamPower(t), ok = canFight(t);
+    const all = fighters(), ok = canFight(all);
     const tn = tourneyAt(), nx = tn.phase === 'entry' ? tn : tourneyById(tn.id + 1);
     return `
 <section class="hero">
@@ -325,22 +338,19 @@ const VIEWS = {
     <button class="btn y" data-act="go" data-v="tour">${tn.phase === 'entry' ? `Enter a pod · ${priceOf(FEES.tiers[0])}` : 'See tournaments'}</button>
   </div>
 </section>
-${ok ? '' : `<p class="card dark" style="margin:0;font-weight:800">Every fight needs a PulseChain NFT. ${fighters().length ? 'Add one to your team in Roster.' : 'Connect a wallet below to bring yours.'}</p>`}
+${ok ? '' : `<p class="card dark" style="margin:0;font-weight:800">Every fight needs a PulseChain NFT. ${all.length ? '' : 'Connect a wallet below to bring yours.'}</p>`}
 <section class="sec"><h2>Fight now</h2>
   <div class="grid2">
-    <button class="mode" data-act="quick" ${ok ? '' : 'disabled'}><span class="big">Practice</span><small>Against the computer</small><b>Free · just for fun</b></button>
+    <button class="mode" data-act="go" data-v="practice" ${ok ? '' : 'disabled'}><span class="big">Practice</span><small>Against the computer</small><b>Free · just for fun</b></button>
     <button class="mode" data-act="go" data-v="versus"><span class="big">Versus</span><small>1v1 · 2v2 · 3v3</small><b>${S.vs.open ? 'Waiting…' : 'Find a rival'}</b></button>
     <button class="mode" data-act="go" data-v="tour"><span class="big">Tourney</span><small>Every 3 hours</small><b>${FEES.paidLive ? 'From ' + P(FEES.tiers[0].pls) : 'Free entry'}</b></button>
     <button class="mode" data-act="go" data-v="cup"><span class="big">Cup</span><small>Collection leaderboard</small><b>${FEES.paidLive ? 'Weekly prize' : 'Weekly ranking'}</b></button>
   </div>
 </section>
 <section class="sec">
-  <div style="display:flex;justify-content:space-between;align-items:baseline"><h2>Your team <span class="muted" style="font-size:14px;font-family:Inter,sans-serif">${t.length}/3 for practice</span></h2><button class="chip" data-act="go" data-v="roster">Roster (${fighters().length})</button></div>
-  <div class="grid3">${[0, 1, 2].map(i => t[i] ? `<button class="mini" data-act="fighter" data-k="${esc(t[i].key)}">${pic(t[i])}<b>${esc(t[i].name)}</b><span>${t[i].cls} · ${withStats(t[i]).s.power}</span></button>` : `<button class="empty" data-act="go" data-v="roster">${fighters().length ? 'Add NFT' : 'Empty'}</button>`).join('')}</div>
-  ${fighters().length > t.length ? `<div class="strip-h"><b>Your roster · ${fighters().length} fighters</b><span class="muted">Tap to swap into the team</span></div>
-  <div class="strip">${fighters().map(withStats).sort((x, y) => y.s.power - x.s.power).map(({ f, s }) => { const on = S.team.includes(f.key);
-    return `<button class="sf ${on ? 'on' : ''}" data-act="${on || t.length < 3 ? 'pick' : 'swap'}" data-k="${esc(f.key)}" aria-pressed="${on}">${pic(f)}<b>${esc(f.name)}</b><span>${on ? 'In team' : f.cls + ' · ' + s.power}</span></button>`; }).join('')}</div>` : ''}
-  <p class="muted" style="margin:8px 0 0">${t.length ? `Team power ${p}. Practice fights use up to 3 NFTs. Tournaments use pods of 3, and you can build a pod for every 3 NFTs in your roster.` : 'No fighters yet.'}</p>
+  <div style="display:flex;justify-content:space-between;align-items:baseline"><h2>Your roster <span class="muted" style="font-size:14px;font-family:Inter,sans-serif">${all.length} fighter${all.length === 1 ? '' : 's'}</span></h2><button class="chip" data-act="go" data-v="roster">See all</button></div>
+  ${all.length ? `<div class="strip">${all.map(withStats).sort((x, y) => y.s.power - x.s.power).map(({ f, s }) => `<button class="sf" data-act="fighter" data-k="${esc(f.key)}">${pic(f)}<b>${esc(f.name)}</b><span>${f.cls} · ${s.power}</span></button>`).join('')}</div>` : ''}
+  <p class="muted" style="margin:8px 0 0">${all.length ? 'Every NFT in your wallet fights for you. Pick who fights before each practice or Versus fight, and build a pod for every 3 NFTs for tournaments.' : 'No fighters yet.'}</p>
 </section>
 ${S.wallet ? '' : walletCard()}
 ${iosHint()}`;
@@ -352,13 +362,12 @@ ${iosHint()}`;
     const unreg = S.found.filter(n => !regd.has(`${n.contract}:${n.tokenId}`));
     return `
 <section class="sec"><h1 class="big" style="font-size:34px">Your fighters</h1>
-<p class="muted" style="margin:4px 0 0">Tap a fighter to add or remove it from your team (${S.team.length}/3). Stats lock when an NFT is registered.</p></section>
+<p class="muted" style="margin:4px 0 0">Every NFT in your wallet is a fighter. Pick who fights before each fight; tournaments use pods of 3. Stats lock when an NFT is registered.</p></section>
 ${fighters().length ? '' : '<p class="card" style="margin:0">No fighters yet. Register an NFT from your wallet to start.</p>'}
 <div class="list">${fs.map(({ f, s }) => {
-  const on = S.team.includes(f.key);
-  return `<div class="item ${on ? 'on' : ''}">
-    <button data-act="pick" data-k="${esc(f.key)}" style="all:unset;cursor:pointer;display:contents">${pic(f)}<span><span class="nm">${esc(f.name)}</span><br><span style="font-size:12px;font-weight:600">${esc(f.collection)}</span><br><span class="tag">${f.cls}</span> <span style="font-size:12px;font-weight:800">Lv ${f.level}${f.p2 ? ' · +' + withStats(f).s.bonus + '% power' : f.rarityPct !== null ? ' · rarer than ' + f.rarityPct + '%' : ''}</span></span></button>
-    <button data-act="fighter" data-k="${esc(f.key)}" style="all:unset;cursor:pointer;text-align:right" aria-label="Details for ${esc(f.name)}"><span class="pw">${s.power}</span><small>${on ? 'In team' : 'Details'}</small></button>
+  return `<div class="item">
+    <button data-act="fighter" data-k=""${esc(f.key)}" style="all:unset;cursor:pointer;display:contents">${pic(f)}<span><span class="nm">${esc(f.name)}</span><br><span style="font-size:12px;font-weight:600">${esc(f.collection)}</span><br><span class="tag">${f.cls}</span> <span style="font-size:12px;font-weight:800">Lv ${f.level}${f.p2 ? ' · +' + withStats(f).s.bonus + '% power' : f.rarityPct !== null ? ' · rarer than ' + f.rarityPct + '%' : ''}</span></span></button>
+    <button data-act="fighter" data-k="${esc(f.key)}" style="all:unset;cursor:pointer;text-align:right" aria-label="Details for ${esc(f.name)}"><span class="pw">${s.power}</span><small>Details</small></button>
   </div>`; }).join('')}</div>
 ${S.wallet ? `<section class="sec"><h2>In your wallet</h2>
   ${busy ? `<p class="card" style="margin:0;font-weight:800">${esc(busy)}</p>` : ''}
@@ -393,7 +402,6 @@ ${nftInfoLinks(f)}
 ${f.traits?.length ? `<section class="card"><h2 style="font-size:22px">Traits</h2>${f.traits.map(t => `<div class="kv"><span>${esc(t.type)}: ${esc(t.value)}</span><b>${t.share === null ? '–' : (t.share * 100).toFixed(t.share < .1 ? 1 : 0) + '%'}</b></div>`).join('')}</section>` : ''}
 <div class="row">
 
-  <button class="btn" data-act="pick" data-k="${esc(f.key)}">${S.team.includes(f.key) ? 'Remove from team' : 'Add to team'}</button>
   ${f.demo ? '' : `<button class="btn alt" data-act="hero-toggle" data-k="${esc(f.key)}">${inHero(f) ? 'Hide from home banner' : 'Show in home banner'}</button>`}
 </div>
 <p class="muted" style="margin:0">DNA ${esc(f.dna.slice(0, 24))}… · formula ${CONFIG.formula}</p>`;
@@ -413,7 +421,7 @@ ${f.traits?.length ? `<section class="card"><h2 style="font-size:22px">Traits</h
 ${r.mvp ? `<section class="card dark"><b style="color:var(--y);font-size:12px">${won ? 'MVP' : 'Best on your side'}</b><div class="big" style="font-size:24px">${esc(r.mvp.name)}</div><div class="muted">${r.mvp.kos} knockouts · ${fmt(r.mvp.dmg)} damage</div></section>` : ''}
 ${r.levelUps?.length ? `<p class="card" style="margin:0;font-weight:800">Level up: ${r.levelUps.map(esc).join(', ')}</p>` : ''}
 <p class="muted" style="margin:0">${won ? 'This win counts for your collections in the Collection Cup.' : ''} ${r.tour ? (FEES.paidLive ? 'XP is added and PLS prizes are paid out when the tournament finishes.' : 'XP is added when the tournament finishes.') : r.online ? `XP is added by the server${r.tour ? '' : ' straight away'}.` + (r.vs?.paid ? ` Winner takes ${B(r.vs.payout)}.` : '') : r.vs ? (r.vs.paid ? `Winner takes ${B(r.vs.payout)}. ${Math.round(FEES.split.burn * 100)}% of the pot was bought back and burned, ${Math.round(FEES.split.treasury * 100)}% went to the treasury.` : 'Free versus fights earn XP.') : 'Practice fights are just for fun: XP comes from real fights.'}</p>
-<div class="row">${r.tour ? `<button class="btn" data-act="go" data-v="tour">Back to tournament</button>` : r.vs ? `<button class="btn alt" data-act="go" data-v="home">Home</button><button class="btn" data-act="go" data-v="versus">Versus again</button>` : `<button class="btn alt" data-act="go" data-v="home">Home</button><button class="btn" data-act="quick">Practice again</button>`}</div>`;
+<div class="row">${r.tour ? `<button class="btn" data-act="go" data-v="tour">Back to tournament</button>` : r.vs ? `<button class="btn alt" data-act="go" data-v="home">Home</button><button class="btn" data-act="go" data-v="versus">Versus again</button>` : `<button class="btn alt" data-act="go" data-v="home">Home</button><button class="btn" data-act="go" data-v="practice">Practice again</button>`}</div>`;
   },
 
   tour() {
@@ -458,11 +466,27 @@ ${FEES.paidLive ? `<div class="kv"><span>Paid tiers: each pod's entry is split i
 <p class="muted" style="margin:0">${online ? 'Online: real players only. Round 1 pairs the stronger half of the pods with the weaker half; rounds 2 and 3 pair pods on similar points. Pods are paired in twos and never with your own pods, so if they can\'t all be paired, the last pod entered sits out.' : 'Offline: rivals are computer-run. Connect a wallet and sign in to play real players.'}</p>`;
   },
 
+  practice() {
+    const all = fighters();
+    if (!vsPick) vsPick = bestPicks(vsSize);
+    vsPick = vsPick.filter(k => S.fighters[k]);
+    const sel = vsPick.map(k => S.fighters[k]).filter(Boolean), ready = sel.length === vsSize;
+    return `<section class="win" style="text-align:left;padding:18px 16px"><span class="tag">Practice</span><h1 style="font-size:40px;margin-top:6px">Fight the computer</h1><p>Free and just for fun. Pick who fights: any NFTs from your wallet, but never two copies of the same NFT.</p></section>
+<section class="card" style="display:flex;flex-direction:column;gap:10px">
+  <div class="seg" role="group" aria-label="Fight size">${[1, 2, 3].map(n => `<button class="${vsSize === n ? 'on' : ''}" data-act="vs-size" data-n="${n}" ${all.length < n ? 'disabled' : ''}>${n}v${n}</button>`).join('')}</div>
+  <div class="grid3">${Array.from({ length: vsSize }, (_, i) => sel[i] ? `<button class="mini" data-act="vs-pick" data-k="${esc(sel[i].key)}">${pic(sel[i])}<b>${esc(sel[i].name)}</b><span>Tap to remove</span></button>` : '<div class="empty">Pick below</div>').join('')}</div>
+  <div class="kv"><span>Team power</span><b>${teamPower(sel)}</b></div>
+  <button class="btn y" data-act="quick" ${ready ? '' : 'disabled'}>${ready ? 'Fight the computer' : `Pick ${vsSize - sel.length} more`}</button>
+</section>
+<section class="sec"><h2>Your NFTs</h2><div class="list">${all.map(withStats).sort((a, b) => b.s.power - a.s.power).map(({ f, s }) => { const on = vsPick.includes(f.key), cp = !on && copyIn(vsPick, f);
+  return `<button class="item ${on ? 'on' : ''}" data-act="vs-pick" data-k="${esc(f.key)}" ${cp ? 'style="opacity:.45"' : ''}>${pic(f)}<span><span class="nm">${esc(f.name)}</span><br><span style="font-size:12px;font-weight:600">${esc(f.collection)}</span><br><span class="tag">${f.cls}</span> <span style="font-size:12px;font-weight:800">${on ? 'Picked' : cp ? 'Copy already picked' : 'Lv ' + f.level}</span></span><span class="pw">${s.power}</span></button>`; }).join('') || '<p class="muted">Register NFTs in Roster first.</p>'}</div></section>`;
+  },
+
   versus() {
     if (cloud.signedIn()) return versusOnline();
     return `<section class="win" style="text-align:left;padding:18px 16px"><span class="tag">Versus</span><h1 style="font-size:40px;margin-top:6px">Find a rival</h1><p>1v1, 2v2 or 3v3 against real players.</p></section>${signInCard('Versus fights')}`;
     const open = S.vs.open, all = fighters();
-    if (!vsPick) vsPick = [...teamF(), ...all.filter(f => !S.team.includes(f.key))].slice(0, vsSize).map(f => f.key);
+    if (!vsPick) vsPick = bestPicks(vsSize);
     const sel = vsPick.map(k => S.fighters[k]).filter(Boolean), board = vsBoard();
     const myAvg = all.length ? Math.round(all.reduce((a, f) => a + withStats(f).s.power, 0) / all.length) : 300;
     return `<section class="win" style="text-align:left;padding:18px 16px"><span class="tag">Versus</span>
@@ -481,8 +505,8 @@ ${open ? `<section class="card" style="display:flex;flex-direction:column;gap:8p
   <div class="grid3">${Array.from({ length: vsSize }, (_, i) => sel[i] ? `<button class="mini" data-act="vs-pick" data-k="${esc(sel[i].key)}">${pic(sel[i])}<b>${esc(sel[i].name)}</b><span>Tap to remove</span></button>` : '<div class="empty">Pick below</div>').join('')}</div>
   <button class="btn" data-act="vs-post" ${sel.length !== vsSize || (vsStake !== 'free' && !canPay(tierOf(vsStake))) ? 'disabled' : ''}>Post ${vsSize}v${vsSize} entry${vsStake !== 'free' ? ' · ' + priceOf(tierOf(vsStake)) : ''}</button>
   ${vsStake !== 'free' ? `<p class="muted" style="margin:0">Winner takes ${B(Math.round(fullBrawl(tierOf(vsStake)) * 2 * FEES.split.prizes))}. ${Math.round(FEES.split.burn * 100)}% of the pot is burned, ${Math.round(FEES.split.treasury * 100)}% goes to the treasury.</p>` : ''}
-  <details><summary style="cursor:pointer;font-weight:800">Choose NFTs (${sel.length}/${vsSize})</summary><div class="list" style="margin-top:8px">${all.map(f => { const on = vsPick.includes(f.key), { s } = withStats(f);
-    return `<button class="item ${on ? 'on' : ''}" data-act="vs-pick" data-k="${esc(f.key)}">${pic(f)}<span><span class="nm">${esc(f.name)}</span><br><span class="tag">${f.cls}</span> <span style="font-size:12px;font-weight:800">${on ? 'Picked' : 'Lv ' + f.level}</span></span><span class="pw">${s.power}</span></button>`; }).join('') || '<p class="muted">Register NFTs in Roster first.</p>'}</div></details>
+  <details><summary style="cursor:pointer;font-weight:800">Choose NFTs (${sel.length}/${vsSize})</summary><div class="list" style="margin-top:8px">${all.map(f => { const on = vsPick.includes(f.key), cp = !on && copyIn(vsPick, f), { s } = withStats(f);
+    return `<button class="item ${on ? 'on' : ''}" data-act="vs-pick" data-k="${esc(f.key)}" ${cp ? 'style="opacity:.45"' : ''}>${pic(f)}<span><span class="nm">${esc(f.name)}</span><br><span class="tag">${f.cls}</span> <span style="font-size:12px;font-weight:800">${on ? 'Picked' : cp ? 'Copy already picked' : 'Lv ' + f.level}</span></span><span class="pw">${s.power}</span></button>`; }).join('') || '<p class="muted">Register NFTs in Roster first.</p>'}</div></details>
 </section>`}
 <section class="sec"><h2>Open entries</h2>
 <div class="list">${board.map(e => `<div class="item" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="nm">${esc(e.player)}</span> <span class="tag">${e.size}v${e.size}</span><br><span style="font-size:12px;font-weight:800">${e.stake === 'free' ? 'Free' : tierOf(e.stake).name + ' · ' + priceOf(tierOf(e.stake))} · power ${fmt(Math.round(e.k * myAvg * e.size))}</span></span>
@@ -495,12 +519,12 @@ ${burnCard()}`;
     if (!podEdit) { view = 'tour'; return VIEWS.tour(); }
     const sel = podEdit.keys.map(k => S.fighters[k]).filter(Boolean), name = S.pods.find(p => p.id === podEdit.id)?.name || podName();
     return `<section class="card"><h1 style="font-size:32px">${esc(name)}</h1>
-<p class="muted" style="margin:4px 0 10px">Pick ${POD} NFTs. Each NFT can be in one pod only.</p>
+<p class="muted" style="margin:4px 0 10px">Pick ${POD} different NFTs. Each NFT can be in one pod only, and copies of the same NFT on other contracts count as the same NFT.</p>
 <div class="grid3">${[0, 1, 2].map(i => sel[i] ? `<button class="mini" data-act="pod-toggle" data-k="${esc(sel[i].key)}">${pic(sel[i])}<b>${esc(sel[i].name)}</b><span>Tap to remove</span></button>` : '<div class="empty">Empty</div>').join('')}</div>
 <div class="kv" style="margin-top:6px"><span>Pod power</span><b>${teamPower(sel)}</b></div>
 <div class="row" style="margin-top:6px"><button class="btn alt" data-act="pod-cancel">Cancel</button><button class="btn" data-act="pod-save" ${sel.length === POD ? '' : 'disabled'}>Save pod</button></div></section>
-<section class="sec"><h2>Your NFTs</h2><div class="list">${fighters().map(f => { const other = podOf(f.key), taken = other && other.id !== podEdit.id, on = podEdit.keys.includes(f.key), { s } = withStats(f);
-  return `<button class="item ${on ? 'on' : ''}" data-act="pod-toggle" data-k="${esc(f.key)}" ${taken ? 'disabled style="opacity:.45"' : ''}>${pic(f)}<span><span class="nm">${esc(f.name)}</span><br><span style="font-size:12px;font-weight:600">${esc(f.collection)}</span><br><span class="tag">${f.cls}</span> <span style="font-size:12px;font-weight:800">${taken ? 'In ' + esc(other.name) : on ? 'Picked' : 'Lv ' + f.level}</span></span><span class="pw">${s.power}</span></button>`; }).join('')}</div></section>`;
+<section class="sec"><h2>Your NFTs</h2><div class="list">${fighters().map(f => { const on = podEdit.keys.includes(f.key), mine = podOf(f.key), cpod = !on && podOfCopy(f, podEdit.id), other = (mine && mine.id !== podEdit.id ? mine : null) || cpod || null, inPod = !on && copyIn(podEdit.keys, f), taken = !!other || !!inPod, { s } = withStats(f);
+  return `<button class="item ${on ? 'on' : ''}" data-act="pod-toggle" data-k="${esc(f.key)}" ${taken ? 'disabled style="opacity:.45"' : ''}>${pic(f)}<span><span class="nm">${esc(f.name)}</span><br><span style="font-size:12px;font-weight:600">${esc(f.collection)}</span><br><span class="tag">${f.cls}</span> <span style="font-size:12px;font-weight:800">${other ? (mine && mine.id === other.id ? 'In ' : 'Copy in ') + esc(other.name) : inPod ? 'Copy already picked' : on ? 'Picked' : 'Lv ' + f.level}</span></span><span class="pw">${s.power}</span></button>`; }).join('')}</div></section>`;
   },
 
   leaders() {
@@ -603,7 +627,7 @@ function heroArt() {
     if (show.length < 2) return posterSVG();
     return collageHTML(show, show[0], show.find(f => f.collection !== show[0].collection) || show[1]);
   }
-  const team = teamF().filter(f => list.includes(f));
+  const team = [];
   const byPower = [...list].sort((a, b) => withStats(b).s.power - withStats(a).s.power);
   const [a, b] = [...new Set([...team, ...byPower])].slice(0, 2);
   return collageHTML(list, a, b);
@@ -781,7 +805,7 @@ function renderBattle() {
 }
 
 async function quickFight() {
-  const t = teamF(); if (!canFight(t)) return toast('Every fight needs a PulseChain NFT on your team.');
+  const t = vsPicked(vsSize); if (!t || !canFight(t)) return toast(`Pick ${vsSize} NFT${vsSize > 1 ? 's' : ''} first.`);
   const seed = `practice:${S.wallet || 'guest'}:${Date.now()}`;
   const [opp] = await botTeams(seed, 1, teamPower(t), avgLevel(t), t.length);
   playBattle(t, opp, seed, res => {
@@ -817,7 +841,7 @@ const stakeName = st => st === 'free' ? 'Free' : tierOf(st).name + ' · ' + pric
 function versusOnline() {
   vsOnlineLoad();
   const all = fighters(), mine = vsOn.mine;
-  if (!vsPick) vsPick = [...teamF(), ...all.filter(f => !S.team.includes(f.key))].slice(0, vsSize).map(f => f.key);
+  if (!vsPick) vsPick = bestPicks(vsSize);
   const sel = vsPick.map(k => S.fighters[k]).filter(Boolean);
   return `<section class="win" style="text-align:left;padding:18px 16px"><span class="tag">Versus · online</span>
   <h1 style="font-size:40px;margin-top:6px">${mine ? 'Waiting for a rival' : 'Find a rival'}</h1>
@@ -835,8 +859,8 @@ ${mine ? `<section class="card" style="display:flex;flex-direction:column;gap:8p
   ${payToggle()}
   <div class="grid3">${Array.from({ length: vsSize }, (_, i) => sel[i] ? `<button class="mini" data-act="vs-pick" data-k="${esc(sel[i].key)}">${pic(sel[i])}<b>${esc(sel[i].name)}</b><span>Tap to remove</span></button>` : '<div class="empty">Pick below</div>').join('')}</div>
   <button class="btn" data-act="vso-post" ${sel.length !== vsSize || (vsStake !== 'free' && !canPay(tierOf(vsStake))) ? 'disabled' : ''}>Post ${vsSize}v${vsSize} entry${vsStake !== 'free' ? ' · ' + priceOf(tierOf(vsStake)) : ''}</button>
-  <details><summary style="cursor:pointer;font-weight:800">Choose NFTs (${sel.length}/${vsSize})</summary><div class="list" style="margin-top:8px">${all.map(f => { const on = vsPick.includes(f.key), { s } = withStats(f);
-    return `<button class="item ${on ? 'on' : ''}" data-act="vs-pick" data-k="${esc(f.key)}">${pic(f)}<span><span class="nm">${esc(f.name)}</span><br><span class="tag">${f.cls}</span> <span style="font-size:12px;font-weight:800">${on ? 'Picked' : 'Lv ' + f.level}</span></span><span class="pw">${s.power}</span></button>`; }).join('') || '<p class="muted">Register NFTs in Roster first.</p>'}</div></details>
+  <details><summary style="cursor:pointer;font-weight:800">Choose NFTs (${sel.length}/${vsSize})</summary><div class="list" style="margin-top:8px">${all.map(f => { const on = vsPick.includes(f.key), cp = !on && copyIn(vsPick, f), { s } = withStats(f);
+    return `<button class="item ${on ? 'on' : ''}" data-act="vs-pick" data-k="${esc(f.key)}" ${cp ? 'style="opacity:.45"' : ''}>${pic(f)}<span><span class="nm">${esc(f.name)}</span><br><span class="tag">${f.cls}</span> <span style="font-size:12px;font-weight:800">${on ? 'Picked' : cp ? 'Copy already picked' : 'Lv ' + f.level}</span></span><span class="pw">${s.power}</span></button>`; }).join('') || '<p class="muted">Register NFTs in Roster first.</p>'}</div></details>
 </section>`}
 <section class="sec"><h2>Open entries from players</h2>
 <div class="list">${vsOn.board.map(e => `<div class="item" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="nm">Player</span> <span class="tag">${e.size}v${e.size}</span><br><span style="font-size:12px;font-weight:800">${stakeName(e.stake)} · power ${fmt(e.power)}</span></span>
@@ -974,6 +998,7 @@ async function enterTourney(podId, checked = false) {
   const tn = tourneyAt(), p = pods().find(x => x.id === podId);
   if (tn.phase !== 'entry') return toast('Entries are closed. The next tournament opens at ' + clock(tn.nextStart) + '.');
   if (!p || p.f.length !== POD) return toast(`A pod needs exactly ${POD} NFTs. Edit it first.`);
+  if (p.f.some((x, i) => p.f.some((y, j) => j > i && sameNFT(x, y)))) return toast(`${p.name} has two copies of the same NFT. Edit it first.`);
   if (!checked && !(await quoteOk())) return false;
   const tier = tierOf(S.tier);
   if (!canPay(tier)) return toast(`You need ${priceOf(tier)} to enter ${tier.name}.`);
@@ -1300,8 +1325,6 @@ async function registerOne(n) {
   const f = await makeFighter({ contract: n.contract, tokenId: n.tokenId, meta: n.meta, image: n.image, images: n.images, collection: n.collection, table, supply, mintedAt });
   S.fighters[f.key] = f;
   updateBuyers(n.contract);
-  const demoIdx = S.team.findIndex(k => S.fighters[k]?.demo);
-  if (S.team.length < 3) S.team.push(f.key); else if (demoIdx >= 0) S.team[demoIdx] = f.key;
   return f;
 }
 async function register(list) {
@@ -1351,18 +1374,6 @@ document.addEventListener('click', async e => {
   else if (a === 'wallet-copy') { try { await navigator.clipboard.writeText(S.wallet); toast('Address copied.'); } catch { toast(S.wallet); } render(); }
   else if (a === 'wallet-off') { await disconnectWallet(); }
   else if (a === 'fighter') { selKey = b.dataset.k; view = 'fighter'; render(); window.scrollTo(0, 0); }
-  else if (a === 'swap') {
-    // Team is full: the tapped fighter replaces the weakest team member.
-    const k = b.dataset.k; if (!S.fighters[k] || S.team.includes(k)) return;
-    const weakest = S.team.map(x => S.fighters[x]).filter(Boolean).sort((x, y) => withStats(x).s.power - withStats(y).s.power)[0];
-    const i = weakest ? S.team.indexOf(weakest.key) : S.team.length - 1;
-    S.team[i] = k; persist(); render(); toast(`${S.fighters[k].name} is in${weakest ? `, ${weakest.name} is out` : ''}.`);
-  }
-  else if (a === 'pick') {
-    const k = b.dataset.k, i = S.team.indexOf(k);
-    if (i >= 0) S.team.splice(i, 1); else if (S.team.length >= 3) return toast('Your team is full. Remove someone first.'); else S.team.push(k);
-    persist(); render();
-  }
   else if (a === 'train') {
     const f = S.fighters[b.dataset.k];
     if (S.brawl < T.train) return toast(`You need ${B(T.train)} to train.`);
@@ -1380,7 +1391,7 @@ document.addEventListener('click', async e => {
   else if (a === 'refund') { refundNow(Number(b.dataset.s), b.dataset.t); }
   else if (a === 'vs-size') { vsSize = Number(b.dataset.n); vsPick = (vsPick || []).slice(0, vsSize); render(); }
   else if (a === 'vs-stake') { vsStake = b.dataset.n; render(); }
-  else if (a === 'vs-pick') { if (!vsPick) vsPick = []; const k = b.dataset.k, i = vsPick.indexOf(k); if (i >= 0) vsPick.splice(i, 1); else if (vsPick.length >= vsSize) return toast(`A ${vsSize}v${vsSize} uses ${vsSize} NFT${vsSize > 1 ? 's' : ''}. Remove one first.`); else vsPick.push(k); render(); }
+  else if (a === 'vs-pick') { if (!vsPick) vsPick = []; const k = b.dataset.k, i = vsPick.indexOf(k), cp = i < 0 && copyIn(vsPick, S.fighters[k]); if (cp) return toast(`${cp.name} from ${cp.collection} is already picked. A team can't have two copies of the same NFT.`); if (i >= 0) vsPick.splice(i, 1); else if (vsPick.length >= vsSize) return toast(`A ${vsSize}v${vsSize} uses ${vsSize} NFT${vsSize > 1 ? 's' : ''}. Remove one first.`); else vsPick.push(k); render(); }
   else if (a === 'vs-post') vsPost();
   else if (a === 'vso-post') vsoPost();
   else if (a === 'vso-cancel') vsoCancel(b.dataset.id);
@@ -1392,7 +1403,9 @@ document.addEventListener('click', async e => {
   else if (a === 'pod-edit') { const p = S.pods.find(x => x.id === b.dataset.p); if (p) { podEdit = { id: p.id, keys: [...p.keys] }; view = 'pod'; render(); window.scrollTo(0, 0); } }
   else if (a === 'pod-del') { const p = S.pods.find(x => x.id === b.dataset.p); if (p && confirm(`Delete ${p.name}? Its NFTs become free for other pods. Entries already made still play.`)) { S.pods = S.pods.filter(x => x !== p); persist(); render(); } }
   else if (a === 'pod-toggle') {
-    const k = b.dataset.k, i = podEdit.keys.indexOf(k);
+    const k = b.dataset.k, i = podEdit.keys.indexOf(k), f = S.fighters[k];
+    if (i < 0) { const cp = copyIn(podEdit.keys, f); if (cp) return toast(`A copy of ${f.name} is already in this pod. A pod can't have the same NFT twice.`);
+      const other = podOfCopy(f, podEdit.id); if (other) return toast(`A copy of ${f.name} is already in ${other.name}. Each NFT can be in one pod only.`); }
     if (i >= 0) podEdit.keys.splice(i, 1); else if (podEdit.keys.length >= POD) return toast(`A pod has ${POD} NFTs. Remove one first.`); else podEdit.keys.push(k);
     render();
   }
