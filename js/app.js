@@ -3,6 +3,7 @@ import { CONFIG } from './config.js';
 import { STATS, SKILL_TEXT, makeFighter, finalStats, powerParts, powerBits, collectionBits, openRarity, cupScore } from './stats.js';
 import { simulate } from './battle.js';
 import { fighterSVG, houseSVG, traitHints } from './art.js';
+import { music } from './music.js';
 import { makeArena, makeViewer, webglOK } from './arena3d.js';
 import { posterSVG } from './body.js';
 import { raceSeries, drawRace } from './race.js';
@@ -292,7 +293,7 @@ let walletMenu = false;
 const short = n => n >= 1e6 ? (Math.round(n / 1e5) / 10) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'K' : fmt(n);
 function header() {
   return `<header class="top"><button class="logo" data-act="go" data-v="home" aria-label="Brawl home">BRAWL<b>.</b></button>
-  <div class="chips">${FEES.paidLive && claimState.wei ? `<button class="chip dark" data-act="go" data-v="tour" title="Winnings waiting in the Brawl escrow">${P(escrow.weiToPls(claimState.wei))} to claim</button>` : ''}${installEvt ? '<button class="chip install" data-act="install">⬇ Install</button>' : ''}
+  <div class="chips"><button class="chip music ${music.on ? 'on' : ''}" data-act="music" aria-pressed="${music.on}" title="${music.on ? 'Turn music off' : 'Turn music on'}">${music.on ? '♫ On' : '♪ Off'}</button>${FEES.paidLive && claimState.wei ? `<button class="chip dark" data-act="go" data-v="tour" title="Winnings waiting in the Brawl escrow">${P(escrow.weiToPls(claimState.wei))} to claim</button>` : ''}${installEvt ? '<button class="chip install" data-act="install">⬇ Install</button>' : ''}
   ${S.wallet ? `<div class="wmenu"><button class="chip wbtn" data-act="wallet-menu" aria-haspopup="true" aria-expanded="${walletMenu}"><i class="wdot"></i>${esc(chain.short(S.wallet))} ▾</button>
     ${walletMenu ? `<div class="wpop" role="menu">
       <div class="muted" style="font-size:12px;overflow-wrap:anywhere">${esc(S.wallet)}</div>
@@ -306,7 +307,10 @@ function header() {
   </div></header>`;
 }
 
+let jingled = null;
 function render() {
+  music.mood(live ? 'battle' : 'menu');
+  if (!live && view === 'results' && S.last && jingled !== S.last) { jingled = S.last; S.last.won ? music.win() : music.lose(); }
   if (viewer3d && (live || view !== 'fighter' || selKey !== viewer3d.key)) { viewer3d.v?.destroy(); viewer3d = null; }
   if (live) return renderBattle();
   const body = (VIEWS[view] || VIEWS.home)();
@@ -753,6 +757,8 @@ function step() {
     const l = live; live = null; l.arena?.destroy(); l.onDone(l.res); return;
   }
   live.i++; live.stepAt = performance.now();
+  { const ev = live.res.events[live.i - 1], hs = ev?.hits || [];
+    if (hs.some(h => h.ko)) music.ko(); else if (hs.some(h => h.dmg)) music.hit(hs.some(h => h.crit)); }
   renderBattle();
   if (live.arena) {
     const l = live;
@@ -799,6 +805,7 @@ function raceLoop(now) {
   raceRAF = requestAnimationFrame(raceLoop);
 }
 function renderBattle() {
+  music.mood('battle');
   const { res, A, B, i, opp } = live;
   const ev = res.events[i - 1], hp = ev ? ev.hp : Object.fromEntries(res.units.map(u => [u.id, u.maxHp]));
   const hitIds = new Set(ev ? ev.hits.map(h => h.target) : []);
@@ -1486,6 +1493,7 @@ document.addEventListener('click', async e => {
   else if (a === 'hide-ios') { S.hideIosHint = true; persist(); render(); }
   else if (a === 'install') { const e = installEvt; installEvt = null; if (e) { e.prompt(); e.userChoice.finally(render); } }
   else if (a === 'skip') { if (!live.done) { live.i = live.res.events.length; step(); } else step(); }
+  else if (a === 'music') { music.toggle(); live ? renderBattle() : render(); }
   else if (a === 'connect') { const old = b.textContent; b.disabled = true; b.textContent = 'Opening wallets…'; let addr = null; try { addr = await wallet.connect(); } catch (err) { toast(err.message || 'Wallet connection cancelled.'); } finally { b.disabled = false; b.textContent = old; } if (addr) { cloudLogin(wallet.lastProvider); await useWallet(addr); } }
   else if (a === 'cloud-in') { cloudLogin(); }
   else if (a === 'scan') scan();
@@ -1534,6 +1542,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 // Warm up the wallet modal code when a finger or mouse gets near Connect.
+document.addEventListener('pointerdown', () => music.wake(), { passive: true });
 document.addEventListener('pointerover', e => { if (e.target.closest && e.target.closest('[data-act=connect]')) wallet.preload(); }, { passive: true });
 document.addEventListener('touchstart', e => { if (e.target.closest && e.target.closest('[data-act=connect]')) wallet.preload(); }, { passive: true });
 

@@ -394,3 +394,9 @@ button,.btn,.chip{touch-action:manipulation;-webkit-tap-highlight-color:transpar
 /* Brawl House cards */
 .house-card { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .house-card > span { flex: 1 1 220px; }
+
+/* music switch */
+.chip.music{min-width:64px}
+.chip.music.on{border-color:var(--c, #00def9);color:#fff;background:linear-gradient(90deg,#00def9,#ac0ded,#f40b74);background-size:200% 100%;animation:mus 4s linear infinite}
+@keyframes mus{to{background-position:200% 0}}
+@media (prefers-reduced-motion:reduce){.chip.music.on{animation:none}}
