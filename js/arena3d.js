@@ -192,7 +192,7 @@ function makeFighter(f, art, side) {
   const boots = st.boots ? new T.MeshStandardMaterial({ color: st.boots, roughness: .5, metalness: .2 }) : pants;
   const model = T.SkeletonUtils.clone(bodyGLTF.scene), mats = [acc, shirt, pants, boots];
   mats.forEach(m => { m.skinning = true; });          // three r128: skinned body parts need this
-  let head = null, handR = null, handL = null, torsoBone = null;
+  let head = null, handR = null, handL = null, torsoBone = null, torsoPart = null;
   model.traverse(o => {
     if (o.isBone) {
       if (/^(Palm\d|Thumb)[LR]?$/.test(o.name.replace(/_\d+$/, ''))) o.scale.multiplyScalar(.55);   // smaller fists
@@ -203,7 +203,8 @@ function makeFighter(f, art, side) {
       if (/^Palm2L/.test(o.name) || (!handL && /^LowerArmL/.test(o.name))) handL = o;
       return;
     }
-    if (o.name === 'Head') { o.visible = false; return; }               // the body's own head; the NFT takes its place
+    if (o.name === 'Head') { o.visible = false; return; }
+    if (o.name === 'Torso') torsoPart = o;               // the body's own head; the NFT takes its place
     if (o.isMesh) { o.castShadow = true; o.material = /Foot/.test(o.name) ? boots : /Leg/.test(o.name) ? pants : /Hand/.test(o.name) ? acc : shirt; }
   });
   // fit the body to 2.3 units tall (its own head included, which is hidden)
@@ -234,6 +235,21 @@ function makeFighter(f, art, side) {
     const cape = new T.Mesh(g, cm); cape.castShadow = true;
     attach(torsoBone, cape, 1); root.updateMatrixWorld(true);
     cape.position.copy(torsoBone.worldToLocal(new T.Vector3(0, 1.62, -.26)));   // top edge behind the shoulders
+  }
+  // the NFT picture as a framed badge on the chest, so every fighter is easy to tell apart
+  if (torsoBone && torsoPart) {
+    root.updateMatrixWorld(true);
+    const tb = new T.Box3().setFromObject(torsoPart), size = Math.min(.6, (tb.max.x - tb.min.x) * .74);
+    const S = 256, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d');
+    x.fillStyle = CLS[f.cls] || '#00def9'; x.fillRect(0, 0, S, S);
+    x.fillStyle = '#07060c'; x.fillRect(12, 12, S - 24, S - 24);
+    x.imageSmoothingEnabled = art.mode !== 'voxel'; x.drawImage(art.img, 18, 18, S - 36, S - 36);
+    const tex = new T.CanvasTexture(c); tex.encoding = T.sRGBEncoding; tex.anisotropy = 4;
+    const bm = new T.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: .35, roughness: .5 });
+    mats.push(bm);
+    const badge = new T.Mesh(new T.PlaneGeometry(size, size), bm);
+    attach(torsoBone, badge, 1); root.updateMatrixWorld(true);
+    badge.position.copy(torsoBone.worldToLocal(new T.Vector3((tb.min.x + tb.max.x) / 2, tb.min.y + (tb.max.y - tb.min.y) * .58, tb.max.z + .012)));
   }
   let aura = null;
   if (st.aura) {
