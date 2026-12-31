@@ -35,22 +35,39 @@ const loadImg = (src, cors, ms = 7000) => new Promise((ok, no) => {
   i.src = src;
 });
 const readable = img => { try { const c = document.createElement('canvas'); c.width = c.height = 2; const x = c.getContext('2d'); x.drawImage(img, 0, 0, 2, 2); x.getImageData(0, 0, 1, 1); return true; } catch { return false; } };
-// The NFT's own picture if any address lets the page read its pixels; otherwise its Brawl portrait.
-// Every address is tried at once (directly, and through Brawl's image relay when it is set up),
-// the first readable picture wins, and after 9 seconds the portrait is used.
-const relay = u => CONFIG.imgRelay && /^https:/.test(u) ? CONFIG.imgRelay + encodeURIComponent(u) : null;
+// The NFT's own picture, read through Brawl's image relay (supabase/functions/img), which
+// returns it with the permission the page needs to read its pixels. Pictures stored in the
+// token itself (data: addresses) need no relay. The relay is asked with fetch(), one address
+// at a time and at high priority: a burst of image requests gets held back by the browser
+// behind the page's other pictures and cancelled before it is even sent.
+const relayPic = async (u, ms) => {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(CONFIG.imgRelay + encodeURIComponent(u), { signal: ctl.signal, priority: 'high', cache: 'force-cache' });
+    if (!r.ok) throw new Error('relay ' + r.status);
+    const blob = await r.blob(); if (!/^image\//.test(blob.type)) throw new Error('not an image');
+    return await loadImg(URL.createObjectURL(blob), false, 5000);
+  } finally { clearTimeout(t); }
+};
+const artNotes = [];          // why pictures failed, for the fighter page and for debugging
 async function artOf(f) {
-  const urls = imageCandidates([...(f.images || []), f.image].filter(Boolean)).slice(0, 6);
-  const tries = [];
-  for (const u of urls) {
-    const data = u.startsWith('data:');
-    tries.push(loadImg(u, !data, 6000).then(img => readable(img) ? img : Promise.reject(new Error('locked'))));
-    const r = relay(u); if (r) tries.push(loadImg(r, true, 9000).then(img => readable(img) ? img : Promise.reject(new Error('locked'))));
+  const urls = imageCandidates([...(f.images || []), f.image].filter(Boolean));
+  const data = urls.filter(u => u.startsWith('data:')), web = urls.filter(u => /^https:/.test(u) && !(CONFIG.imgRelay && u.startsWith(CONFIG.imgRelay)));
+  const why = [];
+  for (const u of data) { try { const img = await loadImg(u, false, 4000); if (readable(img)) return { img, own: true }; why.push('stored picture locked'); } catch { why.push('stored picture broken'); } }
+  const end = Date.now() + 15000;
+  for (const u of web.slice(0, 3)) {
+    const left = end - Date.now(); if (left < 1500) break;
+    try {
+      const img = CONFIG.imgRelay ? await relayPic(u, Math.min(8000, left)) : await loadImg(u, true, Math.min(8000, left));
+      if (readable(img)) return { img, own: true };
+      why.push('locked');
+    } catch (e) { why.push((new URL(u).hostname) + ': ' + (e.name === 'AbortError' ? 'too slow' : e.message || 'failed')); }
   }
-  const img = tries.length ? await Promise.race([Promise.any(tries), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 9000))]).catch(() => null) : null;
-  if (img) return { img, own: true };
+  artNotes.push({ name: f.name, why }); if (artNotes.length > 30) artNotes.shift();
+  try { window.brawl3dNotes = artNotes; } catch {}
   // a real NFT whose picture can't be read gets the Brawl icon; computer fighters keep their portrait
-  if (f.contract && !/^(bot|demo):/.test(String(f.contract))) { try { return { img: await loadImg('icons/icon-512.png', false), own: false, icon: true }; } catch {} }
+  if (f.contract && !/^(bot|demo):/.test(String(f.contract))) { try { return { img: await loadImg('icons/icon-512.png', false), own: false, icon: true, why }; } catch {} }
   const svg = fighterSVG(f.dna || 'b'.repeat(64), f.cls || 'Warrior', 256, traitHints(f.traits));
   return { img: await loadImg('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg), false), own: false };
 }
@@ -157,7 +174,7 @@ async function buildArt(f) {
   const key = f.key || `${f.contract}:${f.tokenId}:${f.name}`;
   if (artCache.has(key)) return artCache.get(key);
   const p = (async () => {
-    const { img, own, icon } = await artOf(f);
+    const { img, own, icon, why } = await artOf(f);
     const g = gridSize(img); let n = g, col, fg, mode;
     if (icon) { n = 96; col = cells(img, n); fg = Uint8Array.from(col, c => c[3] > 128 ? 1 : 0); mode = 'cutout'; }   // keep the whole icon
     else if (g) { col = cells(img, n); fg = cutout(col, n, 46); mode = 'voxel'; }
@@ -171,9 +188,10 @@ async function buildArt(f) {
       const share = k / (n * n), ragged = per * per / (4 * Math.PI * Math.max(1, k));
       if (own && (share < .2 || share > .9 || edge / (3 * n) > .45 || ragged > 3)) { fg = rounded(n); mode = 'card'; }
     }
-    return { img, col, fg, n, mode, own, icon, shirt: clothes(col, fg, n) };
+    return { img, col, fg, n, mode, own, icon, why, shirt: clothes(col, fg, n) };
   })();
   artCache.set(key, p);
+  p.then(a => { if (a.icon) setTimeout(() => artCache.get(key) === p && artCache.delete(key), 60000); }, () => artCache.delete(key));
   return p;
 }
 
@@ -469,7 +487,7 @@ export async function makeViewer(f) {
   const fi = makeFighter(f, art, 'A'); scene.add(fi.root);
   const MOVES = [['Idle', 'Idle'], ['Punch', 'Punch'], ['Jump', 'Jump'], ['Wave', 'Wave'], ['Dance', 'Dance'], ['KO', 'Death']];
   const how = art.mode === 'voxel' ? `Voxel figure from ${art.n}×${art.n} pixel art` : !art.own ? null : art.mode === 'card' ? 'Rounded card of the NFT picture (its background is too busy to cut out)' : 'Inflated cutout of the NFT picture';
-  const how2 = how || (art.icon ? 'Brawl icon (this NFT\'s picture couldn\'t be loaded)' : 'Brawl portrait');
+  const how2 = how || (art.icon ? `Brawl icon (this NFT's picture couldn't be loaded${art.why?.length ? ': ' + art.why.slice(0, 2).join('; ').replace(/[<>&]/g, '') : ''})` : 'Brawl portrait');
   const info = document.createElement('div'); info.className = 'v3d-info';
   info.innerHTML = `<div class="v3d-moves">${MOVES.map(([l, c]) => `<button type="button" class="chip" data-move="${c}">${l}</button>`).join('')}</div><p class="muted">${how2}${fi.gear.length ? ' · Gear from traits: <b>' + fi.gear.join(', ') + '</b>' : ''} · Drag to spin</p>`;
   el.append(info);

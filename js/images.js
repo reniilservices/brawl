@@ -40,5 +40,8 @@ export function imageCandidates(...urls) {
       if (CONFIG.imageProxy) out.push(CONFIG.imageProxy + encodeURIComponent(cp ? CONFIG.ipfsGateways[0] + cp : u));
     }
   }
+  // last resort: Brawl's own image relay fetches the first web address for us
+  const first = out.find(u => /^https:/.test(u));
+  if (CONFIG.imgRelay && first) out.push(CONFIG.imgRelay + encodeURIComponent(first));
   return [...new Set(out)];
 }
