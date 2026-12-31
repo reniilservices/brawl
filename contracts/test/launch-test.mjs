@@ -1,0 +1,163 @@
+// Tests the $BRAWL launch contracts on a local chain with a real Uniswap V2 pool (PulseX copies it).
+import ganache from 'ganache';
+import { ethers } from 'ethers';
+import fs from 'fs';
+import { createRequire } from 'module';
+import { launch, DEAD } from '../launch-lib.mjs';
+const require = createRequire(import.meta.url);
+const uni = n => require(n);
+const A = JSON.parse(fs.readFileSync('Launch.json', 'utf8'));
+
+let pass = 0, fail = 0;
+const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL:', m); } };
+const near = (a, b, tol, m) => ok((a > b ? a - b : b - a) <= tol, `${m}: ${a} vs ${b}`);
+const iface = new ethers.Interface([...new Map(Object.values(A).flatMap(c => c.abi).filter(x => x.type === 'error').map(x => [x.name, x])).values(), { type: 'error', name: 'Error', inputs: [{ name: 'm', type: 'string' }] }]);
+async function reverts(p, name, m) {
+  try { await (await p).wait?.(); fail++; console.log('FAIL (no revert):', m); }
+  catch (e) {
+    const data = e.data || e.info?.error?.data?.result || e.error?.data?.result || e.info?.error?.data;
+    let got = e.revert?.name === 'Error' ? e.revert.args[0] : e.revert?.name;
+    try { if (!got && typeof data === 'string') { const d = iface.parseError(data); got = d.name === 'Error' ? d.args[0] : d.name; } } catch {}
+    if (!name || String(got).includes(name)) pass++; else { fail++; console.log('FAIL (wrong revert):', m, '→', got || String(e.shortMessage).slice(0, 80)); }
+  }
+}
+process.on('unhandledRejection', e => { console.log('STOPPED at:', e.stack?.split('\n').find(l => l.includes('launch-test')), e.shortMessage); process.exit(1); });
+
+const g = ganache.provider({ logging: { quiet: true }, wallet: { totalAccounts: 10, defaultBalance: 100_000_000 }, chain: { chainId: 369, hardfork: 'shanghai', allowUnlimitedContractSize: true, vmErrorsOnRPCResponse: true } });
+const provider = new ethers.BrowserProvider(g);
+const S = await Promise.all([...Array(10).keys()].map(i => provider.getSigner(i)));
+const [deployer, treasury, team, alice, bob, carol] = S;
+const E = n => ethers.parseEther(String(n));
+const now = async () => Number((await g.request({ method: 'eth_getBlockByNumber', params: ['latest', false] })).timestamp);
+const warp = async s => { await g.request({ method: 'evm_increaseTime', params: ['0x' + s.toString(16)] }); await g.request({ method: 'evm_mine', params: [] }); };
+
+// Uniswap V2: WETH9, factory, router
+const dep = async (art, ...args) => { const f = new ethers.ContractFactory(art.abi, art.bytecode, deployer); const c = await f.deploy(...args, { gasLimit: 8_000_000 }); await c.waitForDeployment(); return c; };
+const weth = await dep(uni('@uniswap/v2-periphery/build/WETH9.json'));
+const factory = await dep(uni('@uniswap/v2-core/build/UniswapV2Factory.json'), deployer.address);
+const routerArt = uni('@uniswap/v2-periphery/build/UniswapV2Router02.json');
+const router = await dep(routerArt, await factory.getAddress(), await weth.getAddress());
+const R = new ethers.Contract(await router.getAddress(), routerArt.abi, deployer);
+
+// ---- launch ----
+const SUPPLY = 1_000_000_000n, POOL_PLS = E(5_000_000), PRICE = E(100_000);
+const before = await provider.getBalance(deployer.address);
+const L = await launch({ signer: deployer, A, router: await router.getAddress(), supply: SUPPLY, poolPls: POOL_PLS, treasury: treasury.address, team: team.address, teamLockDays: 365, nftPrice: PRICE, placeholder: 'ipfs://placeholder.json', lpTo: DEAD, log: () => {} });
+const { token, pool, lock, nft, pair, amounts } = L;
+const T = await token.getAddress(), U = 10n ** 18n;
+const P = new ethers.Contract(pair, uni('@uniswap/v2-core/build/UniswapV2Pair.json').abi, deployer);
+
+// split
+ok(amounts.lp === 400_000_000n * U && amounts.nfts === 300_000_000n * U && amounts.treasury === 250_000_000n * U && amounts.team === 50_000_000n * U, 'supply split 40/30/25/5');
+ok(await token.balanceOf(await pool.getAddress()) === amounts.nfts, 'stake pool holds 30%');
+ok(await token.balanceOf(treasury.address) === amounts.treasury, 'treasury holds 25%');
+ok(await token.balanceOf(await lock.getAddress()) === amounts.team, 'team lock holds 5%');
+ok(await token.balanceOf(deployer.address) === 0n, 'launch wallet keeps no tokens');
+// pool: 1% of the pool tokens burned on the way in
+const [r0, r1] = await P.getReserves(), t0 = (await P.token0()).toLowerCase() === T.toLowerCase();
+const [rTok, rPls] = t0 ? [r0, r1] : [r1, r0];
+ok(rTok === amounts.lp * 99n / 100n, 'pool got 99% of the 40% (1% burned)');
+ok(rPls === POOL_PLS, 'pool holds the 5M PLS');
+ok(await P.balanceOf(DEAD) > 0n && await P.balanceOf(deployer.address) === 0n, 'LP tokens sent to the dead address (liquidity locked for good)');
+ok(await token.totalSupply() === SUPPLY * U - amounts.lp / 100n, 'total supply down by the pool burn');
+ok(await token.totalBurned() === amounts.lp / 100n, 'totalBurned counts it');
+ok(before - await provider.getBalance(deployer.address) >= POOL_PLS, 'launch wallet paid the 5M PLS');
+
+// ---- burn on every transfer ----
+const tr = token.connect(treasury);
+await (await tr.transfer(alice.address, E(1000))).wait();
+ok(await token.balanceOf(alice.address) === E(990), 'wallet send: receiver gets 99%');
+const tsBefore = await token.totalSupply();
+await (await token.connect(alice).transfer(bob.address, E(100))).wait();
+ok(await token.balanceOf(bob.address) === E(99) && await token.totalSupply() === tsBefore - E(1), 'second send burns 1% again');
+await (await token.connect(bob).approve(carol.address, E(50))).wait();
+await (await token.connect(carol).transferFrom(bob.address, carol.address, E(50))).wait();
+ok(await token.balanceOf(carol.address) === E(49.5) && await token.allowance(bob.address, carol.address) === 0n, 'transferFrom burns 1% and uses the allowance');
+await reverts(token.connect(carol).transferFrom(bob.address, carol.address, 1n), 'Allowance', 'transferFrom over allowance');
+await reverts(token.connect(alice).transfer(bob.address, E(10_000)), 'Balance', 'send more than balance');
+await reverts(token.connect(alice).transfer(ethers.ZeroAddress, 1n), 'ZeroAddress', 'send to zero address');
+await (await token.connect(alice).burn(E(10))).wait();
+ok(await token.balanceOf(alice.address) === E(880), 'holders can burn their own');
+ok(await token.transfer.staticCall(bob.address, 0n), 'zero-amount transfer allowed');
+
+// ---- PulseX-style buys and sells ----
+const path = [await weth.getAddress(), T], dl = (await now()) + 600;
+const exp = (await R.getAmountsOut(E(10_000), path))[1];
+await (await R.connect(bob).swapExactETHForTokens(0, path, bob.address, dl, { value: E(10_000) })).wait();
+ok(await token.balanceOf(bob.address) === E(49) + exp * 99n / 100n, 'buy: buyer gets 99% of the quote (1% burned)');
+const bobTok = await token.balanceOf(bob.address);
+await (await token.connect(bob).approve(await router.getAddress(), ethers.MaxUint256)).wait();
+await reverts(R.connect(bob).swapExactTokensForETH.staticCall(bobTok / 2n, 0, [T, await weth.getAddress()], bob.address, dl), '', 'plain sell function fails with the burn (as expected)');
+const plsBefore = await provider.getBalance(bob.address);
+await (await R.connect(bob).swapExactTokensForETHSupportingFeeOnTransferTokens(bobTok / 2n, 0, [T, await weth.getAddress()], bob.address, dl, { gasLimit: 600_000 })).wait();
+ok(await provider.getBalance(bob.address) > plsBefore, 'sell works with the fee-on-transfer function');
+
+// ---- team lock ----
+await reverts(lock.release(), 'TooEarly', 'team lock before a year');
+await warp(366 * 86400);
+await (await lock.connect(carol).release()).wait();   // anyone can trigger it
+ok(await token.balanceOf(team.address) === amounts.team * 99n / 100n, 'team gets its 5% after a year (1% burned)');
+await reverts(lock.release(), 'Empty', 'release twice');
+
+// ---- NFT sale ----
+const nA = nft.connect(alice);
+await reverts(nA.mint(1, { value: PRICE }), 'SaleClosed', 'mint before the sale opens');
+await reverts(nft.connect(alice).setSale(true, PRICE), 'NotOwner', 'non-owner opens the sale');
+await (await nft.setSale(true, PRICE)).wait();
+await reverts(nA.mint(1, { value: PRICE - 1n }), 'WrongPayment', 'underpay');
+await reverts(nA.mint(11, { value: PRICE * 11n }), 'BadQuantity', 'more than 10 a time');
+await reverts(nA.mint(0, { value: 0 }), 'BadQuantity', 'zero');
+const trBefore = await provider.getBalance(treasury.address);
+await (await nA.mint(3, { value: PRICE * 3n })).wait();
+ok(await nft.totalSupply() === 3n && await nft.ownerOf(1) === alice.address && await nft.ownerOf(3) === alice.address, 'mint 3: ids 1-3 to the buyer');
+ok(await provider.getBalance(treasury.address) - trBefore === PRICE * 3n, 'sale PLS goes straight to the treasury');
+ok(await provider.getBalance(await nft.getAddress()) === 0n, 'NFT contract holds no PLS');
+ok(await nft.tokenURI(1) === 'ipfs://placeholder.json', 'placeholder art before reveal');
+await reverts(nft.tokenURI(99), 'NoToken', 'tokenURI of an unminted NFT');
+await reverts(nft.freezeMetadata(), 'set the art first', 'freeze before art');
+await (await nft.setBaseURI('ipfs://art/')).wait();
+ok(await nft.tokenURI(2) === 'ipfs://art/2.json', 'art address after reveal');
+await (await nft.freezeMetadata()).wait();
+await reverts(nft.setBaseURI('ipfs://other/'), 'Frozen', 'art frozen for good');
+ok(await nft.supportsInterface('0x80ac58cd') && await nft.supportsInterface('0x5b5e139f'), 'ERC-721 + metadata interfaces');
+await reverts(nft.connect(bob).transferFrom(alice.address, bob.address, 1), 'NotAllowed', 'stranger moves an NFT');
+await (await nA.approve(bob.address, 1)).wait();
+await (await nft.connect(bob).transferFrom(alice.address, bob.address, 1)).wait();
+ok(await nft.ownerOf(1) === bob.address && await nft.balanceOf(alice.address) === 2n, 'approved transfer');
+await (await nA['safeTransferFrom(address,address,uint256)'](alice.address, carol.address, 2)).wait();
+ok(await nft.ownerOf(2) === carol.address, 'safe transfer to a wallet');
+
+// ---- stake pool ----
+await reverts(pool.onMint(5), 'NotNFT', 'only the NFT contract can start a stake');
+await reverts(pool.startStream(T, await nft.getAddress()), 'AlreadyStarted', 'start twice');
+const fnNames = A.BrawlStakePool.abi.filter(x => x.type === 'function').map(x => x.name);
+ok(!fnNames.some(n => /withdraw|claim|transfer|rescue|sweep/i.test(n)), 'stake pool has no way to send tokens out');
+// stream starts at the first mint, so a late sale opening does not hand NFT #1 a backlog
+ok(await pool.start() > 0n && await pool.stakeOf(1) * 100000n < await pool.total(), 'stream starts at the first mint, nothing piled up');
+await warp(30 * 86400);
+const s1 = await pool.stakeOf(1), s2 = await pool.stakeOf(2), s3 = await pool.stakeOf(3);
+ok(s1 === s2 && s2 === s3 && s1 > 0n, 'NFTs minted together hold equal stakes');
+near(s1 * 3n, await pool.streamed(), 10n ** 12n, 'the NFTs share everything streamed');
+ok(await nft.ownerOf(1) === bob.address && s1 > 0n, 'stake stays with the NFT after it changes hands');
+await (await nft.connect(bob).mint(2, { value: PRICE * 2n })).wait();
+ok(await pool.stakeOf(4) === 0n, 'a new NFT starts at zero');
+await warp(30 * 86400);
+const s4 = await pool.stakeOf(4), s1b = await pool.stakeOf(1);
+ok(s4 > 0n && s1b - s1 > 0n && s1b > s4, 'new NFTs earn from mint, older ones keep their lead');
+near((s1b - s1) * 3n, s4 * 3n, 10n ** 12n, 'after the 4th and 5th mint, all 5 earn the same rate');
+// run to the end of the stream: everything is shared out
+await warp(1095 * 86400);
+const total = await pool.total();
+ok(await pool.streamed() === total, 'whole 30% streamed after 3 years');
+let sum = 0n; for (let i = 1n; i <= 5n; i++) sum += await pool.stakeOf(i);
+near(sum, total, 10n ** 13n, 'NFT stakes add up to the whole pool');
+ok(await token.balanceOf(await pool.getAddress()) === total, 'pool still holds every token (none can leave)');
+// sell out
+for (let n = Number(await nft.totalSupply()); n < 369; n += 10) { const q = Math.min(10, 369 - n); await (await nft.connect(carol).mint(q, { value: PRICE * BigInt(q) })).wait(); }
+ok(await nft.totalSupply() === 369n, 'all 369 minted');
+await reverts(nft.connect(carol).mint(1, { value: PRICE }), 'SoldOut', 'no 370th NFT');
+await (await nft.transferOwnership(bob.address)).wait();
+ok(await nft.owner() === bob.address, 'owner handover');
+
+console.log(`launch tests: ${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

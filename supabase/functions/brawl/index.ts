@@ -10,7 +10,7 @@
 //   tick                                   group / settle due tournaments (safe to call any time)
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { simulate } from './battle.js';
-import { finalStats, dna, STATS, CLASSES } from './stats.js';
+import { finalStats, dna, hex, STATS, CLASSES } from './stats.js';
 import { CONFIG } from './config.js';
 import { makeEscrow } from './escrow.js';
 import { makePower } from './power.ts';
@@ -185,7 +185,23 @@ function sitOuts(pods: any[]): any[] {
   return out;
 }
 
-// Pairs one round; never two pods of one wallet, never a computer pod (sitOuts makes that possible).
+// Free tier only: a pod that would sit out meets a Brawl house pod instead, so everyone plays.
+// House pods are Brawl Fighters (the project's own NFTs) run by the game, scaled near the pod they
+// stand in for. They're never ranked and never paid. Paid tiers keep sit-outs with full refunds.
+async function housePod(like: any[], seed: string, n: number) {
+  let x = 0; for (const c of seed) x = (x * 31 + c.charCodeAt(0)) >>> 0;
+  const R = () => ((x = (x * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+  const used = new Set<number>(), snap = [];
+  for (const m of like) {
+    let id; do { id = 1 + Math.floor(R() * 369); } while (used.has(id)); used.add(id);
+    const d = await dna('bot:brawl', id), cls = Object.keys(CLASSES)[d[10] % 4], k = 0.94 + R() * 0.1, st: any = {};
+    STATS.forEach((q: string) => (st[q] = Math.round(m.s[q] * k))); st.power = STATS.reduce((a: number, q: string) => a + st[q], 0);
+    snap.push({ f: { key: `bot:brawl:${id}`, contract: 'bot:brawl', tokenId: id, name: `Brawl #${id}`, collection: 'Brawl Fighters', cls, skill: CLASSES[cls].skills[d[12] % 3], level: m.f.level, dna: hex(d) }, s: st, owner: null });
+  }
+  return { entry: { id: `house:${seed}:${n}` }, label: 'Brawl House', snap, owner: 'house', house: true, pts: 0, wins: 0, stakes: 0, met: new Set<string>() };
+}
+
+// Pairs one round; never two pods of one wallet (sitOuts, or house pods on the free tier, make that possible).
 // Round 1: the top half by power meets the bottom half, so stronger pods get their edge.
 // Later rounds: pods with similar records meet, avoiding repeat meetings where possible.
 function pairRound(order: any[], r: number, prev: [any, any][] | null): [any, any][] {
@@ -226,6 +242,10 @@ async function groupTournament(id: number) {
     if (!list.length) continue;
     const all = list.map(e => ({ entry: e, label: e.pod_name || 'Pod', snap: e.snap, owner: e.owner, pts: 0, wins: 0, stakes: 0, met: new Set<string>() }));
     const benched = sitOuts(all);
+    if (!t.pls) {                      // free tier: everyone plays; benched pods get a house rival
+      for (const [i, p] of benched.entries()) all.push(await housePod(p.snap, `${id}:${t.id}`, i));
+      benched.length = 0;
+    }
     for (const p of benched) must(await db.from('tour_entries').update({ group_no: 0, points: 0, place: null, payout: 0, status: 'out' }).eq('id', p.entry.id));
     const pods = all.filter(p => !benched.includes(p));
     if (!pods.length) continue;
@@ -240,12 +260,12 @@ async function groupTournament(id: number) {
         b.pts += aw ? 1 : 3; b.wins += aw ? 0 : 1; a.met.add(b.entry.id); b.met.add(a.entry.id);
         (aw ? a : b).stakes += 2;              // the winner takes both pods' stakes for this round
         rows.push({ kind: 'tour', seed, tournament_id: id, tier: t.id, group_no: 0, round: r + 1, visible_at: new Date(id + H + r * 20 * 6e4).toISOString(),
-          a_owner: a.owner, b_owner: b.owner, a_snap: a.snap, b_snap: b.snap, a_label: a.label, b_label: b.label,
-          a_entry: a.entry.id, b_entry: b.entry.id, winner: res.winner });
+          a_owner: a.house ? null : a.owner, b_owner: b.house ? null : b.owner, a_snap: a.snap, b_snap: b.snap, a_label: a.label, b_label: b.label,
+          a_entry: a.house ? null : a.entry.id, b_entry: b.house ? null : b.entry.id, winner: res.winner });
       }
     }
     for (let x = 0; x < rows.length; x += 200) must(await db.from('matches').insert(rows.slice(x, x + 200)));
-    const ranked = [...pods].sort((a, b) => b.pts - a.pts || b.wins - a.wins || power(b.snap) - power(a.snap));
+    const ranked = pods.filter(p => !p.house).sort((a, b) => b.pts - a.pts || b.wins - a.wins || power(b.snap) - power(a.snap));
     // Winnings (paid tiers only), in PLS: one stake = 90% / 3 of the base price, and a pod wins
     // 2 stakes per fight won. All stakes add up to the 90% of the played pods' base price that
     // the escrow requires (to within rounding).

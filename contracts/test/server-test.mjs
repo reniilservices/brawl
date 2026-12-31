@@ -129,7 +129,12 @@ for (const e of bronze) {
 }
 const silver = DB.tables.tour_entries.find(e => e.tier === 'silver');
 ok(silver.status === 'out' && silver.payout === 0 && DB.tables.matches.every(m => m.tier !== 'silver'), 'lone silver pod sits out (no opponent, no computer fight)');
-ok(DB.tables.matches.every(m => m.b_entry && m.b_owner), 'no computer fights: every fight is between two players\' pods');
+ok(DB.tables.matches.filter(m => m.tier !== 'free').every(m => m.a_entry && m.b_entry && m.a_owner && m.b_owner), 'paid tiers: every fight is between two players\' pods');
+{ const house = DB.tables.matches.filter(m => !m.a_entry || !m.b_entry);
+  ok(house.every(m => m.tier === 'free' && [m.a_label, m.b_label].includes('Brawl House') && [m.a_snap, m.b_snap].some(sn => sn.every(x => /^Brawl #\d+$/.test(x.f.name) && x.owner === null))), 'house pods only on the free tier, made of Brawl Fighters');
+  const free = DB.tables.tour_entries.filter(e => e.tier === 'free');
+  ok(free.every(e => e.status !== 'out'), 'free tier: no pod sits out (a house pod steps in)');
+  console.log('free pods', free.length, 'house fights', house.length); }
 ok(DB.tables.matches.filter(m => m.a_owner && m.a_owner === m.b_owner).length === 0, 'no same-wallet fights');
 
 // --- settling: after the play hour ---

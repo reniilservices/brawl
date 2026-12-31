@@ -1,0 +1,129 @@
+# $BRAWL launch guide
+
+Everything runs on **your** Windows computer. Your private key never leaves it.
+
+## What the launch does
+
+One run of `launch.mjs --go` does all of this in order:
+
+1. Deploys the **NFT stake pool**.
+2. Deploys the **team lock**, which holds the 5% team share for 365 days. After that, anyone can press `release()` and the tokens go to the team wallet.
+3. Deploys the **$BRAWL token** and mints the whole supply once:
+
+   | Share | Goes to | Default amount (1 billion supply) |
+   |---|---|---|
+   | 40% | PulseX pool | 400,000,000 |
+   | 30% | NFT stake pool, locked for good | 300,000,000 |
+   | 25% | Treasury wallet | 250,000,000 |
+   | 5% | Team lock (365 days) | 50,000,000 |
+
+4. Deploys **Brawl Fighters**: 369 NFTs at 100,000 PLS each. The sale stays closed until you open it.
+5. Connects the stake pool to the token and the NFT.
+6. Opens the **PulseX V2 pool** with 5,000,000 PLS and the 40% share. Your launch wallet is the first buyer, at the starting price.
+7. Sends the pool's LP tokens to the dead address. This means the liquidity can never be pulled, by you or by anyone else.
+
+### Rules built into the contracts
+
+- **1% of every transfer is burned.** This covers buys, sells and wallet-to-wallet sends.
+  - The burn has no owner and no switch: nobody can change it later.
+  - On the first pool deposit the burn also applies, so the pool gets 99% of the 40%.
+- **NFT stakes**: the 30% share streams into the NFTs evenly over 3 years.
+  - The stream starts at the first mint.
+  - Each NFT earns from the moment it is minted.
+  - A stake moves with the NFT when it is sold.
+  - A stake can't be withdrawn. The pool contract has no function that sends tokens out.
+- **NFT sale money** goes straight to the treasury. The NFT contract never holds PLS.
+- **NFT art**: tokens show a placeholder until you call `setBaseURI`. `freezeMetadata` then locks the art for good.
+
+## Before you start
+
+- **Get legal advice first.** NFTs that hold a growing token stake, and a token sale, can count as securities in some countries. Do this before you open the NFT sale or promote the token.
+- **Use a brand-new wallet** as the launch wallet. Fund it with about 5,300,000 PLS: 5M for the pool and roughly 300k for gas.
+- **Have the treasury and team wallet addresses ready.** A hardware wallet or a multisig is best for the treasury.
+- **Install Node.js 20 or newer** from nodejs.org.
+
+## Steps (PowerShell)
+
+1. Open PowerShell in the repo's `contracts` folder and install ethers:
+
+   ```powershell
+   npm i ethers@6.13.4
+   ```
+
+2. Set the addresses. Copy these lines and put your own wallet addresses in:
+
+   ```powershell
+   $env:BRAWL_TREASURY = "0xYourTreasury"
+   $env:BRAWL_TEAM     = "0xYourTeamWallet"
+   ```
+
+3. Set the launch wallet's key. Type the next line, press Enter, then paste the key at the hidden prompt:
+
+   ```powershell
+   $s = Read-Host "Launch wallet key" -AsSecureString; $env:BRAWL_DEPLOY_KEY = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s))
+   ```
+
+   The key lives only in this PowerShell window. It is not saved in your history or in any file. Closing the window clears it.
+
+4. Run the check. It reads only and sends nothing:
+
+   ```powershell
+   node launch.mjs --check
+   ```
+
+   It confirms:
+   - you are on PulseChain
+   - the router really is PulseX V2 (factory and WPLS checked on-chain)
+   - your balance is enough
+
+   It also prints the starting price. If any of these fail, it stops.
+
+5. Launch:
+
+   ```powershell
+   node launch.mjs --go
+   ```
+
+   - It takes a few minutes.
+   - When it finishes, it writes `contracts/launched.json` with every address. Send me that file: it holds no secrets, and I'll wire the addresses into the game.
+
+6. Close the PowerShell window.
+
+## Options
+
+Set any of these before step 4 to change a default:
+
+| Variable | Default |
+|---|---|
+| `BRAWL_SUPPLY` | `1000000000` |
+| `BRAWL_POOL_PLS` | `5000000` |
+| `BRAWL_NFT_PRICE` | `100000` (PLS) |
+| `BRAWL_TEAM_LOCK_DAYS` | `365` |
+| `BRAWL_NFT_PLACEHOLDER` | `https://brawlonpulse.xyz/nft/placeholder.json` |
+| `BRAWL_LP_TO` | dead address (liquidity locked for good) |
+| `BRAWL_RPC` | `https://rpc.pulsechain.com` |
+| `BRAWL_ROUTER` | PulseX V2 router (checked on-chain) |
+
+## After launch
+
+- **Open the NFT sale** when you're ready. As the NFT owner, call `setSale(true, priceInWei)`, for example from the contract's Write tab on the PulseChain explorer.
+- **Selling $BRAWL**: because of the 1% burn, sellers need a slippage of 2% or more on PulseX.
+  - Apps that call the router directly must use the `...SupportingFeeOnTransferTokens` swap functions.
+  - In local tests, one wallet's automatic gas estimate for sells came in low. If a sell fails, raise the gas limit.
+- **A thin pool moves fast.** With 5M PLS in the pool, small buys move the price a lot.
+- **Hand over NFT ownership** to a multisig with `transferOwnership` once the art is set.
+
+## Tested
+
+`contracts/test/launch-test.mjs` passes 58 checks on a local chain with a real Uniswap V2 factory and router. PulseX uses the same code. The checks cover:
+- the split
+- the burn
+- the pool deposit
+- buys and sells
+- the team lock
+- the NFT sale and art
+- stake sharing
+- selling out at 369
+- that no tokens can leave the stake pool
+
+The contracts have not had an independent audit. Get one before large amounts of money depend on them.

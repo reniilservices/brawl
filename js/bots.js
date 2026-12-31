@@ -1,5 +1,6 @@
-// Starter fighters and computer-run opponents, until real players
-// are matched through the server.
+// The Brawl House: the game's own fighters, the 369 Brawl Fighters NFTs (collection
+// "Brawl Fighters"). They fight in practice, in offline Versus, and stand in for missing
+// rivals in free tournaments. Fighter #n is always the same: same class, skill and look.
 import { makeFighter, finalStats } from './stats.js';
 import { rng } from './battle.js';
 
@@ -14,18 +15,22 @@ export const BOT_COLLECTIONS = [
 ];
 const FIRST = ['Big', 'Lil', 'Saint', 'Doc', 'Ace', 'Kid', 'Mad', 'Slim', 'Iron', 'Lucky'];
 const LAST = ['Hex', 'Pulse', 'Rook', 'Jab', 'Fang', 'Bolt', 'Moss', 'Dusk', 'Tusk', 'Volt'];
-export const BOT_PLAYERS = ['SaucerKing', 'PeacockMaxi', 'HexHodler', 'FloorSweeper', 'PLSorBust', 'JpegJanitor', 'NodeRunner', 'DiamondPaws', 'BurnBaron', 'ValidatorVal'];
+export const BOT_PLAYERS = ['Brawl House'];
+export const HOUSE = { name: 'Brawl House', collection: 'Brawl Fighters', size: 369, contract: 'bot:brawl' };
 
 // Demo NFTs let people try Brawl where a wallet can't be read (inside Claude,
 // or with no wallet installed). They are clearly marked and never earn real $BRAWL.
 
-async function botFighter(R, level) {
-  const c = BOT_COLLECTIONS[Math.floor(R() * BOT_COLLECTIONS.length)];
-  const id = 1 + Math.floor(R() * 9999);
-  const traits = [{ trait_type: 'Item', value: c.words[Math.floor(R() * c.words.length)] }];
-  const f = await makeFighter({ contract: 'bot:' + c.name, tokenId: id, meta: { name: `${FIRST[Math.floor(R() * 10)]} ${LAST[Math.floor(R() * 10)]} #${id}`, attributes: traits }, collection: c.name });
-  f.rarityBonus = Math.round(R() * 100) / 10;
+export async function houseFighter(id, level = 1) {
+  const c = BOT_COLLECTIONS[id % BOT_COLLECTIONS.length];   // flavour word only: shapes the class
+  const f = await makeFighter({ contract: HOUSE.contract, tokenId: id, meta: { name: `Brawl #${id}`, attributes: [{ trait_type: 'Style', value: c.words[id % 3] }] }, collection: HOUSE.collection });
   f.level = Math.max(1, Math.min(10, level));
+  return f;
+}
+async function botFighter(R, level, used) {
+  let id; do { id = 1 + Math.floor(R() * HOUSE.size); } while (used.has(id)); used.add(id);
+  const f = await houseFighter(id, level);
+  f.rarityBonus = Math.round(R() * 100) / 10;
   return f;
 }
 
@@ -38,7 +43,7 @@ export async function botTeams(seed, count, myPower, myLevel, size = 3) {
     for (let tries = 0; tries < 6; tries++) {
       const lvl = myLevel + Math.floor(R() * 3) - 1;
       const fs = [];
-      for (let n = 0; n < size; n++) fs.push(await botFighter(R, lvl));
+      const ids = new Set(); for (let n = 0; n < size; n++) fs.push(await botFighter(R, lvl, ids));
       const power = fs.reduce((a, f) => a + finalStats(f).power, 0);
       const gap = Math.abs(power - myPower);
       if (!best || gap < best.gap) best = { fs, power, gap };

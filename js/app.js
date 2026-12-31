@@ -9,7 +9,7 @@ import { raceSeries, drawRace } from './race.js';
 import * as wallet from './wallet.js';
 import * as cloud from './cloud.js';
 import { load, save, weekId, cacheGet, cacheSet } from './store.js';
-import { botTeams, BOT_PLAYERS } from './bots.js';
+import { botTeams, BOT_PLAYERS, houseFighter } from './bots.js';
 import { rng } from './battle.js';
 import * as chain from './chain.js';
 import * as escrow from './escrow.js';
@@ -327,6 +327,25 @@ const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platfo
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 const iosHint = () => isIOS && !standalone && !S.hideIosHint ? `<section class="card dark" style="display:flex;gap:10px;align-items:center"><span style="flex:1"><b>Install Brawl on your iPhone</b><br><span class="muted">In Safari tap Share, then <b>Add to Home Screen</b>. It opens full screen like an app.</span></span><button class="chip" data-act="hide-ios">Hide</button></section>` : '';
 const VIEWS = {
+  brawlnft() {
+    const N = CONFIG.brawlNft, live = chain.isAddr(N.address), info = nftInfo(), mine = live ? fighters().filter(f => String(f.contract).toLowerCase() === N.address.toLowerCase()) : [];
+    const sample = houseSample();
+    return `<section class="win" style="text-align:left;padding:18px 16px"><span class="tag">${live ? (info?.saleOpen ? 'Mint open' : 'Minting soon') : 'Coming soon'}</span><h1 style="font-size:40px;margin-top:6px">Brawl Fighters</h1>
+<p>369 limited NFTs from the Brawl team. They already live in the Brawl world as the Brawl House: they're who you fight in practice, who's always open in Versus, and who steps in when a free tournament pod has no rival.</p></section>
+<section class="card"><h2 style="font-size:20px">A stake in $BRAWL inside every NFT</h2>
+<div class="kv"><span>30% of all $BRAWL is set aside for the 369 NFTs. It streams into them evenly over 3 years, starting at the first mint.</span></div>
+<div class="kv"><span>An NFT starts earning the moment it's minted, even before its art is out. Its stake moves with it when it's sold.</span></div>
+<div class="kv"><span>A stake can't be withdrawn: the tokens stay locked in the stake contract for good. Holding the NFT means holding that share of Brawl.</span></div>
+<div class="kv"><span>Every $BRAWL transfer burns 1%. Sale money goes to the Brawl treasury.</span></div>
+${live && info ? `<div class="kv"><span>Minted</span><b>${info.minted} / ${N.supply}</b></div><div class="kv"><span>Streamed so far</span><b>${fmt(info.streamed)} BRAWL</b></div>` : ''}</section>
+${live ? `<section class="card" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:20px">Mint</h2>
+<div class="kv"><span>Price</span><b>${fmt(info?.price ?? N.price)} PLS each</b></div>
+${info?.saleOpen ? `<div class="row">${[1, 3, 10].map(n => `<button class="btn ${n === 1 ? 'y' : 'alt'}" data-act="nft-mint" data-n="${n}" ${S.wallet ? '' : 'disabled'}>Mint ${n}</button>`).join('')}</div>${S.wallet ? '' : '<p class="muted" style="margin:0">Connect a wallet to mint.</p>'}` : '<p class="muted" style="margin:0">The sale isn\'t open yet.</p>'}</section>` : `<p class="card dark" style="margin:0;font-weight:800">Minting isn't open yet. Follow <a href="https://x.com/BrawlonPulse" target="_blank" rel="noopener">@BrawlonPulse</a> for the date.</p>`}
+${mine.length ? `<section class="sec"><h2>Yours</h2><div class="list">${mine.map(f => `<div class="item">${pic(f)}<span><span class="nm">${esc(f.name)}</span><br><span style="font-size:12px;font-weight:800">${nftStakes[f.tokenId] != null ? fmt(nftStakes[f.tokenId]) + ' BRAWL stake' : 'Reading stake…'}</span></span></div>`).join('')}</div></section>` : ''}
+<section class="sec"><h2>Some of the House</h2><div class="strip">${sample.map(({ f, s }) => `<div class="sf" style="pointer-events:none">${pic(f)}<b>${esc(f.name)}</b><span>${f.cls} · ${s.power}</span></div>`).join('') || '<p class="muted">Loading…</p>'}</div>
+<p class="muted" style="margin:8px 0 0">These are placeholder portraits until the art is revealed.</p></section>
+<p class="muted" style="margin:0">Brawl Fighters are game items with a locked token stake. They are not an investment and carry no promise of value.</p>`;
+  },
   home() {
     const all = fighters(), ok = canFight(all);
     const tn = tourneyAt(), nx = tn.phase === 'entry' ? tn : tourneyById(tn.id + 1);
@@ -342,7 +361,7 @@ const VIEWS = {
 ${ok ? '' : `<p class="card dark" style="margin:0;font-weight:800">Every fight needs a PulseChain NFT. ${all.length ? '' : 'Connect a wallet below to bring yours.'}</p>`}
 <section class="sec"><h2>Fight now</h2>
   <div class="grid2">
-    <button class="mode" data-act="go" data-v="practice" ${ok ? '' : 'disabled'}><span class="big">Practice</span><small>Against the computer</small><b>Free · just for fun</b></button>
+    <button class="mode" data-act="go" data-v="practice" ${ok ? '' : 'disabled'}><span class="big">Practice</span><small>Against the Brawl House</small><b>Free · just for fun</b></button>
     <button class="mode" data-act="go" data-v="versus"><span class="big">Versus</span><small>1v1 · 2v2 · 3v3</small><b>${S.vs.open ? 'Waiting…' : 'Find a rival'}</b></button>
     <button class="mode" data-act="go" data-v="tour"><span class="big">Tourney</span><small>Every 3 hours</small><b>${FEES.paidLive ? 'From ' + P(FEES.tiers[0].pls) : 'Free entry'}</b></button>
     <button class="mode" data-act="go" data-v="cup"><span class="big">Cup</span><small>Collection leaderboard</small><b>${FEES.paidLive ? 'Weekly prize' : 'Weekly ranking'}</b></button>
@@ -353,6 +372,7 @@ ${ok ? '' : `<p class="card dark" style="margin:0;font-weight:800">Every fight n
   ${all.length ? `<div class="strip">${all.map(withStats).sort((x, y) => y.s.power - x.s.power).map(({ f, s }) => `<button class="sf" data-act="fighter" data-k="${esc(f.key)}">${pic(f)}<b>${esc(f.name)}</b><span>${f.cls} · ${s.power}</span></button>`).join('')}</div>` : ''}
   <p class="muted" style="margin:8px 0 0">${all.length ? 'Every NFT in your wallet fights for you. Pick who fights before each practice or Versus fight, and build a pod for every 3 NFTs for tournaments.' : 'No fighters yet.'}</p>
 </section>
+<section class="card dark house-card"><span><span class="tag">Coming soon</span><br><b style="font-size:20px">Brawl Fighters</b><br><span class="muted">369 house NFTs that already fight in Brawl, each holding a growing $BRAWL stake.</span></span><button class="btn y" data-act="go" data-v="brawlnft">Meet them</button></section>
 ${S.wallet ? '' : walletCard()}
 ${iosHint()}`;
   },
@@ -464,7 +484,7 @@ ${online ? tourHistOnline(tn) : ''}${!online && S.tourHist.length ? `<section cl
 <div class="kv"><span>A pod is 3 of your NFTs. Build as many pods as you have NFTs for (10 NFTs = 3 pods), then enter each pod yourself${FEES.paidLive ? ` in one tier: ${FEES.tiers.map(t => `${t.name} ${priceOf(t)}`).join(', ')}. Paid entries go from your wallet into the Brawl escrow contract` : '. Entry is free for now'}.</span></div>
 <div class="kv"><span>Every pod entered plays in one table, however many there are. Each round pairs pods on similar points, never two pods from the same wallet and never the same two pods twice: 3 points for a win, 1 for a loss. After 3 rounds the table is ranked by points, then wins, then power.</span></div>
 ${FEES.paidLive ? `<div class="kv"><span>Paid tiers: each pod's entry is split into 3 equal stakes, one per round, after the ${Math.round(FEES.split.treasury * 100)}% treasury share, so ${Math.round(FEES.split.stakes * 100)}% goes to winners. The winner of each fight takes both pods' stakes. A pod that sits out (no opponent) gets its full entry back. A second pod costs ${Math.round(FEES.extraPod * 100)}% more, a third ${Math.round(FEES.extraPod * 200)}% more, and so on. The escrow contract pays out after the hour of play; if it hasn't within 24 hours, every player can take their entry back.</span></div>` : '<div class="kv"><span>After launch, paid tiers split each pot: 75% prizes in $BRAWL, 10% burned, 15% treasury.</span></div>'}</section>
-<p class="muted" style="margin:0">${online ? 'Online: real players only. Round 1 pairs the stronger half of the pods with the weaker half; rounds 2 and 3 pair pods on similar points. Pods are paired in twos and never with your own pods, so if they can\'t all be paired, the last pod entered sits out.' : 'Offline: rivals are computer-run. Connect a wallet and sign in to play real players.'}</p>`;
+<p class="muted" style="margin:0">${online ? 'Online: real players only. Round 1 pairs the stronger half of the pods with the weaker half; rounds 2 and 3 pair pods on similar points. Pods are paired in twos and never with your own pods, so if they can\'t all be paired, ' + (FEES.paidLive ? 'on paid tiers the last pod entered sits out with a full refund, and ' : '') + 'on the free tier the extra pod meets a Brawl House pod instead.' : 'Offline: rivals are Brawl House pods. Connect a wallet and sign in to play real players.'}</p>`;
   },
 
   practice() {
@@ -472,12 +492,12 @@ ${FEES.paidLive ? `<div class="kv"><span>Paid tiers: each pod's entry is split i
     if (!vsPick) vsPick = bestPicks(vsSize);
     vsPick = vsPick.filter(k => S.fighters[k]);
     const sel = vsPick.map(k => S.fighters[k]).filter(Boolean), ready = sel.length === vsSize;
-    return `<section class="win" style="text-align:left;padding:18px 16px"><span class="tag">Practice</span><h1 style="font-size:40px;margin-top:6px">Fight the computer</h1><p>Free and just for fun. Pick who fights: any NFTs from your wallet, but never two copies of the same NFT.</p></section>
+    return `<section class="win" style="text-align:left;padding:18px 16px"><span class="tag">Practice</span><h1 style="font-size:40px;margin-top:6px">Fight the Brawl House</h1><p>Free and just for fun, against Brawl Fighters, the game's own NFTs. Pick who fights: any NFTs from your wallet, but never two copies of the same NFT.</p></section>
 <section class="card" style="display:flex;flex-direction:column;gap:10px">
   <div class="seg" role="group" aria-label="Fight size">${[1, 2, 3].map(n => `<button class="${vsSize === n ? 'on' : ''}" data-act="vs-size" data-n="${n}" ${all.length < n ? 'disabled' : ''}>${n}v${n}</button>`).join('')}</div>
   <div class="grid3">${Array.from({ length: vsSize }, (_, i) => sel[i] ? `<button class="mini" data-act="vs-pick" data-k="${esc(sel[i].key)}">${pic(sel[i])}<b>${esc(sel[i].name)}</b><span>Tap to remove</span></button>` : '<div class="empty">Pick below</div>').join('')}</div>
   <div class="kv"><span>Team power</span><b>${teamPower(sel)}</b></div>
-  <button class="btn y" data-act="quick" ${ready ? '' : 'disabled'}>${ready ? 'Fight the computer' : `Pick ${vsSize - sel.length} more`}</button>
+  <button class="btn y" data-act="quick" ${ready ? '' : 'disabled'}>${ready ? 'Fight the Brawl House' : `Pick ${vsSize - sel.length} more`}</button>
 </section>
 <section class="sec"><h2>Your NFTs</h2><div class="list">${all.map(withStats).sort((a, b) => b.s.power - a.s.power).map(({ f, s }) => { const on = vsPick.includes(f.key), cp = !on && copyIn(vsPick, f);
   return `<button class="item ${on ? 'on' : ''}" data-act="vs-pick" data-k="${esc(f.key)}" ${cp ? 'style="opacity:.45"' : ''}>${pic(f)}<span><span class="nm">${esc(f.name)}</span><br><span style="font-size:12px;font-weight:600">${esc(f.collection)}</span><br><span class="tag">${f.cls}</span> <span style="font-size:12px;font-weight:800">${on ? 'Picked' : cp ? 'Copy already picked' : 'Lv ' + f.level}</span></span><span class="pw">${s.power}</span></button>`; }).join('') || '<p class="muted">Register NFTs in Roster first.</p>'}</div></section>`;
@@ -805,13 +825,43 @@ function renderBattle() {
   const slot = document.getElementById('a3d-slot'); if (slot && live.arena) slot.replaceWith(live.arena.el);
 }
 
-async function quickFight() {
+// ---------- Brawl Fighters (house NFTs) ----------
+let houseSet = null, nftData = null, nftAt = 0; const nftStakes = {};
+function houseSample() {
+  if (!houseSet) { houseSet = []; Promise.all([7, 42, 69, 101, 222, 369].map(id => houseFighter(id, 1))).then(fs => { houseSet = fs.map(withStats); if (view === 'brawlnft' && !live) render(); }); }
+  return houseSet;
+}
+const word = n => BigInt(n).toString(16).padStart(64, '0');
+function nftInfo() {
+  const N = CONFIG.brawlNft; if (!chain.isAddr(N.address)) return null;
+  if (Date.now() - nftAt > 30e3) { nftAt = Date.now(); (async () => {
+    const big = h => BigInt(h || '0x0'), call = (to, d) => readRpc('eth_call', [{ to, data: d }, 'latest']);
+    const [mi, pr, op, st] = await Promise.all([call(N.address, '0x18160ddd'), call(N.address, '0xa035b1fe'), call(N.address, '0x99288dbb'), chain.isAddr(N.stakePool) ? call(N.stakePool, '0x6dabd330') : '0x0']);
+    nftData = { minted: Number(big(mi)), price: escrow.weiToPls(big(pr)), saleOpen: big(op) === 1n, streamed: Math.floor(escrow.weiToPls(big(st))) };
+    if (chain.isAddr(N.stakePool)) for (const f of fighters().filter(f => String(f.contract).toLowerCase() === N.address.toLowerCase()))
+      nftStakes[f.tokenId] = Math.floor(escrow.weiToPls(big(await call(N.stakePool, '0x24a66539' + word(f.tokenId)))));
+    if (view === 'brawlnft' && !live) render();
+  })().catch(() => {}); }
+  return nftData;
+}
+async function mintBrawl(n) {
+  const N = CONFIG.brawlNft, info = nftInfo();
+  if (!chain.isAddr(N.address) || !info?.saleOpen) return toast("The sale isn't open yet.");
+  if (!S.wallet) return toast('Connect a wallet first.');
+  if (info.minted + n > N.supply) return toast(`Only ${N.supply - info.minted} left.`);
+  try {
+    await sendTx('0xa0712d68' + word(n), escrow.plsToWei(info.price) * BigInt(n), `minting ${n} Brawl Fighter${n > 1 ? 's' : ''}`, N.address);
+    toast('Minted! Your new fighters show up in your roster after the next wallet scan.', 6000); nftAt = 0; render();
+  } catch (e) { toast(e.message || 'Mint cancelled.'); }
+}
+
+async function quickFight(mode) {
   const t = vsPicked(vsSize); if (!t || !canFight(t)) return toast(`Pick ${vsSize} NFT${vsSize > 1 ? 's' : ''} first.`);
   const seed = `practice:${S.wallet || 'guest'}:${Date.now()}`;
   const [opp] = await botTeams(seed, 1, teamPower(t), avgLevel(t), t.length);
   playBattle(t, opp, seed, res => {
     const won = res.winner === 'A';   // practice is just for fun: no XP (levels come from real fights)
-    S.last = { won, points: 0, xp: 0, rounds: res.rounds, opp: opp.player, title: 'Practice fight', mvp: mvpFor(res, won), levelUps: [] };
+    S.last = { won, points: 0, xp: 0, rounds: res.rounds, opp: opp.player, title: mode === 'house' ? `Versus ${t.length}v${t.length} · Brawl House` : 'Practice fight', mvp: mvpFor(res, won), levelUps: [], vs: mode === 'house' ? { paid: null, payout: 0 } : undefined };
     persist(); view = 'results'; render();
   });
 }
@@ -863,6 +913,7 @@ ${mine ? `<section class="card" style="display:flex;flex-direction:column;gap:8p
   <details><summary style="cursor:pointer;font-weight:800">Choose NFTs (${sel.length}/${vsSize})</summary><div class="list" style="margin-top:8px">${all.map(f => { const on = vsPick.includes(f.key), cp = !on && copyIn(vsPick, f), { s } = withStats(f);
     return `<button class="item ${on ? 'on' : ''}" data-act="vs-pick" data-k="${esc(f.key)}" ${cp ? 'style="opacity:.45"' : ''}>${pic(f)}<span><span class="nm">${esc(f.name)}</span><br><span class="tag">${f.cls}</span> <span style="font-size:12px;font-weight:800">${on ? 'Picked' : cp ? 'Copy already picked' : 'Lv ' + f.level}</span></span><span class="pw">${s.power}</span></button>`; }).join('') || '<p class="muted">Register NFTs in Roster first.</p>'}</div></details>
 </section>`}
+<section class="card dark house-card"><span><b style="font-size:18px">The Brawl House is always open</b><br><span class="muted">No one waiting? Fight Brawl Fighters now with the NFTs you picked. Free, just for fun.</span></span><button class="btn y" data-act="house" ${sel.length === vsSize && !mine ? '' : 'disabled'}>Fight ${vsSize}v${vsSize}</button></section>
 <section class="sec"><h2>Open entries from players</h2>
 <div class="list">${vsOn.board.map(e => `<div class="item" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="nm">Player</span> <span class="tag">${e.size}v${e.size}</span><br><span style="font-size:12px;font-weight:800">${stakeName(e.stake)} · power ${fmt(e.power)}</span></span>
 <button class="btn" style="min-height:40px;font-size:14px" data-act="vso-take" data-id="${esc(e.id)}" ${all.length < e.size || (e.stake !== 'free' && !canPay(tierOf(e.stake))) ? 'disabled' : ''}>Fight</button></div>`).join('') || '<p class="card dark" style="margin:0">No players waiting right now. Post an entry: when someone takes it, the fight runs even if you\'ve left.</p>'}</div>
@@ -1067,9 +1118,9 @@ async function payProvider() {
 const ESCROW_ERRORS = { '0xb8d36c1b': 'Entries for this tournament are closed.', '0x49986e73': 'The entry price changed (each extra pod costs 10% more). Refresh and try again.', '0x21a9b143': 'That tier is not open.',
   '0x5fb01790': "That isn't a tournament start time.", '0xac0292f0': 'That entry was already paid.', '0x969bf728': 'Nothing to claim or refund there.',
   '0x560ff900': 'That pot has already been paid out.', '0x085de625': 'Too early: refunds open 24 hours after the tournament starts.' };
-async function sendTx(data, valueWei, what) {
+async function sendTx(data, valueWei, what, to = FEES.escrow.address) {
   const prov = await payProvider();
-  const call = { from: S.wallet, to: FEES.escrow.address, value: hex(valueWei), data };
+  const call = { from: S.wallet, to, value: hex(valueWei), data };
   // Dry run first: catches a refusal before the wallet opens, and sets gas for wallets that don't estimate it.
   let gas;
   try { gas = await readRpc('eth_estimateGas', [call]); }
@@ -1392,6 +1443,8 @@ document.addEventListener('click', async e => {
     persist(); render();
   }
   else if (a === 'quick') quickFight();
+  else if (a === 'house') quickFight('house');
+  else if (a === 'nft-mint') mintBrawl(Number(b.dataset.n) || 1);
   else if (a === 'tour-enter') enterTourney(b.dataset.p);
   else if (a === 'tour-enter-all') { const tn = tourneyAt(), done = new Set((cloud.signedIn() ? (tourOn.entries[tn.start] || []).map(e => e.pod_id) : (S.tour[tn.id]?.entries || []).map(e => e.podId))); (async () => { if (!(await quoteOk())) return; for (const p of pods().filter(p => p.f.length === POD && !done.has(p.id))) { if (!canPay(tierOf(S.tier))) break; await enterTourney(p.id, true); } })(); }
   else if (a === 'price') { refreshPrice(true).then(render); }

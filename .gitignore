@@ -5,3 +5,5 @@ Thumbs.db
 .env
 .env.*
 .wrangler/
+node_modules
+launched.json
