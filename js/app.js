@@ -1184,20 +1184,29 @@ function podsCard(tn, entered) {
     if (entered.has(p.id)) return '';
     return `<button class="btn" data-act="tour-enter" data-p="${esc(p.id)}" ${p.f.length !== POD || !canPay(tier) ? 'disabled' : ''}>${FEES.paidLive ? `Enter ${tier.name} · ${tier.pls ? P(podPrice(tier, myPaidPods(tn, tier))) : 'Free'}` : 'Enter tournament · Free'}</button>`;
   };
-  const row = p => `<div class="card" style="display:flex;flex-direction:column;gap:8px;padding:12px">
-  <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:18px">${esc(p.name)}</b><span style="font-weight:800">power ${teamPower(p.f)}</span></div>
-  <div class="grid3">${[0, 1, 2].map(i => p.f[i] ? `<div class="mini" style="pointer-events:none">${pic(p.f[i])}<b>${esc(p.f[i].name)}</b><span>${esc(p.f[i].collection)} · ${p.f[i].cls}</span></div>` : '<div class="empty">Empty</div>').join('')}</div>
-  ${enterBtn(p)}
-  <div class="row"><button class="chip" data-act="pod-edit" data-p="${esc(p.id)}">Edit</button><button class="chip" data-act="pod-del" data-p="${esc(p.id)}">Delete</button></div>
-  ${p.f.length === POD ? '' : `<p class="muted" style="margin:0">Needs ${POD} NFTs to enter.</p>`}
-</div>`;
+  // Each pod is drawn as a glass capsule with one tube per NFT, the tube's liquid in the fighter's class colour.
+  const TUBE = { Warrior: '#00def9', Mage: '#ac0ded', Assassin: '#f40b74', Tank: '#4736f8' };
+  const tube = (f, i) => f
+    ? `<div class="tube" style="--c:${TUBE[f.cls] || '#00def9'};--d:${i * .7}s"><div class="glass"><div class="liquid"></div><i class="bub"></i><i class="bub b2"></i><i class="bub b3"></i><div class="spec">${pic(f)}</div></div><span class="tn" title="${esc(f.name)} · ${esc(f.collection)} · ${f.cls}">${esc(f.name)}</span><span class="tc">${f.cls}</span></div>`
+    : `<div class="tube none"><div class="glass"><div class="liquid"></div><div class="spec"><span>Empty</span></div></div><span class="tn">Empty</span><span class="tc">&nbsp;</span></div>`;
+  const status = p => open && entered.has(p.id) ? `<span class="pod-st on">✓ Entered · ${esc(entered.get(p.id))}</span>`
+    : open ? '' : `<span class="pod-st">${opens}</span>`;
+  const row = p => `<article class="pod${open && entered.has(p.id) ? ' in' : ''}">
+  <div class="pod-top"><b>${esc(p.name)}</b><span class="pod-pw">⚡ ${teamPower(p.f)}</span></div>
+  <div class="pod-tubes">${[0, 1, 2].map(i => tube(p.f[i], i)).join('')}</div>
+  <div class="pod-base">
+    ${status(p)}${open && !entered.has(p.id) ? enterBtn(p) : ''}
+    ${p.f.length === POD ? '' : `<span class="pod-st warn">Needs ${POD} NFTs to enter</span>`}
+    <div class="pod-act"><button class="chip" data-act="pod-edit" data-p="${esc(p.id)}">Edit</button><button class="chip" data-act="pod-del" data-p="${esc(p.id)}">Delete</button></div>
+  </div>
+</article>`;
   const banner = open
     ? `<div class="card dark" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span><span class="pulse-dot"></span><b>${fmt(fld.total)} pod${fld.total === 1 ? '' : 's'} entered</b> by players so far<br><span class="muted">${entered.size} of them yours · entries close in <span class="cd" data-to="${tn.entryEnds}">${left(tn.entryEnds)}</span></span></span></div>`
     : `<div class="card dark"><b>${fmt(fld.total)} pod${fld.total === 1 ? '' : 's'}</b> from players are in the ${clock(tn.start)} tournament${tn.phase === 'play' ? ' (playing now)' : ' (finished)'}.<br><span class="muted">Next tournament: ${opens}</span></div>`;
   return `<section class="sec"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><h2>Your pods (${list.length}/${maxPods()})</h2>${canNew && list.length ? '<button class="btn-pod" data-act="pod-new"><span class="plus">+</span>New pod</button>' : ''}</div>
 ${banner}
 ${open && ready.length > 1 && !tier.pls ? `<button class="btn y" style="width:100%" data-act="tour-enter-all">Enter all ${ready.length} pods · Free</button>` : ''}
-${list.length ? `<div class="list" style="gap:12px">${list.map(row).join('')}</div>` : (canNew ? `<button class="btn-pod big" data-act="pod-new"><span class="plus">+</span><span>Build a pod<small>Pick ${POD} NFT fighters, then enter the tournament</small></span></button>` : `<p class="card" style="margin:0">${fighters().length >= POD ? `Build a pod of ${POD} NFTs, then enter it.` : `You need at least ${POD} NFT fighters to build a pod. Register more in Roster.`}</p>`)}
+${list.length ? `<div class="pods">${list.map(row).join('')}</div>` : (canNew ? `<button class="btn-pod big" data-act="pod-new"><span class="plus">+</span><span>Build a pod<small>Pick ${POD} NFT fighters, then enter the tournament</small></span></button>` : `<p class="card" style="margin:0">${fighters().length >= POD ? `Build a pod of ${POD} NFTs, then enter it.` : `You need at least ${POD} NFT fighters to build a pod. Register more in Roster.`}</p>`)}
 <p class="muted" style="margin:0">Enter each pod yourself while entries are open (the first hour of each 3-hour cycle). Every pod is matched with other players' pods when entries close${FEES.paidLive ? "; a pod that can't be matched is refunded" : ''}.</p></section>`;
 }
 
