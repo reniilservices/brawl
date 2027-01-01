@@ -120,22 +120,33 @@ const canFight = list => list.length > 0; // every fighter is an NFT, so one is 
 // ---------- entry fees and prizes: PLS, held by the BrawlEscrow contract ----------
 const FEES = CONFIG.fees;
 const P = n => fmt(Math.round(n)) + ' PLS';
-const tierOf = id => FEES.tiers.find(t => t.id === id) || FEES.tiers[0];
-const priceOf = t => !t.pls ? 'Free' : P(t.pls);
-const canPay = () => true;               // the player's wallet checks the PLS balance when paying
-const paidLabel = paid => paid?.amt ? P(paid.amt) : '';
-// Each pod's base price: 90% is its 3 fight stakes (one per round), 10% goes to the treasury.
-const stakeOf = t => t.pls * FEES.split.stakes / FEES.rounds;
+const tierOf = id => FEES.tiers.find(t => t.id === id) || FEES.allTiers.find(t => t.id === id) || FEES.tiers[0];
+// Tiers are paid in PLS (1-3) or $BRAWL (4-6). $BRAWL burns 1% on transfer, so pots hold 99% of the price.
+const isB = t => t?.cur === 'BRAWL';
+const amtOf = t => isB(t) ? t.brawl : (t?.pls || 0);
+const money = (n, cur) => fmt(Math.round(n)) + (cur === 'BRAWL' ? ' BRAWL' : ' PLS');
+const kMoney = (n, cur) => (n >= 1e6 ? +(n / 1e6).toFixed(1) + 'M' : fmt(n / 1000) + 'K') + (cur === 'BRAWL' ? ' BRAWL' : ' PLS');
+const priceOf = t => !amtOf(t) ? 'Free' : money(amtOf(t), t.cur);
+const canPay = () => true;               // the player's wallet checks the balance when paying
+const paidLabel = paid => paid?.amt ? money(paid.amt, paid.cur) : '';
+const payCur = () => FEES.brawlLive && S.payCur === 'BRAWL' ? 'BRAWL' : 'PLS';
+const shownTiers = () => FEES.tiers.filter(t => !amtOf(t) || t.cur === payCur());
+const curTier = () => shownTiers().find(t => t.id === S.tier) || shownTiers()[0] || FEES.tiers[0];
+// Each pod's base (as the escrow holds it): 90% is its 3 fight stakes (one per round), 10% goes to the treasury.
+const stakeOf = t => amtOf(t) * (isB(t) ? 0.99 : 1) * FEES.split.stakes / FEES.rounds;
+// Versus: the winner takes 90% of both stakes.
+const vsWin = t => amtOf(t) * (isB(t) ? 0.99 : 1) * 2 * (1 - FEES.vsCut);
 // A player's k-th extra pod (k = pods they already entered in this tournament and tier) costs 10% more each.
-const podPrice = (t, k) => Math.round(t.pls * (1 + FEES.extraPod * k));
+const podPrice = (t, k) => Math.round(amtOf(t) * (1 + FEES.extraPod * k));
 const myPaidPods = (tn, t) => (tourOn.entries[tn.start] || []).filter(e => e.tier === t.id && e.paid).length + pendingAll().filter(x => x.start === tn.start && x.tier === t.id).length;
 const tourPrize = () => 0;   // old place-based prizes (replaced by per-fight winnings)
 // Old offline-mode helpers (offline tournaments and Versus are gone): they no longer move any balance.
 const px = { at: 0, rate: 1 }; const isLive = () => false; const refreshPrice = async () => px; const quoteOk = async () => true;
 const fullBrawl = () => 0; const brawlPrice = () => 0; const pay = () => null; const refund = () => {}; const settlePot = () => 0;
 function payToggle() {
-  if (!FEES.paidLive) return `<p class="muted" style="margin:0">Free entry for now. No prizes yet: you play for XP, levels and Collection Cup wins.</p>`;
-  return `<p class="muted" style="margin:0">Paid entries go from your wallet straight into the Brawl escrow contract on PulseChain. Prizes are paid from it in PLS; claim them here.</p>`;
+  if (!FEES.paidLive) return `<p class="muted" style="margin:0">Free preview for now: no prizes yet, you play for XP, levels and Collection Cup wins. When paid play opens, Versus and tournaments are paid in PLS or $BRAWL. Practice stays free.</p>`;
+  return `${FEES.brawlLive ? `<div class="seg" role="group" aria-label="Pay with">${['PLS', 'BRAWL'].map(c => `<button class="${payCur() === c ? 'on' : ''}" data-act="pay-cur" data-c="${c}">Pay in ${c === 'BRAWL' ? '$BRAWL' : 'PLS'}</button>`).join('')}</div>` : ''}
+<p class="muted" style="margin:0">Entries go from your wallet straight into the Brawl escrow contract on PulseChain, and prizes are paid from it in the same currency: claim them here.${payCur() === 'BRAWL' ? ' $BRAWL burns 1% on every transfer, so pots hold 99% of what is paid and each payout burns 1% again.' : ''}</p>`;
 }
 function burnCard() {
   if (!FEES.paidLive) return '';
@@ -407,7 +418,7 @@ ${ok ? '' : `<p class="card dark" style="margin:0;font-weight:800">Every fight n
   <div class="grid2">
     <button class="mode" data-act="go" data-v="practice" ${ok ? '' : 'disabled'}><span class="big">Practice</span><small>Against the Brawl House</small><b>Free · just for fun</b></button>
     <button class="mode" data-act="go" data-v="versus"><span class="big">Versus</span><small>1v1 · 2v2 · 3v3</small><b>${S.vs.open ? 'Waiting…' : 'Find a rival'}</b></button>
-    <button class="mode" data-act="go" data-v="tour"><span class="big">Tourney</span><small>Every 3 hours</small><b>${FEES.paidLive ? 'From ' + P(FEES.tiers[0].pls) : 'Free entry'}</b></button>
+    <button class="mode" data-act="go" data-v="tour"><span class="big">Tourney</span><small>Every 3 hours</small><b>${FEES.paidLive ? 'From ' + priceOf(FEES.tiers[0]) : 'Free preview'}</b></button>
     <button class="mode" data-act="go" data-v="cup"><span class="big">Cup</span><small>Collection leaderboard</small><b>${FEES.paidLive ? 'Weekly prize' : 'Weekly ranking'}</b></button>
   </div>
 </section>
@@ -496,7 +507,7 @@ ${r.levelUps?.length ? `<p class="card" style="margin:0;font-weight:800">Level u
     if (online) tourOnlineLoad(tn);
     const mine = online ? (tourOn.entries[tn.start] || []).map(e => ({ ...e, podId: e.pod_id, podName: e.pod_name, online: true })) : ((S.tour[tn.id]?.entries) || []);
     const entered = new Map(mine.filter(e => e.podId).map(e => [e.podId, tierOf(e.tier).name]));
-    const tier = tierOf(S.tier), rc = realCounts(tn), nT = rc[tier.id] || 0, fldT = { total: nT, players: realPlayers(tn)[tier.id] || 0 };
+    const tier = curTier(), rc = realCounts(tn), nT = rc[tier.id] || 0, fldT = { total: nT, players: realPlayers(tn)[tier.id] || 0 };
     const head = tn.phase === 'entry' ? ['Entries open', 'Entries close in', tn.entryEnds]
       : tn.phase === 'play' ? [`Round ${tn.roundsOpen} of 3`, tn.roundsOpen < 3 ? `Round ${tn.roundsOpen + 1} in` : 'Results in', tn.roundsOpen < 3 ? tn.roundAt(tn.roundsOpen) : tn.playEnds]
       : ['Finished', 'Next tournament opens in', tn.nextStart];
@@ -507,14 +518,14 @@ ${r.levelUps?.length ? `<p class="card" style="margin:0;font-weight:800">Level u
   <p>${head[1]} <span class="cd" data-to="${head[2]}">${left(head[2])}</span></p>
 </section>
 <section class="card" style="display:flex;flex-direction:column;gap:8px">
-  ${FEES.paidLive ? `<div class="seg" role="group" aria-label="Tier">${FEES.tiers.map(t => `<button class="${t.id === tier.id ? 'on' : ''}" data-act="tier" data-t="${t.id}">${t.name}<br><span style="font-weight:600;font-size:12px">${t.pls ? fmt(t.pls / 1000) + 'K PLS' : 'No prizes'}</span></button>`).join('')}</div>
+  ${FEES.paidLive ? `<div class="seg" role="group" aria-label="Tier">${shownTiers().map(t => `<button class="${t.id === tier.id ? 'on' : ''}" data-act="tier" data-t="${t.id}">${t.name}<br><span style="font-weight:600;font-size:12px">${amtOf(t) ? kMoney(amtOf(t), t.cur) : 'No prizes'}</span></button>`).join('')}</div>
   ${payToggle()}
-  <p class="muted" style="margin:0">${tier.pls ? `${tier.name}: <b>${P(tier.pls)}</b> a pod (+${Math.round(FEES.extraPod * 100)}% for each extra pod). Every fight is its own pot: beat another player's pod and you take <b>${P(stakeOf(tier) * 2)}</b>. Every fight is against another player's pod. If a pod can't be paired (an odd number of pods, or one wallet holding most of them), the last pod entered sits out and gets its full entry back.` : 'Free entry: no prizes, just XP, levels and Collection Cup wins.'}</p>` : `<p style="margin:0"><b>Free entry</b> for now. Every pod plays in one table, 3 rounds, against other players' pods on similar points. If the pods can't all be paired, the last pod entered sits out that tournament. No prizes yet: you play for XP, levels and Collection Cup wins.</p>`}
+  <p class="muted" style="margin:0">${amtOf(tier) ? `${tier.name}: <b>${priceOf(tier)}</b> a pod (+${Math.round(FEES.extraPod * 100)}% for each extra pod). Every fight is its own pot: beat another player's pod and you take <b>${money(stakeOf(tier) * 2, tier.cur)}</b>. Every fight is against another player's pod. If a pod can't be paired (an odd number of pods, or one wallet holding most of them), the last pod entered sits out and gets its full entry back.` : 'Free entry: no prizes, just XP, levels and Collection Cup wins.'}</p>` : `<p style="margin:0"><b>Free entry</b> for now. Every pod plays in one table, 3 rounds, against other players' pods on similar points. If the pods can't all be paired, the last pod entered sits out that tournament. No prizes yet: you play for XP, levels and Collection Cup wins.</p>`}
 </section>
 <div class="grid3">
   <div class="card"><div class="big" style="font-size:26px">${fmt(fldT.total)}</div><b style="font-size:12px">${FEES.paidLive ? tier.name + ' pods' : 'Pods'}${tn.phase === 'entry' ? ' so far' : ''}</b></div>
   <div class="card"><div class="big" style="font-size:26px">${fmt(fldT.players)}</div><b style="font-size:12px">Player${fldT.players === 1 ? '' : 's'}</b></div>
-  ${FEES.paidLive && tier.pls ? `<div class="card"><div class="big" style="font-size:22px">${fmt(stakeOf(tier) * 2)}</div><b style="font-size:12px">PLS per fight won</b></div>` : `<div class="card"><div class="big" style="font-size:26px">3</div><b style="font-size:12px">Rounds each</b></div>`}
+  ${FEES.paidLive && amtOf(tier) ? `<div class="card"><div class="big" style="font-size:22px">${fmt(Math.round(stakeOf(tier) * 2))}</div><b style="font-size:12px">${isB(tier) ? 'BRAWL' : 'PLS'} per fight won</b></div>` : `<div class="card"><div class="big" style="font-size:26px">3</div><b style="font-size:12px">Rounds each</b></div>`}
 </div>
 ${online ? podsCard(tn, entered) : signInCard('Tournaments')}
 ${online ? claimCard(tn) : ''}
@@ -552,36 +563,7 @@ ${FEES.paidLive ? `<div class="kv"><span>Paid tiers: each pod's entry is split i
   versus() {
     if (cloud.signedIn()) return versusOnline();
     return `<section class="win" style="text-align:left;padding:18px 16px"><span class="tag">Versus</span><h1 style="font-size:40px;margin-top:6px">Find a rival</h1><p>1v1, 2v2 or 3v3 against real players.</p></section>${signInCard('Versus fights')}`;
-    const open = S.vs.open, all = fighters();
-    if (!vsPick) vsPick = bestPicks(vsSize);
-    const sel = vsPick.map(k => S.fighters[k]).filter(Boolean), board = vsBoard();
-    const myAvg = all.length ? Math.round(all.reduce((a, f) => a + withStats(f).s.power, 0) / all.length) : 300;
-    return `<section class="win" style="text-align:left;padding:18px 16px"><span class="tag">Versus</span>
-  <h1 style="font-size:40px;margin-top:6px">${open ? 'Waiting for a rival' : 'Find a rival'}</h1>
-  <p>Post an entry and wait for another player to match it, or take an entry that's already open.</p></section>
-${open ? `<section class="card" style="display:flex;flex-direction:column;gap:8px">
-  <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:20px">${open.size}v${open.size}</b><span class="chip dark">${open.paid ? tierOf(open.stake).name + ' · ' + paidLabel(open.paid) : 'Free'}</span></div>
-  <div class="grid3">${open.snap.map(m => `<div class="mini" style="pointer-events:none">${pic(m.f)}<b>${esc(m.f.name)}</b></div>`).join('')}</div>
-  <p style="margin:0;font-weight:800"><span class="pulse-dot"></span> Looking for a ${open.size}v${open.size} rival near power ${fmt(open.power)}… <span class="cd-up" data-from="${open.postedAt}">${upFor(open.postedAt)}</span></p>
-  <button class="btn alt" data-act="vs-cancel">Cancel entry${open.paid ? ' · refund ' + paidLabel(open.paid) : ''}</button></section>`
-  : `<section class="card" style="display:flex;flex-direction:column;gap:10px">
-  <h2 style="font-size:22px">Post an entry</h2>
-  <div class="seg" role="group" aria-label="Fight size">${[1, 2, 3].map(n => `<button class="${vsSize === n ? 'on' : ''}" data-act="vs-size" data-n="${n}" ${all.length < n ? 'disabled' : ''}>${n}v${n}</button>`).join('')}</div>
-  <div class="seg" role="group" aria-label="Stake" ${CONFIG.versus.stakes.length < 2 ? 'hidden' : ''}>${CONFIG.versus.stakes.map(st => `<button class="${vsStake === st ? 'on' : ''}" data-act="vs-stake" data-n="${st}">${st === 'free' ? 'Free' : tierOf(st).name + '<br><span style="font-weight:600;font-size:12px">' + priceOf(tierOf(st)) + '</span>'}</button>`).join('')}</div>
-  ${payToggle()}
-  <div class="grid3">${Array.from({ length: vsSize }, (_, i) => sel[i] ? `<button class="mini" data-act="vs-pick" data-k="${esc(sel[i].key)}">${pic(sel[i])}<b>${esc(sel[i].name)}</b><span>Tap to remove</span></button>` : '<div class="empty">Pick below</div>').join('')}</div>
-  <button class="btn" data-act="vs-post" ${sel.length !== vsSize || (vsStake !== 'free' && !canPay(tierOf(vsStake))) ? 'disabled' : ''}>Post ${vsSize}v${vsSize} entry${vsStake !== 'free' ? ' · ' + priceOf(tierOf(vsStake)) : ''}</button>
-  ${vsStake !== 'free' ? `<p class="muted" style="margin:0">Winner takes ${B(Math.round(fullBrawl(tierOf(vsStake)) * 2 * FEES.split.prizes))}. ${Math.round(FEES.split.burn * 100)}% of the pot is burned, ${Math.round(FEES.split.treasury * 100)}% goes to the treasury.</p>` : ''}
-  <details><summary style="cursor:pointer;font-weight:800">Choose NFTs (${sel.length}/${vsSize})</summary><div class="list" style="margin-top:8px">${all.map(f => { const on = vsPick.includes(f.key), cp = !on && copyIn(vsPick, f), { s } = withStats(f);
-    return `<button class="item ${on ? 'on' : ''}" data-act="vs-pick" data-k="${esc(f.key)}" ${cp ? 'style="opacity:.45"' : ''}>${pic(f)}<span><span class="nm">${esc(f.name)}</span><br><span class="tag">${f.cls}</span> <span style="font-size:12px;font-weight:800">${on ? 'Picked' : cp ? 'Copy already picked' : 'Lv ' + f.level}</span></span><span class="pw">${s.power}</span></button>`; }).join('') || '<p class="muted">Register NFTs in Roster first.</p>'}</div></details>
-</section>`}
-<section class="sec"><h2>Open entries</h2>
-<div class="list">${board.map(e => `<div class="item" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="nm">${esc(e.player)}</span> <span class="tag">${e.size}v${e.size}</span><br><span style="font-size:12px;font-weight:800">${e.stake === 'free' ? 'Free' : tierOf(e.stake).name + ' · ' + priceOf(tierOf(e.stake))} · power ${fmt(Math.round(e.k * myAvg * e.size))}</span></span>
-<button class="btn" style="min-height:40px;font-size:14px" data-act="vs-take" data-id="${esc(e.id)}" ${open || all.length < e.size || (e.stake !== 'free' && !canPay(tierOf(e.stake))) ? 'disabled' : ''}>Fight</button></div>`).join('') || '<p class="muted" style="margin:0">No open entries right now. Post one and wait for a rival.</p>'}</div>
-<p class="muted" style="margin:0">Taking an entry uses the NFTs you picked above (the same number as the entry). Rivals are computer-run until online play launches.</p></section>
-${burnCard()}`;
   },
-
   pod() {
     if (!podEdit) { view = 'tour'; return VIEWS.tour(); }
     const sel = podEdit.keys.map(k => S.fighters[k]).filter(Boolean), name = S.pods.find(p => p.id === podEdit.id)?.name || podName();
@@ -1021,7 +1003,7 @@ function vsOnlineLoad(force) {
     const done = list.find(e => e.status === 'matched' && e.match_id && !vsOn.seen.has(e.id) && !(S.vsSeen || []).includes(e.id));
     const ch = (open?.id || null) !== (vsOn.mine?.id || null); vsOn.mine = open;
     if (done && !live) { vsOn.seen.add(done.id); S.vsSeen = [...(S.vsSeen || []).slice(-30), done.id]; persist();
-      cloud.match(done.match_id).then(m => { const won = m.winner === 'A', pot = done.paid ? Math.round(fullBrawl(tierOf(done.stake)) * 2 * FEES.split.prizes) : 0;
+      cloud.match(done.match_id).then(m => { const won = m.winner === 'A', pot = done.paid ? Math.round(vsWin(tierOf(done.stake))) : 0;
         toast('A rival took your Versus entry. Watch the fight!'); replay(m, 'A', `Versus ${done.size}v${done.size}`, { vs: { paid: done.paid, payout: won ? pot : 0 } }); }).catch(() => {}); }
     else if (ch && view === 'versus' && !live) render();
   }).catch(() => {}); }
@@ -1044,28 +1026,70 @@ ${mine ? `<section class="card" style="display:flex;flex-direction:column;gap:8p
   : `<section class="card" style="display:flex;flex-direction:column;gap:10px">
   <h2 style="font-size:22px">Post an entry</h2>
   <div class="seg" role="group" aria-label="Fight size">${[1, 2, 3].map(n => `<button class="${vsSize === n ? 'on' : ''}" data-act="vs-size" data-n="${n}" ${all.length < n ? 'disabled' : ''}>${n}v${n}</button>`).join('')}</div>
-  <div class="seg" role="group" aria-label="Stake" ${CONFIG.versus.stakes.length < 2 ? 'hidden' : ''}>${CONFIG.versus.stakes.map(st => `<button class="${vsStake === st ? 'on' : ''}" data-act="vs-stake" data-n="${st}">${st === 'free' ? 'Free' : tierOf(st).name + '<br><span style="font-weight:600;font-size:12px">' + priceOf(tierOf(st)) + '</span>'}</button>`).join('')}</div>
   ${payToggle()}
+  <div class="seg" role="group" aria-label="Stake" ${vsStakes().length < 2 ? 'hidden' : ''}>${vsStakes().map(st => `<button class="${vsStakeNow() === st ? 'on' : ''}" data-act="vs-stake" data-n="${st}">${st === 'free' ? 'Free' : tierOf(st).name + '<br><span style="font-weight:600;font-size:12px">' + priceOf(tierOf(st)) + '</span>'}</button>`).join('')}</div>
+  ${vsStakeNow() !== 'free' ? `<p class="muted" style="margin:0">Each side stakes ${priceOf(tierOf(vsStakeNow()))}. Winner takes <b>${money(vsWin(tierOf(vsStakeNow())), tierOf(vsStakeNow()).cur)}</b> (90% of both stakes); 10% goes to the treasury. Cancel any time before someone takes it for a full refund.</p>` : ''}
   <div class="grid3">${Array.from({ length: vsSize }, (_, i) => sel[i] ? `<button class="mini" data-act="vs-pick" data-k="${esc(sel[i].key)}">${pic(sel[i])}<b>${esc(sel[i].name)}</b><span>Tap to remove</span></button>` : '<div class="empty">Pick below</div>').join('')}</div>
-  <button class="btn" data-act="vso-post" ${sel.length !== vsSize || (vsStake !== 'free' && !canPay(tierOf(vsStake))) ? 'disabled' : ''}>Post ${vsSize}v${vsSize} entry${vsStake !== 'free' ? ' · ' + priceOf(tierOf(vsStake)) : ''}</button>
+  <button class="btn" data-act="vso-post" ${sel.length !== vsSize ? 'disabled' : ''}>Post ${vsSize}v${vsSize} entry${vsStakeNow() !== 'free' ? ' · ' + priceOf(tierOf(vsStakeNow())) : ''}</button>
   <details><summary style="cursor:pointer;font-weight:800">Choose NFTs (${sel.length}/${vsSize})</summary><div class="list" style="margin-top:8px">${all.map(f => { const on = vsPick.includes(f.key), cp = !on && copyIn(vsPick, f), { s } = withStats(f);
     return `<button class="item ${on ? 'on' : ''}" data-act="vs-pick" data-k="${esc(f.key)}" ${cp ? 'style="opacity:.45"' : ''}>${pic(f)}<span><span class="nm">${esc(f.name)}</span><br><span class="tag">${f.cls}</span> <span style="font-size:12px;font-weight:800">${on ? 'Picked' : cp ? 'Copy already picked' : 'Lv ' + f.level}</span></span><span class="pw">${s.power}</span></button>`; }).join('') || '<p class="muted">Register NFTs in Roster first.</p>'}</div></details>
 </section>`}
-<section class="card dark house-card"><span><b style="font-size:18px">The Brawl House is always open</b><br><span class="muted">No one waiting? Fight Brawl Fighters now with the NFTs you picked. Free, just for fun.</span></span><button class="btn y" data-act="house" ${sel.length === vsSize && !mine ? '' : 'disabled'}>Fight ${vsSize}v${vsSize}</button></section>
+${S.vsPending ? `<section class="card dark" style="display:flex;flex-direction:column;gap:8px"><b>You paid a Versus stake that isn't recorded yet.</b><span class="muted">Your stake is safe in the escrow. Tap to record it${S.vsPending.kind === 'open' ? ', or cancel it in your wallet for a full refund' : ''}.</span><button class="btn y" data-act="vso-retry">Record my ${S.vsPending.kind === 'open' ? 'entry' : 'fight'}</button>${S.vsPending.kind === 'open' ? '<button class="btn alt" data-act="vso-abandon">Cancel it and get my stake back</button>' : ''}</section>` : ''}
+${claimCard({ start: 0, phase: 'none' })}
+<section class="card dark house-card"><span><b style="font-size:18px">Practice: the Brawl House is always open</b><br><span class="muted">No one waiting? Fight Brawl Fighters now with the NFTs you picked. Always free, just for fun, no prizes.</span></span><button class="btn y" data-act="house" ${sel.length === vsSize && !mine ? '' : 'disabled'}>Fight ${vsSize}v${vsSize}</button></section>
 <section class="sec"><h2>Open entries from players</h2>
 <div class="list">${vsOn.board.map(e => `<div class="item" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="nm">Player</span> <span class="tag">${e.size}v${e.size}</span><br><span style="font-size:12px;font-weight:800">${stakeName(e.stake)} · power ${fmt(e.power)}</span></span>
-<button class="btn" style="min-height:40px;font-size:14px" data-act="vso-take" data-id="${esc(e.id)}" ${all.length < e.size || (e.stake !== 'free' && !canPay(tierOf(e.stake))) ? 'disabled' : ''}>Fight</button></div>`).join('') || '<p class="card dark" style="margin:0">No players waiting right now. Post an entry: when someone takes it, the fight runs even if you\'ve left.</p>'}</div>
+<button class="btn" style="min-height:40px;font-size:14px" data-act="vso-take" data-id="${esc(e.id)}" ${all.length < e.size ? 'disabled' : ''}>${e.stake === 'free' ? 'Fight' : 'Fight · ' + priceOf(tierOf(e.stake))}</button></div>`).join('') || '<p class="card dark" style="margin:0">No players waiting right now. Post an entry: when someone takes it, the fight runs even if you\'ve left.</p>'}</div>
 <p class="muted" style="margin:0">Taking an entry uses the NFTs you picked above. The fight is decided on the server, then played back here.</p></section>
 ${burnCard()}`;
 }
+// Versus stakes: free in the preview; once paid play is live, the tier prices in the chosen currency.
+const vsStakes = () => CONFIG.versus.stakes.filter(st => st === 'free' || tierOf(st).cur === payCur());
+const vsStakeNow = () => vsStakes().includes(vsStake) ? vsStake : vsStakes()[0];
+// Pays a Versus stake (open or join) into the escrow in the tier's currency.
+const payVs = (t, data) => isB(t) ? payToken(escrow.plsToWei(amtOf(t)), data, `the ${priceOf(t)} stake`) : sendTx(data, escrow.plsToWei(amtOf(t)), `the ${priceOf(t)} stake`);
+async function vsoRecord(pend) {
+  const r = pend.kind === 'open'
+    ? await cloud.fn('vs_post', { size: pend.size, stake: pend.stake, keys: pend.keys, tx: pend.tx, ref: pend.ref })
+    : await cloud.fn('vs_take', { id: pend.id, keys: pend.keys, tx: pend.tx });
+  S.vsPending = null; persist();
+  return r;
+}
 async function vsoPost() {
   const list = vsPicked(vsSize); if (!list) return toast(`Pick ${vsSize} NFT${vsSize > 1 ? 's' : ''} first.`);
-  try { const r = await cloud.fn('vs_post', { size: vsSize, stake: vsStake, keys: list.map(f => f.key), cur: S.payWith }); vsOn.mine = r.entry; toast('Entry posted. Waiting for a real player.'); onlineRefresh(); }
-  catch (e) { toast(e.message); }
+  const stake = vsStakeNow(), t = stake === 'free' ? null : tierOf(stake);
+  try {
+    if (!t) { const r = await cloud.fn('vs_post', { size: vsSize, stake, keys: list.map(f => f.key) }); vsOn.mine = r.entry; }
+    else {
+      if (S.vsPending) return toast('Record or cancel your earlier paid stake first.');
+      const ref = escrow.newRef(), tx = await payVs(t, escrow.vsOpenData(ref, t.chainTier));
+      S.vsPending = { kind: 'open', tx, ref, size: vsSize, stake, keys: list.map(f => f.key) }; persist();
+      try { vsOn.mine = (await vsoRecord(S.vsPending)).entry; }
+      catch (e) { throw new Error(`Paid, but not recorded yet (${e.message}). Tap "Record my entry" to try again.`); }
+    }
+    toast('Entry posted. Waiting for a real player.'); onlineRefresh();
+  } catch (e) { toast(e.message); }
   render();
 }
 async function vsoCancel(id) {
-  try { await cloud.fn('vs_cancel', { id }); vsOn.mine = null; toast('Entry cancelled and refunded.'); onlineRefresh(); } catch (e) { toast(e.message); }
+  const mine = vsOn.mine;
+  try {
+    if (mine?.paid?.ref) await sendTx(escrow.vsCancelData(mine.paid.ref), 0n, 'cancelling your offer');   // the escrow refunds the stake
+    await cloud.fn('vs_cancel', { id }); vsOn.mine = null;
+    toast(mine?.paid ? 'Cancelled. Your stake is back in the escrow: claim it below.' : 'Entry cancelled.'); claimState.at = 0; onlineRefresh();
+  } catch (e) { toast(e.message); }
+  render();
+}
+async function vsoRetry() {
+  const p = S.vsPending; if (!p) return;
+  try { const r = await vsoRecord(p); if (p.kind === 'open') { vsOn.mine = r.entry; toast('Entry recorded. Waiting for a real player.'); } else { vsOn.boardAt = 0; replay(r.match, 'B', 'Versus', { vs: { paid: { cur: tierOf(p.stake).cur, amt: amtOf(tierOf(p.stake)) }, payout: r.match.winner === 'B' ? r.payout : 0 } }); } }
+  catch (e) { if (/already been used/.test(e.message)) { S.vsPending = null; persist(); } toast(e.message); }
+  render();
+}
+async function vsoAbandon() {
+  const p = S.vsPending; if (!p || p.kind !== 'open') return;
+  try { await sendTx(escrow.vsCancelData(p.ref), 0n, 'cancelling your offer'); S.vsPending = null; persist(); claimState.at = 0; toast('Cancelled. Your stake is back in the escrow: claim it below.'); }
+  catch (e) { toast(e.message); }
   render();
 }
 async function vsoTake(id) {
@@ -1073,8 +1097,18 @@ async function vsoTake(id) {
   const list = vsPicked(e.size);
   if (!list) { vsSize = e.size; vsPick = vsPick ? vsPick.slice(0, e.size) : null; render(); return toast(`This is a ${e.size}v${e.size}: pick ${e.size} NFT${e.size > 1 ? 's' : ''} above, then tap Fight.`); }
   try {
-    const r = await cloud.fn('vs_take', { id, keys: list.map(f => f.key), cur: S.payWith });
-    const paid = e.stake === 'free' || !tierOf(e.stake).pls ? null : (S.payWith === 'BRAWL' ? { cur: 'BRAWL', amt: brawlPrice(tierOf(e.stake)) } : { cur: 'PLS', amt: tierOf(e.stake).pls });
+    const t = e.stake === 'free' ? null : tierOf(e.stake);
+    let r;
+    if (!t) r = await cloud.fn('vs_take', { id, keys: list.map(f => f.key) });
+    else {
+      if (S.vsPending) return toast('Record or cancel your earlier paid stake first.');
+      if (!e.ref) return toast('That entry is missing its escrow offer. Try another.');
+      const tx = await payVs(t, escrow.vsJoinData(e.ref));
+      S.vsPending = { kind: 'join', tx, id, stake: e.stake, keys: list.map(f => f.key) }; persist();
+      try { r = await vsoRecord(S.vsPending); }
+      catch (err) { throw new Error(`Paid, but not recorded yet (${err.message}). Tap "Record my fight" to try again.`); }
+    }
+    const paid = t ? { cur: t.cur, amt: amtOf(t) } : null;
     vsOn.boardAt = 0;
     replay(r.match, 'B', `Versus ${e.size}v${e.size}`, { vs: { paid, payout: r.match.winner === 'B' ? r.payout : 0 } });
   } catch (err) { toast(err.message); vsOnlineLoad(true); }
@@ -1190,7 +1224,7 @@ async function enterTourney(podId, checked = false) {
   if (!p || p.f.length !== POD) return toast(`A pod needs exactly ${POD} NFTs. Edit it first.`);
   if (p.f.some((x, i) => p.f.some((y, j) => j > i && sameNFT(x, y)))) return toast(`${p.name} has two copies of the same NFT. Edit it first.`);
   if (!checked && !(await quoteOk())) return false;
-  const tier = tierOf(S.tier);
+  const tier = curTier();
   if (!canPay(tier)) return toast(`You need ${priceOf(tier)} to enter ${tier.name}.`);
   const rec = S.tour[tn.id] || (S.tour[tn.id] = { entries: [] });
   if (rec.entries.some(e => e.podId === p.id || e.keys.some(k => p.keys.includes(k)))) return toast(`${p.name} is already entered in this tournament.`);
@@ -1253,9 +1287,12 @@ async function payProvider() {
   return prov;
 }
 // What the escrow's refusals mean, in plain words (keyed by the contract's error codes).
+const SELS = { NoToken: '0x79d93f49', BadOffer: '0x9f5ae794', SelfMatch: '0x8eb30e70', TransferFailed: '0x90b8ec18' };
 const ESCROW_ERRORS = { '0xb8d36c1b': 'Entries for this tournament are closed.', '0x49986e73': 'The entry price changed (each extra pod costs 10% more). Refresh and try again.', '0x21a9b143': 'That tier is not open.',
   '0x5fb01790': "That isn't a tournament start time.", '0xac0292f0': 'That entry was already paid.', '0x969bf728': 'Nothing to claim or refund there.',
-  '0x560ff900': 'That pot has already been paid out.', '0x085de625': 'Too early: refunds open 24 hours after the tournament starts.' };
+  '0x560ff900': 'That pot has already been paid out.', '0x085de625': 'Too early: refunds open 24 hours after the tournament starts.',
+  [SELS.NoToken]: '$BRAWL entries are not open yet.', [SELS.BadOffer]: 'That Versus entry is no longer open.', [SELS.SelfMatch]: "You can't take your own Versus entry.",
+  [SELS.TransferFailed]: 'The $BRAWL transfer failed. Check your balance and try again.' };
 async function sendTx(data, valueWei, what, to = FEES.escrow.address) {
   const prov = await payProvider();
   const call = { from: S.wallet, to, value: hex(valueWei), data };
@@ -1300,6 +1337,13 @@ function claimLoad() {
   if (!FEES.paidLive || !S.wallet || Date.now() - claimState.at < 30e3) return;
   claimState.at = Date.now();
   readRpc('eth_call', [{ to: FEES.escrow.address, data: escrow.creditData(S.wallet) }, 'latest']).then(h => { const w = BigInt(h || '0x0'); if (w !== claimState.wei) { claimState.wei = w; if (!live) render(); } }).catch(() => {});
+  if (FEES.brawlLive) readRpc('eth_call', [{ to: FEES.escrow.address, data: escrow.creditTokenData(S.wallet) }, 'latest']).then(h => { const w = BigInt(h || '0x0'); if (w !== (claimState.tok || 0n)) { claimState.tok = w; if (!live) render(); } }).catch(() => {});
+}
+// Pays a $BRAWL amount into the escrow: approves it first if needed, then sends `data`.
+async function payToken(wei, data, what) {
+  const al = BigInt(await readRpc('eth_call', [{ to: FEES.token, data: escrow.allowanceData(S.wallet, FEES.escrow.address) }, 'latest']).catch(() => '0x0') || '0x0');
+  if (al < wei) await sendTx(escrow.approveData(FEES.escrow.address, wei), 0n, 'allowing the escrow to take the $BRAWL', FEES.token);
+  return sendTx(data, 0n, what);
 }
 function claimCard(tn) {
   if (!FEES.paidLive || !S.wallet) return '';
@@ -1307,9 +1351,10 @@ function claimCard(tn) {
   const lost = pendingAll().filter(x => x.start !== tn.start || tn.phase !== 'entry');
   const refundable = Object.values(tourOn.entries).flat().filter(e => e.status === 'refunded' && e.paid?.tx);
   const refundRows = [...new Map([...refundable.map(e => [Number(e.tournament_id) + ':' + e.tier, { start: Number(e.tournament_id), tier: e.tier }]), ...lost.map(x => [x.start + ':' + x.tier, { start: x.start, tier: x.tier }])]).values()];
-  if (!claimState.wei && !refundRows.length) return '';
-  return `<section class="card" style="display:flex;flex-direction:column;gap:8px"><h2 style="font-size:20px">Your PLS in the escrow</h2>
-${claimState.wei ? `<div class="kv"><span>Winnings and refunds ready to withdraw</span><b>${P(escrow.weiToPls(claimState.wei))}</b></div><button class="btn y" data-act="claim" ${claimState.busy ? 'disabled' : ''}>Claim ${P(escrow.weiToPls(claimState.wei))}</button>` : ''}
+  if (!claimState.wei && !claimState.tok && !refundRows.length) return '';
+  return `<section class="card" style="display:flex;flex-direction:column;gap:8px"><h2 style="font-size:20px">Your winnings in the escrow</h2>
+${claimState.wei ? `<div class="kv"><span>PLS winnings and refunds ready to withdraw</span><b>${P(escrow.weiToPls(claimState.wei))}</b></div><button class="btn y" data-act="claim" ${claimState.busy ? 'disabled' : ''}>Claim ${P(escrow.weiToPls(claimState.wei))}</button>` : ''}
+${claimState.tok ? `<div class="kv"><span>$BRAWL winnings and refunds ready to withdraw (1% burns on the way out)</span><b>${money(escrow.weiToPls(claimState.tok), 'BRAWL')}</b></div><button class="btn y" data-act="claim-token" ${claimState.busy ? 'disabled' : ''}>Claim ${money(escrow.weiToPls(claimState.tok), 'BRAWL')}</button>` : ''}
 ${refundRows.map(r => { const ready = Date.now() >= r.start + 24 * 3600e3;
   return `<div class="kv"><span>${clock(r.start)} · ${tierOf(r.tier).name}: this pot wasn't paid out, so your entry can be taken back${ready ? '' : ' from ' + new Date(r.start + 24 * 3600e3).toLocaleString()}.</span>${ready ? `<button class="chip" data-act="refund" data-s="${r.start}" data-t="${esc(r.tier)}">Take back</button>` : ''}</div>`; }).join('')}
 </section>`;
@@ -1320,27 +1365,35 @@ async function claimNow() {
   catch (e) { toast(e.message || 'Claim cancelled.'); }
   claimState.busy = false; claimState.at = 0; render();
 }
+async function claimTokenNow() {
+  claimState.busy = true; render();
+  try { await sendTx(escrow.claimTokenData(), 0n, 'the claim'); claimState.tok = 0n; toast('Claimed. The $BRAWL is in your wallet.'); }
+  catch (e) { toast(e.message || 'Claim cancelled.'); }
+  claimState.busy = false; claimState.at = 0; render();
+}
 async function refundNow(start, tierId) {
-  const t = FEES.paidTiers.find(x => x.id === tierId); if (!t) return;
+  const t = FEES.allTiers.find(x => x.id === tierId); if (!t) return;
   try { await sendTx(escrow.refundData(start / 1000, t.chainTier), 0n, 'the refund'); pendingSet(pendingAll().filter(x => !(x.start === start && x.tier === tierId))); claimState.at = 0; toast('Refund credited. Tap Claim to withdraw it.'); }
   catch (e) { toast(e.message || 'Refund cancelled.'); }
   render();
 }
 
 async function enterTourneyOnline(podId) {
-  const tn = tourneyAt(), p = pods().find(x => x.id === podId), tier = tierOf(S.tier);
+  const tn = tourneyAt(), p = pods().find(x => x.id === podId), tier = curTier();
   if (tn.phase !== 'entry') return toast('Entries are closed. The next tournament opens at ' + clock(tn.nextStart) + '.');
   if (!p || p.f.length !== POD) return toast(`A pod needs exactly ${POD} NFTs. Edit it first.`);
   try {
     let r;
-    if (tier.pls) {
+    if (amtOf(tier)) {
       // Paid tier: pay the escrow from the player's wallet first, then record the entry.
       if (pendingAll().some(x => x.podId === p.id && x.start === tn.start)) return toast('That pod already has a payment waiting to be recorded. Keep this page open.');
       const ref = escrow.newRef();
       // The contract sets the price (+10% for each extra pod), so ask it rather than guess.
       let wei = escrow.plsToWei(podPrice(tier, myPaidPods(tn, tier)));
       try { wei = BigInt(await readRpc('eth_call', [{ to: FEES.escrow.address, data: escrow.nextPriceData(tn.start / 1000, tier.chainTier, S.wallet) }, 'latest'])); } catch {}
-      const tx = await sendTx(escrow.enterData(tn.start / 1000, tier.chainTier, ref), wei, `the ${P(escrow.weiToPls(wei))} entry`);
+      const tx = isB(tier)
+        ? await payToken(wei, escrow.enterTokenData(tn.start / 1000, tier.chainTier, ref), `the ${money(escrow.weiToPls(wei), 'BRAWL')} entry`)
+        : await sendTx(escrow.enterData(tn.start / 1000, tier.chainTier, ref), wei, `the ${P(escrow.weiToPls(wei))} entry`);
       const item = { tx, ref, start: tn.start, tier: tier.id, podId: p.id, podName: p.name, keys: p.keys };
       pendingSet([...pendingAll(), item]);
       try { r = await recordPaid(item); }
@@ -1363,7 +1416,7 @@ const ord = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd',
 const sumOf = o => Object.values(o).reduce((a, n) => a + (Number(n) || 0), 0);
 function podsCard(tn, entered) {
   const list = pods(), canNew = freeFighters().length >= POD, open = tn.phase === 'entry';
-  const mineAll = S.tour[tn.id]?.entries || [], tier = tierOf(S.tier);
+  const mineAll = S.tour[tn.id]?.entries || [], tier = curTier();
   const rc = realCounts(tn), fld = { total: sumOf(rc) };
   const ready = list.filter(p => p.f.length === POD && !entered.has(p.id));
   const opens = `Entries open ${clock(tn.nextStart)} · <span class="cd" data-to="${tn.nextStart}">${left(tn.nextStart)}</span>`;
@@ -1371,7 +1424,7 @@ function podsCard(tn, entered) {
     if (open && entered.has(p.id)) return `<button class="btn alt" disabled style="color:var(--y);border-color:var(--y)">✓ Entered · ${esc(entered.get(p.id))}</button>`;
     if (!open) return `<button class="btn" disabled>${opens}</button>`;
     if (entered.has(p.id)) return '';
-    return `<button class="btn" data-act="tour-enter" data-p="${esc(p.id)}" ${p.f.length !== POD || !canPay(tier) ? 'disabled' : ''}>${FEES.paidLive ? `Enter ${tier.name} · ${tier.pls ? P(podPrice(tier, myPaidPods(tn, tier))) : 'Free'}` : 'Enter tournament · Free'}</button>`;
+    return `<button class="btn" data-act="tour-enter" data-p="${esc(p.id)}" ${p.f.length !== POD || !canPay(tier) ? 'disabled' : ''}>${FEES.paidLive ? `Enter ${tier.name} · ${amtOf(tier) ? money(podPrice(tier, myPaidPods(tn, tier)), tier.cur) : 'Free'}` : 'Enter tournament · Free'}</button>`;
   };
   // Each pod is drawn as a glass capsule with one tube per NFT, the tube's liquid in the fighter's class colour.
   const TUBE = { Warrior: '#00def9', Mage: '#ac0ded', Assassin: '#f40b74', Tank: '#4736f8' };
@@ -1394,7 +1447,7 @@ function podsCard(tn, entered) {
     : `<div class="card dark"><b>${fmt(fld.total)} pod${fld.total === 1 ? '' : 's'}</b> from players are in the ${clock(tn.start)} tournament${tn.phase === 'play' ? ' (playing now)' : ' (finished)'}.<br><span class="muted">Next tournament: ${opens}</span></div>`;
   return `<section class="sec"><div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><h2>Your pods (${list.length}/${maxPods()})</h2>${canNew && list.length ? '<button class="btn-pod" data-act="pod-new"><span class="plus">+</span>New pod</button>' : ''}</div>
 ${banner}
-${open && ready.length > 1 && !tier.pls ? `<button class="btn y" style="width:100%" data-act="tour-enter-all">Enter all ${ready.length} pods · Free</button>` : ''}
+${open && ready.length > 1 && !amtOf(tier) ? `<button class="btn y" style="width:100%" data-act="tour-enter-all">Enter all ${ready.length} pods · Free</button>` : ''}
 ${list.length ? `<div class="pods">${list.map(row).join('')}</div>` : (canNew ? `<button class="btn-pod big" data-act="pod-new"><span class="plus">+</span><span>Build a pod<small>Pick ${POD} NFT fighters, then enter the tournament</small></span></button>` : `<p class="card" style="margin:0">${fighters().length >= POD ? `Build a pod of ${POD} NFTs, then enter it.` : `You need at least ${POD} NFT fighters to build a pod. Register more in Roster.`}</p>`)}
 <p class="muted" style="margin:0">Enter each pod yourself while entries are open (the first hour of each 3-hour cycle). Every pod is matched with other players' pods when entries close${FEES.paidLive ? "; a pod that can't be matched is refunded" : ''}.</p></section>`;
 }
@@ -1584,7 +1637,7 @@ document.addEventListener('click', async e => {
   else if (a === 'house') quickFight('house');
   else if (a === 'nft-mint') mintBrawl(Number(b.dataset.n) || 1);
   else if (a === 'tour-enter') enterTourney(b.dataset.p);
-  else if (a === 'tour-enter-all') { const tn = tourneyAt(), done = new Set((cloud.signedIn() ? (tourOn.entries[tn.start] || []).map(e => e.pod_id) : (S.tour[tn.id]?.entries || []).map(e => e.podId))); (async () => { if (!(await quoteOk())) return; for (const p of pods().filter(p => p.f.length === POD && !done.has(p.id))) { if (!canPay(tierOf(S.tier))) break; await enterTourney(p.id, true); } })(); }
+  else if (a === 'tour-enter-all') { const tn = tourneyAt(), done = new Set((cloud.signedIn() ? (tourOn.entries[tn.start] || []).map(e => e.pod_id) : (S.tour[tn.id]?.entries || []).map(e => e.podId))); (async () => { if (!(await quoteOk())) return; for (const p of pods().filter(p => p.f.length === POD && !done.has(p.id))) { if (!canPay(curTier())) break; await enterTourney(p.id, true); } })(); }
   else if (a === 'price') { refreshPrice(true).then(render); }
   else if (a === 'tier') { S.tier = b.dataset.t; persist(); render(); }
   else if (a === 'claim') { claimNow(); }
@@ -1595,6 +1648,10 @@ document.addEventListener('click', async e => {
   else if (a === 'vs-pick') { if (!vsPick) vsPick = []; const k = b.dataset.k, i = vsPick.indexOf(k), cp = i < 0 && copyIn(vsPick, S.fighters[k]); if (cp) return toast(`${cp.name} from ${cp.collection} is already picked. A team can't have two copies of the same NFT.`); if (i >= 0) vsPick.splice(i, 1); else if (vsPick.length >= vsSize) return toast(`A ${vsSize}v${vsSize} uses ${vsSize} NFT${vsSize > 1 ? 's' : ''}. Remove one first.`); else vsPick.push(k); render(); }
   else if (a === 'vs-post') vsPost();
   else if (a === 'vso-post') vsoPost();
+  else if (a === 'vso-retry') vsoRetry();
+  else if (a === 'vso-abandon') vsoAbandon();
+  else if (a === 'claim-token') claimTokenNow();
+  else if (a === 'pay-cur') { S.payCur = b.dataset.c; const sh = shownTiers(); if (!sh.some(t => t.id === S.tier)) S.tier = sh[0]?.id; persist(); render(); }
   else if (a === 'vso-cancel') vsoCancel(b.dataset.id);
   else if (a === 'vso-take') vsoTake(b.dataset.id);
   else if (a === 'tour-watch') { const m = tourOn.matches[b.dataset.t]?.find(x => x.id === b.dataset.m); if (m) replay(m, m.a_entry === b.dataset.e ? 'A' : 'B', `Tournament ${clock(Number(b.dataset.t))} · round ${m.round}`, { tour: true, round: m.round }); }

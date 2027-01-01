@@ -1,10 +1,10 @@
-# Turning on paid PLS tournaments
+# Turning on paid Versus and tournaments (PLS and $BRAWL)
 
-Paid tiers stay off until every step below is done. Until then the game is free to play.
+Paid play stays off until every step below is done. Until then Versus and tournaments run as a free preview. Practice is always free.
 
 ## What the escrow does
 
-`BrawlEscrow.sol` holds each tournament's PLS and pays it out by fixed rules:
+`BrawlEscrow.sol` holds tournament entries and Versus stakes, in PLS (tiers 1-3) or $BRAWL (tiers 4-6), and pays them out by fixed rules:
 
 - Entries are only accepted during a tournament's 1-hour entry window.
 - A player's first pod in a tier costs the tier price; each extra pod costs 10% more (2nd +10%, 3rd +20%...).
@@ -15,8 +15,11 @@ Paid tiers stay off until every step below is done. Until then the game is free 
 - A pod with no opponent (an odd number of pods: the last one entered; or one wallet holding more pods than everyone else together: its latest pods) sits out and gets back exactly what it paid, extra-pod charge included. So does any payment that never became a registered pod. Both are refunded in the same payout transaction.
 - The server reports each entry's winnings. They must add up to 90% of the played pods' base price (up to 1 wei per stake may be
   left over from rounding; it goes to the treasury), and no entry can get more than 1.8x its price (3 wins), or the contract refuses the payout.
-- Prizes are PLS only. Paying prizes in $BRAWL or other PulseChain tokens (such as PCOCK) later needs a new
-  version of this contract, or a separate rewards contract.
+- Prizes are paid in the currency of the pot. $BRAWL burns 1% on every transfer, so a $BRAWL pot counts what
+  actually arrived (99%), and each $BRAWL payout burns 1% again when claimed.
+- **Versus:** a player opens an offer by paying a tier's stake; another joins by paying the same stake in the same
+  currency. The server reports the winner, who gets 90% of both stakes; 10% goes to the treasury. The maker can
+  cancel an unjoined offer for a full refund; a joined fight not settled within 24 hours refunds both players.
 - If a tournament isn't paid out within 24 hours, every player can take their entry back.
 - Nobody can withdraw a pot any other way, the owner included. Winnings are claimed from the game.
 
@@ -42,7 +45,10 @@ safe. Whoever owns the contract can also replace the operator, so keep the owner
    - `treasury_`: the treasury wallet address
    - `prices`: `["25000000000000000000000","50000000000000000000000","100000000000000000000000"]` (25,000 / 50,000 / 100,000 PLS)
 5. Deploy and confirm in MetaMask. Copy the contract address.
-6. Recommended: verify the source on PulseScan (Contract → Verify & Publish, same compiler settings) so players can read it.
+6. **$BRAWL tiers** (after the $BRAWL launch): call `setToken` with the $BRAWL token address (it can only be set once),
+   then `setTierPrice` three times: tier `4` = `2000000000000000000000000` (2M), tier `5` = `4000000000000000000000000` (4M),
+   tier `6` = `8000000000000000000000000` (8M). These must match `fees.brawlTiers` in `js/config.js`.
+7. Recommended: verify the source on PulseScan (Contract → Verify & Publish, same compiler settings) so players can read it.
 
 **Rehearse first.** Deploy a first copy with tiny prices, for example `["1000000000000000000","2000000000000000000","3000000000000000000"]`
 (1 / 2 / 3 PLS), set the same prices in `js/config.js`, and play one paid tournament end to end. Then deploy the real one.
@@ -62,7 +68,8 @@ escrow: { address: '0xYourContractAddress', chainId: 369, rpc: 'https://rpc.puls
 paidLive: true
 ```
 
-The tier prices in `fees.tiers` must match the contract's prices. Then run `sh tools/sync-function.sh`,
+The $BRAWL tiers switch on by themselves once `brawlNft.token` holds the $BRAWL address. The tier prices in
+`fees.tiers` and `fees.brawlTiers` must match the contract's prices. Then run `sh tools/sync-function.sh`,
 redeploy the `brawl` Edge Function, and deploy the site.
 
 ## Before real money

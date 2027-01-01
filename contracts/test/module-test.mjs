@@ -18,9 +18,10 @@ const rpc = async (method, params = []) => { const r = await fetch(RPC, { method
 const addrOf = k => accounts.privateKeyToAccount(k).address;
 const [ownerK, opK, treasuryK, poolK, p1K, p2K, p3K] = KEYS;
 
-// Selectors in escrow.js must match the ABI
-const iface = new ethers.Interface(E.ESCROW_ABI);
-for (const n of ['enter', 'refund', 'claim', 'credit', 'potOf', 'nextPrice']) ok(iface.getFunction(n).selector === E.SEL[n], 'selector ' + n);
+// Selectors in escrow.js must match the compiled contract, and the shared ABI must match it too
+const iface = new ethers.Interface(JSON.parse(fs.readFileSync('BrawlEscrow.json', 'utf8')).abi);
+{ const mini = new ethers.Interface(E.ESCROW_ABI); mini.forEachFunction(f => ok(iface.getFunction(f.name)?.selector === f.selector, 'shared ABI matches contract: ' + f.name)); mini.forEachEvent(ev => ok(iface.getEvent(ev.name)?.topicHash === ev.topicHash, 'shared ABI event matches: ' + ev.name)); }
+for (const n of ['enter', 'refund', 'claim', 'credit', 'potOf', 'nextPrice', 'enterToken', 'vsOpen', 'vsJoin', 'vsCancel', 'claimToken', 'creditToken', 'offers']) ok(iface.getFunction(n).selector === E.SEL[n], 'selector ' + n);
 
 // Deploy
 const { abi, bytecode } = JSON.parse(fs.readFileSync('BrawlEscrow.json', 'utf8'));

@@ -25,6 +25,8 @@ const must = <T>(r: { data: T; error: unknown }) => { if (r.error) throw new Err
 
 const F = CONFIG.fees, H = 3600e3, CYCLE = 3 * H;
 const tierOf = (id: string) => F.tiers.find((t: { id: string }) => t.id === id);
+const paidTier = (t: any) => !!(t && (t.pls || t.brawl));
+const isBrawl = (t: any) => t?.cur === 'BRAWL';
 const rate = 0;                                          // kept for old rows; entries are in PLS now
 // Escrow (only when paid tiers are live). The operator key is an Edge Function secret, never in code.
 const ESC = F.paidLive ? makeEscrow({ viem, accounts, rpc: F.escrow.rpc, address: F.escrow.address, chainId: F.escrow.chainId, key: Deno.env.get('ESCROW_OPERATOR_KEY') || '' }) : null;
@@ -37,7 +39,6 @@ const weekId = (d = new Date()) => {
   const y = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
   return `${t.getUTCFullYear()}-W${String(Math.ceil(((+t - +y) / 864e5 + 1) / 7)).padStart(2, '0')}`;
 };
-const BOTS = ['SaucerKing', 'PeacockMaxi', 'HexHodler', 'FloorSweeper', 'PLSorBust', 'JpegJanitor', 'NodeRunner', 'DiamondPaws', 'BurnBaron', 'ValidatorVal'];
 
 async function userOf(req: Request) {
   const tok = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
@@ -77,12 +78,12 @@ async function team(owner: string, keys: string[]) {
 }
 const power = (snap: any[]) => snap.reduce((a, m) => a + m.s.power, 0);
 
-// Versus has no paid stakes yet (they need their own escrow pots), so nothing is ever charged here.
-async function charge(_owner: string, t: any, _cur: string) {
-  if (!t || !t.pls) return null;
-  throw new Fail('Paid Versus stakes are not available yet.');
-}
-const refund = (_owner: string, _paid: any) => null;
+const walletOf = async (uid: string) => {
+  const prof = must(await db.from('profiles').select('wallet').eq('id', uid).single()) as any;
+  if (!/^0x[0-9a-fA-F]{40}$/.test(prof?.wallet || '')) throw new Fail('Sign in with your wallet again.');
+  return String(prof.wallet).toLowerCase();
+};
+const toWhole = (wei: bigint) => Number(wei / WEI) + Number(wei % WEI) / 1e18;
 
 async function award(snap: any[], won: boolean) {
   const week = weekId();
@@ -99,20 +100,38 @@ async function vsPost(uid: string, b: any) {
   if (![1, 2, 3].includes(size) || b.keys?.length !== size) throw new Fail('Pick 1, 2 or 3 NFTs to match the fight size.');
   const open = must(await db.from('versus_entries').select('id').eq('owner', uid).eq('status', 'open')) as any[];
   if (open.length) throw new Fail('You already have an open Versus entry.');
+  if (!CONFIG.versus.stakes.includes(b.stake)) throw new Fail(F.paidLive ? 'Pick a stake.' : 'Unknown stake.');
   const snap = await team(uid, b.keys);
-  if (!CONFIG.versus.stakes.includes(b.stake)) throw new Fail(F.paidLive ? 'Unknown stake.' : 'Only free fights until $BRAWL launches.');
   const t = b.stake === 'free' ? null : tierOf(b.stake);
-  if (b.stake !== 'free' && !t) throw new Fail('Unknown stake.');
-  const paid = t ? await charge(uid, t, b.cur) : null;
-  try {
-    return must(await db.from('versus_entries').insert({ owner: uid, size, stake: b.stake, snap, power: power(snap), paid }).select().single());
-  } catch (e) { await refund(uid, paid); throw e; }
+  if (b.stake !== 'free' && !paidTier(t)) throw new Fail('Unknown stake.');
+  let paid = null;
+  if (t) {
+    // Paid: the player has already opened the offer on the escrow from their wallet; check it.
+    if (!ESC) throw new Fail('Paid Versus is not open yet.');
+    const ref = String(b.ref || '').toLowerCase(), tx = String(b.tx || '').toLowerCase();
+    if (!/^0x[0-9a-f]{64}$/.test(ref)) throw new Fail('Missing fight reference.');
+    const dup = must(await db.from('versus_entries').select('id').eq('paid->>ref', ref).limit(1)) as any[];
+    if (dup.length) throw new Fail('That payment has already been used for an entry.');
+    let v; try { v = await ESC.verifyVs(tx, { ref, player: await walletOf(uid), kind: 'open', tier: t.chainTier }); } catch (e) { throw new Fail((e as Error).message); }
+    const o = await ESC.offer(ref);
+    if (o.state !== 1) throw new Fail('That offer is no longer open on the escrow.');
+    paid = { cur: t.cur, amt: toWhole(v.amount), tx, ref };
+  }
+  return must(await db.from('versus_entries').insert({ owner: uid, size, stake: b.stake, snap, power: power(snap), paid }).select().single());
 }
 
 async function vsCancel(uid: string, b: any) {
-  const rows = must(await db.from('versus_entries').update({ status: 'cancelled' }).eq('id', b.id).eq('owner', uid).eq('status', 'open').select()) as any[];
+  const e = must(await db.from('versus_entries').select('*').eq('id', b.id).eq('owner', uid).maybeSingle()) as any;
+  if (!e || e.status !== 'open') throw new Fail('That entry is no longer open.');
+  if (e.paid?.ref) {
+    // Paid: the refund happens on the escrow (vsCancel from the player's wallet); only then close it here.
+    if (!ESC) throw new Fail('Paid Versus is not open yet.');
+    const o = await ESC.offer(e.paid.ref);
+    if (o.state === 1) throw new Fail('Cancel the offer in your wallet first: that returns your stake.');
+    if (o.state !== 4) throw new Fail('Someone has already taken this entry.');
+  }
+  const rows = must(await db.from('versus_entries').update({ status: 'cancelled' }).eq('id', e.id).eq('status', 'open').select()) as any[];
   if (!rows.length) throw new Fail('That entry is no longer open.');
-  await refund(uid, rows[0].paid);
   return rows[0];
 }
 
@@ -122,18 +141,32 @@ async function vsTake(uid: string, b: any) {
   if (e.owner === uid) throw new Fail("That's your own entry.");
   if (b.keys?.length !== e.size) throw new Fail(`This is a ${e.size}v${e.size}: pick ${e.size} NFT${e.size > 1 ? 's' : ''}.`);
   const mine = await team(uid, b.keys);
+  let takerWallet = '', joinIn = 0n;
+  if (e.paid?.ref) {
+    // Paid: the taker has already joined the offer on the escrow; check that payment first.
+    if (!ESC) throw new Fail('Paid Versus is not open yet.');
+    takerWallet = await walletOf(uid);
+    let v; try { v = await ESC.verifyVs(String(b.tx || '').toLowerCase(), { ref: e.paid.ref, player: takerWallet, kind: 'join' }); } catch (err) { throw new Fail((err as Error).message); }
+    joinIn = v.amount;
+  }
   const claimed = must(await db.from('versus_entries').update({ status: 'matched' }).eq('id', e.id).eq('status', 'open').select()) as any[];
   if (!claimed.length) throw new Fail('That entry was just taken by someone else.');
-  const t = e.stake === 'free' ? null : tierOf(e.stake);
-  let paid = null;
-  try { paid = t ? await charge(uid, t, b.cur) : null; }
-  catch (err) { await db.from('versus_entries').update({ status: 'open' }).eq('id', e.id); throw err; }
   const seed = `vs:${e.id}:${Date.now()}`;
   const res = simulate(e.snap, mine, seed);
   const match = must(await db.from('matches').insert({ kind: 'versus', seed, a_owner: e.owner, b_owner: uid, a_snap: e.snap, b_snap: mine, winner: res.winner, a_entry: e.id }).select().single()) as any;
   await db.from('versus_entries').update({ match_id: match.id }).eq('id', e.id);
   let payout = 0;
-  // Versus is free for now (paid stakes would need their own escrow pots), so there is no payout.
+  if (e.paid?.ref) {
+    // Winner takes 90% of both stakes, paid by the escrow. If settling fails now, tick retries it.
+    const o = await ESC!.offer(e.paid.ref).catch(() => null);
+    const pot = o && o.state >= 2 ? BigInt(o.makerIn) + BigInt(o.takerIn) : WEI * BigInt(Math.round(e.paid.amt * 1e6)) / 1000000n + joinIn;
+    payout = toWhole(pot - pot * BigInt(Math.round(F.vsCut * 10000)) / 10000n);
+    const winner = res.winner === 'A' ? await walletOf(e.owner) : takerWallet;
+    const paid = { ...e.paid, taker: uid, joinTx: String(b.tx).toLowerCase(), winner, payout };
+    try { const r = await ESC!.vsSettle(e.paid.ref, winner); Object.assign(paid, { settleTx: r.hash, settled: r.mined && r.ok }); }
+    catch (err) { Object.assign(paid, { settleError: String((err as Error).message).slice(0, 200) }); }
+    await db.from('versus_entries').update({ paid }).eq('id', e.id);
+  }
   await award(e.snap, res.winner === 'A'); await award(mine, res.winner === 'B');
   return { match, payout };
 }
@@ -150,7 +183,7 @@ async function tourEnter(uid: string, b: any) {
   if (b.keys.some((k: string) => used.has(k))) throw new Fail('One of those NFTs is already entered in another pod.');
   const snap = await team(uid, b.keys);
   let paid = null;
-  if (t.pls) {
+  if (paidTier(t)) {
     // Paid tier: the player has already paid the escrow from their own wallet; check that payment.
     if (!ESC) throw new Fail('Paid tournaments are not open yet.');
     const prof = must(await db.from('profiles').select('wallet').eq('id', uid).single()) as any;
@@ -160,7 +193,7 @@ async function tourEnter(uid: string, b: any) {
     let v;
     try { v = await ESC.verifyEntry(tx, { start: id / 1000, tier: t.chainTier, player: prof.wallet }); }   // the contract enforces the price (+10% per extra pod)
     catch (e) { throw new Fail((e as Error).message); }
-    paid = { cur: 'PLS', amt: Number(v.amount / WEI), tx, ref: v.ref };
+    paid = { cur: t.cur || 'PLS', amt: toWhole(v.amount), tx, ref: v.ref };
   }
   await db.from('tournaments').upsert({ id, status: 'open' }, { onConflict: 'id', ignoreDuplicates: true });
   return must(await db.from('tour_entries').insert({ tournament_id: id, tier: t.id, owner: uid, pod_id: b.pod_id, pod_name: b.pod_name, snap, power: power(snap), paid, rate }).select().single());
@@ -242,7 +275,7 @@ async function groupTournament(id: number) {
     if (!list.length) continue;
     const all = list.map(e => ({ entry: e, label: e.pod_name || 'Pod', snap: e.snap, owner: e.owner, pts: 0, wins: 0, stakes: 0, met: new Set<string>() }));
     const benched = sitOuts(all);
-    if (!t.pls) {                      // free tier: everyone plays; benched pods get a house rival
+    if (!paidTier(t)) {                // free tier: everyone plays; benched pods get a house rival
       for (const [i, p] of benched.entries()) all.push(await housePod(p.snap, `${id}:${t.id}`, i));
       benched.length = 0;
     }
@@ -266,12 +299,13 @@ async function groupTournament(id: number) {
     }
     for (let x = 0; x < rows.length; x += 200) must(await db.from('matches').insert(rows.slice(x, x + 200)));
     const ranked = pods.filter(p => !p.house).sort((a, b) => b.pts - a.pts || b.wins - a.wins || power(b.snap) - power(a.snap));
-    // Winnings (paid tiers only), in PLS: one stake = 90% / 3 of the base price, and a pod wins
-    // 2 stakes per fight won. All stakes add up to the 90% of the played pods' base price that
-    // the escrow requires (to within rounding).
-    const stake = t.pls * F.split.stakes / F.rounds;
+    // Winnings (paid tiers only), in the tier's currency: one stake = 90% / 3 of the base pod as the
+    // escrow holds it ($BRAWL pots hold 99% of the price after the token's burn), and a pod wins
+    // 2 stakes per fight won. The on-chain amounts are worked out again exactly in chainSettle.
+    const base = isBrawl(t) ? t.brawl * 0.99 : (t.pls || 0);
+    const stake = base * F.split.stakes / F.rounds;
     for (const [place, p] of ranked.entries()) {
-      await db.from('tour_entries').update({ group_no: 0, points: p.pts, place, payout: t.pls ? p.stakes * stake : 0, status: 'grouped' }).eq('id', p.entry.id);
+      await db.from('tour_entries').update({ group_no: 0, points: p.pts, place, payout: paidTier(t) ? p.stakes * stake : 0, status: 'grouped' }).eq('id', p.entry.id);
     }
     tables++;
   }
@@ -283,7 +317,7 @@ async function groupTournament(id: number) {
 async function chainSettle(id: number, entries: any[]) {
   const row = must(await db.from('tournaments').select('chain').eq('id', id).single()) as any;
   const chain = { ...(row.chain || {}) }; let pending = false;
-  for (const t of F.tiers.filter((x: any) => x.pls)) {
+  for (const t of F.tiers.filter(paidTier)) {
     const list = entries.filter(e => e.tier === t.id && e.paid?.ref);
     if (chain[t.id]?.done) continue;
     if (!list.length) {                    // nobody played this tier: settle anyway if pods sat out, so they're refunded now
@@ -308,10 +342,12 @@ async function chainSettle(id: number, entries: any[]) {
     const out = onChain.filter((c: any) => !played.has(String(c.ref).toLowerCase())).map((c: any) => c.ref);
     const unregistered = out.length - benched.length;
     if (chain[t.id]?.tx && Date.now() - chain[t.id].sent < 10 * 6e4) { pending = true; continue; }   // wait for the last attempt
-    // Each entry's winnings in wei, from its stakes: the 90% of played base entries the escrow expects (rounded down to whole wei).
-    const stakeWei = BigInt(t.pls) * WEI * BigInt(Math.round(F.split.stakes * 10000)) / 10000n / BigInt(F.rounds);
+    // Each entry's winnings in wei, from its stakes: one stake = 90% / 3 of the pot's base as the escrow
+    // holds it (PLS: the price; $BRAWL: what arrived after the burn), rounded down to whole wei.
+    const stakeWei = BigInt(pot.price) * BigInt(Math.round(F.split.stakes * 10000)) / 10000n / BigInt(F.rounds);
+    const base = isBrawl(t) ? t.brawl * 0.99 : t.pls;
     const won = list.filter(e => Number(e.payout) > 0);
-    const refs = won.map(e => e.paid.ref), amounts = won.map(e => BigInt(Math.round(Number(e.payout) * F.rounds / (t.pls * F.split.stakes))) * stakeWei);
+    const refs = won.map(e => e.paid.ref), amounts = won.map(e => BigInt(Math.round(Number(e.payout) * F.rounds / (base * F.split.stakes))) * stakeWei);
     try {
       const r = await ESC.settle(id / 1000, t.chainTier, refs, amounts, out);
       chain[t.id] = { tx: r.hash, sent: Date.now(), done: r.mined && r.ok, satOut: out.length, ...(unregistered > 0 ? { unregistered } : {}) };
@@ -327,7 +363,7 @@ async function settleTournament(id: number) {
   if (!(await chainSettle(id, entries))) return -1;   // try again next tick
   const claimed = must(await db.from('tournaments').update({ status: 'settled', settled_at: new Date().toISOString() }).eq('id', id).eq('status', 'grouped').select()) as any[];
   if (!claimed.length) return 0;
-  for (const t of F.tiers.filter((x: any) => x.pls)) {
+  for (const t of F.tiers.filter((x: any) => x.pls && !isBrawl(x))) {   // the PLS totals on /stats
     const n = entries.filter(e => e.tier === t.id && e.paid?.ref).length;
     if (n) { const paidIn = entries.filter(e => e.tier === t.id && e.paid?.ref).reduce((a, e) => a + Number(e.paid.amt), 0);
       await db.rpc('eco_add', { p_pls: paidIn, p_bought: 0, p_burned: 0, p_treasury: paidIn - n * t.pls * F.split.stakes }); }
@@ -338,8 +374,27 @@ async function settleTournament(id: number) {
   return entries.length;
 }
 
+// Paid Versus fights whose on-chain payout didn't go through straight away: try again.
+async function vsRetry() {
+  if (!ESC) return 0;
+  const rows = must(await db.from('versus_entries').select('id,paid').eq('status', 'matched').not('paid', 'is', null).limit(20)) as any[];
+  let n = 0;
+  for (const e of rows) {
+    const p = e.paid; if (!p?.ref || !p.winner || p.settled || p.refunded) continue;
+    try {
+      const o = await ESC.offer(p.ref);
+      if (o.state === 3) p.settled = true;
+      else if (o.state === 5) p.refunded = true;
+      else if (o.state === 2 && !(p.settleTx && Date.now() - (p.sentAt || 0) < 10 * 6e4)) { const r = await ESC.vsSettle(p.ref, p.winner); Object.assign(p, { settleTx: r.hash, sentAt: Date.now(), settled: r.mined && r.ok }); }
+      await db.from('versus_entries').update({ paid: p }).eq('id', e.id); n++;
+    } catch { /* next tick */ }
+  }
+  return n;
+}
+
 async function tick() {
   const now = Date.now(), done: Record<string, number> = {};
+  const vr = await vsRetry(); if (vr) done.vsRetry = vr;
   const open = must(await db.from('tournaments').select('id').eq('status', 'open').lte('id', now - H)) as any[];
   for (const t of open) done['grouped:' + t.id] = await groupTournament(Number(t.id));
   const grouped = must(await db.from('tournaments').select('id').eq('status', 'grouped').lte('id', now - 2 * H)) as any[];

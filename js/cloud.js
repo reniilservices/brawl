@@ -80,7 +80,7 @@ export const me = () => fn('me');
 export const tick = () => fn('tick');
 export async function vsOpen() {
   const c = await client();
-  return must(await c.from('versus_entries').select('id,owner,size,stake,power,created_at').eq('status', 'open').neq('owner', user.id).order('created_at', { ascending: false }).limit(30));
+  return must(await c.from('versus_entries').select('id,owner,size,stake,power,created_at,ref:paid->>ref').eq('status', 'open').neq('owner', user.id).order('created_at', { ascending: false }).limit(30));
 }
 export async function vsMine() {
   const c = await client();

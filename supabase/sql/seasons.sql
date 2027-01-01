@@ -71,3 +71,11 @@ revoke execute on function public.season_close(text) from public, anon, authenti
 -- Close last month's season a few minutes into each new month.
 select cron.unschedule('brawl-season-close') where exists (select 1 from cron.job where jobname = 'brawl-season-close');
 select cron.schedule('brawl-season-close', '7 0 1 * *', $$select public.season_close(to_char(now() - interval '1 day', 'YYYY-MM'))$$);
+
+-- Indexes for owner lookups, and one escrow offer can back only one Versus entry (applied 1 Jan 2027).
+create index if not exists cup_wins_owner_idx on public.cup_wins (owner);
+create index if not exists matches_a_owner_idx on public.matches (a_owner);
+create index if not exists matches_b_owner_idx on public.matches (b_owner);
+create index if not exists tour_entries_owner_idx on public.tour_entries (owner);
+create index if not exists versus_entries_owner_idx on public.versus_entries (owner);
+create unique index if not exists versus_entries_paid_ref on public.versus_entries ((paid->>'ref')) where paid ? 'ref';

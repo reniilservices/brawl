@@ -1,6 +1,6 @@
 // Brawl game settings. Change numbers here to tune the game.
 export const CONFIG = {
-  version: '1.23.0',
+  version: '1.24.0',
   formula: 'Power v2',
   // WalletConnect / Reown project ID (free at dashboard.reown.com). Add your site's
   // domain to the project's allowed domains. Leave empty to use browser wallets only.
@@ -59,53 +59,43 @@ export const CONFIG = {
     { contract: '0x66f8a148da90d3b028abe9e83e446a35a4da7d75', name: 'HeartHeads' }   // newest tokens; trait layers are skipped
   ],
   heroHideCollections: ['Real Chats', 'HexToysSingleNFT', 'Pulse Ape Yacht Club'],
-  // Versus: 1v1, 2v2 or 3v3. Winner takes both stakes minus the treasury cut.
-  versus: { stakes: ['free'], waitSec: [8, 30], boardMinutes: 5 },   // paid Versus stakes need their own escrow pots (not built yet)
+  // Versus: 1v1, 2v2 or 3v3. Stakes are the tier prices (set below from the fee tiers).
+  versus: { stakes: ['free'], waitSec: [8, 30], boardMinutes: 5 },
   teamSize: 3,              // NFTs per pod
   podSize: 4,              // pods per group: your pod + 3 other players' pods, 3 rounds
   maxTurns: 40,
 
-  // Tournament entries and winnings in PLS, held by the BrawlEscrow contract.
+  // Practice is always free. Versus and tournaments are paid in PLS or $BRAWL once paid play is
+  // switched on (paidLive); until then they run free as a preview, with no prizes.
+  // Money is held by the BrawlEscrow contract: tiers 1-3 in PLS, tiers 4-6 in $BRAWL.
   fees: {
     tiers: [
-      { id: 'bronze', name: 'Bronze', pls: 25000, chainTier: 1 },
-      { id: 'silver', name: 'Silver', pls: 50000, chainTier: 2 },
-      { id: 'gold', name: 'Gold', pls: 100000, chainTier: 3 }
+      { id: 'bronze', name: 'Bronze', cur: 'PLS', pls: 25000, chainTier: 1 },
+      { id: 'silver', name: 'Silver', cur: 'PLS', pls: 50000, chainTier: 2 },
+      { id: 'gold', name: 'Gold', cur: 'PLS', pls: 100000, chainTier: 3 }
     ],
-    // Entries and prizes are in PLS, held by the BrawlEscrow contract (contracts/BrawlEscrow.sol).
-    // Paste its address after deploying. The prices above must match the contract's tierPrice.
+    // $BRAWL prices, in whole $BRAWL. They must match the escrow's tierPrice for tiers 4-6 (set with setTierPrice).
+    brawlTiers: [
+      { id: 'bronze_b', name: 'Bronze', cur: 'BRAWL', brawl: 2000000, chainTier: 4 },
+      { id: 'silver_b', name: 'Silver', cur: 'BRAWL', brawl: 4000000, chainTier: 5 },
+      { id: 'gold_b', name: 'Gold', cur: 'BRAWL', brawl: 8000000, chainTier: 6 }
+    ],
+    // Paste the escrow address after deploying (contracts/DEPLOY.md).
     escrow: { address: '', chainId: 369, rpc: 'https://rpc.pulsechain.com' },
-    // The wallets the escrow pays the house share to (contracts/DEPLOY.md). Shown with live balances on /stats.
+    // The treasury wallet the escrow pays the house share to. Shown with live balances on /stats.
     wallets: { treasury: '' },
-    testPlsPerBrawl: 250,  // TEST price, used only until `brawl.token` and `brawl.pair` are set
-    // After launch: paste the $BRAWL token and its PulseX $BRAWL/WPLS pair address.
-    // The game then reads the live price from the pair at the entry stage.
-    brawl: { token: '', pair: '' },
-    priceRefreshSec: 30,   // how often the entry screens re-read the price
-    priceMaxMove: 0.02,    // if the price moved more than 2% since it was shown, ask the player to check again
-    minLiquidityPLS: 1000000, // refuse $BRAWL-priced entries if the pool is thinner than this
-    brawlDiscount: 0.10,   // paying in $BRAWL costs 10% less; the treasury covers the difference
-    // Fixed in the contract. Of each pod's base price: 90% fight stakes for the winners (3 stakes of
-    // 30%) and 10% to the treasury. Each fight's winner takes both stakes. Extra pods cost 10% more
-    // each, to the treasury. Prizes are PLS for now; later they'll also be paid in $BRAWL and other
-    // PulseChain tokens.
+    // Fixed in the contract. Tournaments: of each pod's base price, 90% is its 3 fight stakes (each
+    // fight's winner takes both) and 10% goes to the treasury; extra pods cost 10% more each.
+    // Versus: the winner takes 90% of both stakes, 10% to the treasury.
     split: { stakes: 0.90, treasury: 0.10 },
+    vsCut: 0.10,
     rounds: 3,
     extraPod: 0.10,
-    demoPLS: 1000000,      // test PLS balance (unused while paidLive is false)
-    // Paid PLS tournaments stay off until the escrow is deployed, its address is set above,
-    // the server has its operator key, and you have legal advice. While false, everything is free.
+    // Paid play stays off until the escrow is deployed, its address is set above, the server has its
+    // operator key, and you have legal advice. While false, Versus and tournaments are a free preview.
     paidLive: false
   },
-  // Every fight needs at least one PulseChain NFT.
-  token: {
-    symbol: '$BRAWL',
-    demoBalance: 1000,     // test balance until the token is connected
-    podEntry: 100,         // 4 entries = 400 in the pot
-    treasuryCut: 0.10,     // 10% of each pot goes to the treasury
-    podPayout: [180, 100, 50, 30], // 1st–4th, adds up to the pot minus the cut
-    train: 50              // training fee goes to the treasury
-  },
+  token: { symbol: '$BRAWL' },
   xp: { win: 60, loss: 25 },
   levelBonus: 0.02,        // +2% to every stat per level above 1
   maxLevel: 10,
@@ -116,7 +106,16 @@ export const CONFIG = {
   cacheHours: 24
 };
 
-// Free tier always exists. Paid PLS tiers join it only once paidLive is on and the escrow is set.
-CONFIG.fees.paidLive = !!(CONFIG.fees.paidLive && CONFIG.fees.escrow.address);
-CONFIG.fees.paidTiers = CONFIG.fees.tiers;
-CONFIG.fees.tiers = [{ id: 'free', name: 'Free', pls: 0 }, ...(CONFIG.fees.paidLive ? CONFIG.fees.paidTiers : [])];
+// Paid play needs the escrow address; $BRAWL tiers also need the $BRAWL token address.
+// Live: Versus and tournaments are paid only (PLS tiers, plus $BRAWL tiers once the token is set).
+// Preview (not live): a single free tier and free Versus, with no prizes.
+{
+  const F = CONFIG.fees;
+  F.paidLive = !!(F.paidLive && F.escrow.address);
+  F.token = CONFIG.brawlNft.token || '';
+  F.brawlLive = F.paidLive && !!F.token;
+  F.paidTiers = [...F.tiers, ...(F.brawlLive ? F.brawlTiers : [])];
+  F.allTiers = [{ id: 'free', name: 'Free', cur: 'PLS', pls: 0 }, ...F.tiers, ...F.brawlTiers];
+  F.tiers = F.paidLive ? F.paidTiers : [{ id: 'free', name: 'Free', cur: 'PLS', pls: 0 }];
+  CONFIG.versus.stakes = F.paidLive ? F.paidTiers.map(t => t.id) : ['free'];
+}
