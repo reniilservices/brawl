@@ -339,7 +339,7 @@ button,.btn,.chip{touch-action:manipulation;-webkit-tap-highlight-color:transpar
 .a3d-hp.b i{background:linear-gradient(90deg,#ac0ded,#f40b74)}
 .a3d-hp.ko{opacity:.25}
 .a3d-pop{position:absolute;transform:translate(-50%,-50%);font-family:Anton,Impact,sans-serif;font-size:26px;color:#fff;text-shadow:0 3px 0 #000;pointer-events:none;white-space:nowrap;animation:a3dup 1s ease-out forwards}
-.a3d-pop.crit{color:#ffd23f;font-size:34px}.a3d-pop.miss{color:#b3a8d6;font-size:20px}.a3d-pop.skill{color:#00def9;font-size:20px;margin-top:-28px}
+.a3d-pop.crit{color:#ffd23f;font-size:34px}.a3d-pop.miss{color:#b3a8d6;font-size:20px}.a3d-pop.skill{color:#00def9;font-size:20px}
 @keyframes a3dup{0%{opacity:0;margin-top:8px}15%{opacity:1}100%{opacity:0;margin-top:-60px}}
 .a3d-wrap{height:380px}
 .a3d-wrap .race-call{z-index:2}
@@ -412,3 +412,10 @@ button,.btn,.chip{touch-action:manipulation;-webkit-tap-highlight-color:transpar
 .stake-form{display:flex;gap:8px;flex-wrap:wrap}
 .stake-form input{flex:1 1 160px;min-height:44px;padding:0 12px;border:2px solid var(--line);background:transparent;color:inherit;font:inherit;font-weight:700}
 .stake-form select{min-height:44px;padding:0 8px;border:2px solid var(--line);background:#0b0716;color:inherit;font:inherit;font-weight:700}
+
+/* arena picker + readable fight caption over the 3D arena */
+.arena-row{margin-top:8px;gap:8px;align-items:stretch}
+.arena-row .btn{flex:1 1 200px}
+.arena-pick{flex:1 1 220px;display:flex;flex-direction:column;gap:2px;font-size:12px;font-weight:800}
+.arena-pick select{min-height:40px;padding:0 8px;border:2px solid var(--line);background:#0b0716;color:inherit;font:inherit;font-weight:700}
+.a3d-wrap .race-call{background:rgba(7,6,12,.62);padding:6px 10px;border-radius:8px;backdrop-filter:blur(2px)}

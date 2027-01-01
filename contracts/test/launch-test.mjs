@@ -190,5 +190,96 @@ ok(await nft.owner() === bob.address, 'owner handover');
   ok(bal0 > 0n, 'setup');
 }
 
+// ---- liquidity rewards ----
+{
+  const day = 86400, RT = A.BrawlLPRewards, W = await weth.getAddress();
+  // bob and carol add liquidity to get LP tokens
+  for (const who of [bob, carol]) {
+    await (await token.connect(treasury).transfer(who.address, E(2_000_000))).wait();
+    await (await token.connect(who).approve(await router.getAddress(), ethers.MaxUint256)).wait();
+    await (await R.connect(who).addLiquidityETH(T, E(1_000_000), 0, 0, who.address, (await now()) + 600, { value: E(20_000), gasLimit: 600_000 })).wait();
+  }
+  const lpBob = await P.balanceOf(bob.address), lpCarol = await P.balanceOf(carol.address);
+  ok(lpBob > 0n && lpCarol > 0n, 'players got LP tokens from PulseX-style liquidity');
+  const f = new ethers.ContractFactory(RT.abi, RT.bytecode, treasury);
+  const lr = await f.deploy(pair, T, treasury.address); await lr.waitForDeployment(); const LR = await lr.getAddress();
+  await reverts(lr.connect(bob).stake(1n), 'NotStarted', 'no staking before the campaign starts');
+  await (await token.connect(treasury).transfer(LR, E(3_000_000))).wait();
+  await reverts(lr.connect(bob).start(30), 'NotStarter', 'only the treasury can start it');
+  await reverts(lr.start(3), 'BadDays', 'campaign at least 7 days');
+  await (await lr.start(30)).wait();
+  ok(await lr.pot() === E(2_970_000), 'pot is what arrived after the burn');
+  await reverts(lr.start(30), 'Started_', 'start once only');
+  await warp(3 * day);                                    // nobody staking for 3 days: unassigned
+  await (await P.connect(bob).approve(LR, ethers.MaxUint256)).wait();
+  await (await lr.connect(bob).stake(lpBob)).wait();
+  await warp(10 * day);
+  await (await P.connect(carol).approve(LR, ethers.MaxUint256)).wait();
+  await (await lr.connect(carol).stake(lpCarol)).wait();
+  await warp(10 * day);
+  const eb = await lr.earned(bob.address), ec = await lr.earned(carol.address), rate = await lr.rate();
+  const shareB = Number(lpBob) / Number(lpBob + lpCarol);
+  near(eb, rate * BigInt(10 * day) + BigInt(Math.round(Number(rate) * 10 * day * shareB)), rate * 40n, 'bob: all of 10 days, then his share of the next 10');
+  near(ec, BigInt(Math.round(Number(rate) * 10 * day * (1 - shareB))), rate * 40n, 'carol: her share of the last 10 days');
+  const before = await token.balanceOf(bob.address);
+  await (await lr.connect(bob).claim({ gasLimit: 300_000 })).wait();
+  const gotB = await token.balanceOf(bob.address) - before;
+  near(gotB, eb * 99n / 100n, rate * 10n, 'claim pays $BRAWL (1% burned)');
+  await reverts(lr.connect(bob).withdraw(lpBob + 1n), 'TooMuch', "can't withdraw more LP than staked");
+  await (await lr.connect(bob).withdraw(lpBob / 2n, { gasLimit: 300_000 })).wait();
+  ok(await P.balanceOf(bob.address) === lpBob / 2n, 'LP comes back whenever you like');
+  await reverts(lr.sweepUnassigned(), 'NotEnded', 'no sweep before the end');
+  await warp(10 * day);
+  const endC = await lr.earned(carol.address);
+  await warp(5 * day);
+  ok(await lr.earned(carol.address) === endC, 'no rewards after the campaign ends');
+  const tb = await token.balanceOf(treasury.address);
+  await (await lr.connect(bob).sweepUnassigned({ gasLimit: 300_000 })).wait();
+  const swept = await token.balanceOf(treasury.address) - tb;
+  near(swept, rate * BigInt(3 * day) * 99n / 100n, rate * 40n, 'the 3 days nobody staked go back to the treasury');
+  await (await lr.connect(carol).exit({ gasLimit: 400_000 })).wait();
+  await (await lr.connect(bob).exit({ gasLimit: 400_000 })).wait();
+  ok(await lr.totalStaked() === 0n && await P.balanceOf(LR) === 0n, 'everyone can exit: all LP returned');
+  ok(await token.balanceOf(LR) < E(1), 'pot fully paid out or swept (only rounding dust left)');
+}
+
+// ---- buy-and-burn, fed by a real escrow payout ----
+{
+  const BB = A.BrawlBuyBurn, ES = A.BrawlEscrow, W = await weth.getAddress();
+  const bb = await new ethers.ContractFactory(BB.abi, BB.bytecode, deployer).deploy(T, await router.getAddress(), W, treasury.address, 5000); await bb.waitForDeployment();
+  const BBA = await bb.getAddress();
+  // escrow whose house share goes to the buy-and-burn contract
+  const price = E(25_000);
+  const es = await new ethers.ContractFactory(ES.abi, ES.bytecode, deployer).deploy(deployer.address, BBA, [price, E(50_000), E(100_000)]); await es.waitForDeployment();
+  const t0 = await now(), CYC = 3 * 3600, start = BigInt(Math.ceil(t0 / CYC) * CYC);
+  await warp(Number(start) - t0 + 10);
+  const r1 = ethers.id('pod-1'), r2 = ethers.id('pod-2');
+  await (await es.connect(alice).enter(start, 1, r1, { value: price })).wait();
+  await (await es.connect(bob).enter(start, 1, r2, { value: price })).wait();
+  await warp(3700);
+  const refs = [r1, r2].sort((x, y) => (BigInt(x) < BigInt(y) ? -1 : 1));
+  const win = price * 2n * 9000n / 10000n;
+  await (await es.settle(start, 1, refs, refs.map(r => (r === r1 ? win : 0n)), [])).wait();
+  const credited = await es.credit(BBA);
+  ok(credited === price * 2n - win, 'escrow credits the 10% house share to buy-and-burn');
+  await reverts(bb.connect(bob).pullFromEscrow(await es.getAddress()), 'NotKeeper', 'only the keeper pulls');
+  await (await bb.pullFromEscrow(await es.getAddress())).wait();
+  ok(await provider.getBalance(BBA) === credited, 'buy-and-burn collected the escrow share');
+  const supply0 = await token.totalSupply(), tr0 = await provider.getBalance(treasury.address);
+  const quote = (await R.getAmountsOut(credited / 2n, [W, T]))[1];
+  await reverts(bb.buyAndBurn.staticCall(quote * 2n), 'Slippage', 'minimum-burn guard');
+  await reverts(bb.connect(bob).buyAndBurn(0), 'NotKeeper', 'only the keeper triggers it');
+  await (await bb.buyAndBurn(quote * 98n / 100n * 99n / 100n, { gasLimit: 500_000 })).wait();
+  const burnedNow = await bb.totalBurned();
+  ok(burnedNow > 0n && await token.balanceOf(BBA) === 0n, 'bought $BRAWL and burned all of it');
+  ok(supply0 - await token.totalSupply() >= burnedNow, 'total supply fell by at least the burn');
+  ok(await provider.getBalance(treasury.address) - tr0 === credited - credited / 2n, 'the other half of the PLS went to the treasury');
+  ok(await provider.getBalance(BBA) === 0n, 'nothing left behind');
+  await reverts(bb.buyAndBurn(0), 'Zero', 'nothing to do when empty');
+  await (await bb.setKeeper(alice.address)).wait();
+  ok(await bb.keeper() === alice.address, 'keeper can be handed over');
+  ok(!BB.abi.some(x => x.type === 'function' && /withdraw|sweep|rescue|setTreasury|setBps/i.test(x.name)), 'no way for anyone to take the PLS');
+}
+
 console.log(`launch tests: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

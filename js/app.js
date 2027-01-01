@@ -4,7 +4,7 @@ import { STATS, SKILL_TEXT, makeFighter, finalStats, powerParts, powerBits, coll
 import { simulate } from './battle.js';
 import { fighterSVG, houseSVG, traitHints } from './art.js';
 import { music } from './music.js';
-import { makeArena, makeViewer, webglOK } from './arena3d.js';
+import { makeArena, makeViewer, webglOK, THEMES, THEME_IDS } from './arena3d.js';
 import { posterSVG } from './body.js';
 import { raceSeries, drawRace } from './race.js';
 import * as wallet from './wallet.js';
@@ -829,7 +829,7 @@ function init3d(l) {
   const units = l.res.units.map(u => ({ ...u, f: pick(u) })).filter(u => u.f);
   const giveUp = () => { if (!l.loading3d) return; l.loading3d = false; l.mode = 'race'; if (live === l) step(); };
   const timer = setTimeout(giveUp, 30000);
-  makeArena(units).then(a => {
+  makeArena(units, { theme: S.arena && S.arena !== 'random' ? S.arena : null }).then(a => {
     clearTimeout(timer);
     if (live !== l || l.mode !== '3d') return a.destroy();
     l.arena = a; l.loading3d = false;
@@ -879,7 +879,7 @@ function renderBattle() {
   <button class="btn ${live.speed === 3 ? 'y' : 'alt'}" data-act="speed" data-s="3">3×</button>
   <button class="btn alt" data-act="skip">Skip</button>
 </div>
-<button class="btn alt" data-act="view3d" style="margin-top:8px;width:100%">${live.mode === '3d' ? 'Switch to line race' : 'Switch to 3D arena'}</button></main>`;
+<div class="row arena-row"><button class="btn alt" data-act="view3d">${live.mode === '3d' ? 'Switch to line race' : 'Switch to 3D arena'}</button>${live.mode === '3d' ? `<label class="arena-pick"><span>Arena${live.arena ? `: <b>${esc(live.arena.themeName)}</b>` : ''}</span><select data-act-change="arena" aria-label="Arena for the next fights"><option value="random" ${(S.arena || 'random') === 'random' ? 'selected' : ''}>Random each fight</option>${THEME_IDS.map(k => `<option value="${k}" ${S.arena === k ? 'selected' : ''}>${esc(THEMES[k].name)}</option>`).join('')}</select></label>` : ''}</div></main>`;
   const slot = document.getElementById('a3d-slot'); if (slot && live.arena) slot.replaceWith(live.arena.el);
 }
 
@@ -1641,6 +1641,10 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 
 // Warm up the wallet modal code when a finger or mouse gets near Connect.
 document.addEventListener('pointerdown', () => music.wake(), { passive: true });
+document.addEventListener('change', e => {
+  const sel = e.target.closest && e.target.closest('[data-act-change=arena]'); if (!sel) return;
+  S.arena = sel.value; persist(); toast(sel.value === 'random' ? 'Arena: random each fight, from the next fight.' : `Arena: ${THEMES[sel.value].name}, from the next fight.`);
+});
 document.addEventListener('pointerover', e => { if (e.target.closest && e.target.closest('[data-act=connect]')) wallet.preload(); }, { passive: true });
 document.addEventListener('touchstart', e => { if (e.target.closest && e.target.closest('[data-act=connect]')) wallet.preload(); }, { passive: true });
 
