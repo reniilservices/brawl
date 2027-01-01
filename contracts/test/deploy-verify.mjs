@@ -13,9 +13,16 @@ const pair = new ethers.Contract(a.pair, require('@uniswap/v2-core/build/Uniswap
 const [r0, r1] = await pair.getReserves(), tIs0 = (await pair.token0()).toLowerCase() === a.token.toLowerCase(), [rt, rp] = tIs0 ? [r0, r1] : [r1, r0];
 ok(rp === E('5010000'), `pool holds 5,000,000 PLS + the 10,000 first buy (${f(rp)})`);
 ok(await tok.balanceOf(a.pool) === E('300000000'), 'stake pool holds 30%');
-ok(await tok.balanceOf(ch.treasury) < E('250000000') && await tok.balanceOf(ch.treasury) >= E('248000000'), 'treasury holds its 25% (less the rewards it sent)');
+ok(await tok.balanceOf(ch.treasury) < E('250000000') && await tok.balanceOf(ch.treasury) >= E('246000000'), 'treasury holds its 25% (less the rewards it sent, plus claims)');
 ok(await tok.balanceOf(a.lock) === E('50000000') && (await lock.token()).toLowerCase() === a.token.toLowerCase(), 'team lock holds 5% and knows the token');
-ok(await pair.balanceOf('0x000000000000000000000000000000000000dEaD') > 0n && await pair.balanceOf(ch.launcher) === 0n, 'LP tokens burned; launch wallet holds none');
+const farm = c('BrawlLPRewards', a.farm), lpAll = await pair.totalSupply();
+ok(await pair.balanceOf(ch.launcher) === 0n && await farm.totalLocked() > 0n && await farm.locked(ch.treasury) === await farm.totalLocked() && await pair.balanceOf(a.farm) === await farm.totalLocked(), 'launch LP locked in the farm for good, earning for the treasury; launch wallet holds none');
+ok(await farm.totalLocked() > lpAll * 99n / 100n, 'the locked launch LP is all of the pool\'s liquidity (less PulseX\'s tiny minimum)');
+ok((await farm.treasury()).toLowerCase() === ch.treasury.toLowerCase() && (await farm.lp()).toLowerCase() === a.pair.toLowerCase() && (await farm.reward()).toLowerCase() === a.token.toLowerCase(), 'farm wired to the pool LP, $BRAWL and the treasury');
+ok(await farm.rate() > 0n, `LP farm rewards streaming (${f(await farm.rate() * 86400n)} a day)`);
+await prov.send('evm_increaseTime', [86400]); await prov.send('evm_mine', []);
+ok(await farm.earned(ch.treasury) > 0n, `launch liquidity earning for the treasury (${f(await farm.earned(ch.treasury))} so far)`);
+await (async () => { try { await farm.connect(new ethers.Wallet('0x' + (103).toString(16).padStart(64, '0'), prov)).withdraw.staticCall(1n); ok(false, 'withdraw should fail'); } catch { ok(true); } })();
 ok(await tok.balanceOf(ch.launcher) > 0n, `launch wallet got $BRAWL from the first buy (${f(await tok.balanceOf(ch.launcher))})`);
 ok(await pool.ready() && (await pool.nft()).toLowerCase() === a.nft.toLowerCase(), 'stake pool connected to token and NFT');
 ok(await nft.saleOpen() && await nft.priceOf(1) === E('500000') && await nft.priceOf(124) === E('750000') && await nft.priceOf(369) === E('1000000'), 'NFT sale open with the three stage prices');

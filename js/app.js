@@ -374,7 +374,49 @@ ${me.earned ? '<button class="btn y" data-act="stake-claim">Claim rewards</butto
 <button class="btn y">Stake</button></form>
 ${me.amount && Date.now() / 1000 >= me.unlockAt ? `<div class="row">${[30, 90, 180].map(d => `<button class="btn alt" data-act="relock" data-d="${d}">Lock again ${d} days</button>`).join('')}</div>` : ''}
 ${me.amount ? `<button class="btn alt" data-act="unstake" ${Date.now() / 1000 >= me.unlockAt ? '' : 'disabled'}>${Date.now() / 1000 >= me.unlockAt ? 'Unstake everything' : 'Locked until the unlock date'}</button>` : ''}</section>`}
+<button class="btn alt" data-act="go" data-v="pools">Provide liquidity instead: Pools</button>
 <p class="muted" style="margin:0">Rewards depend on what the treasury adds and how much others stake, so they change and can stop. $BRAWL is a game token, not an investment: only stake what you're happy to lock.</p>`;
+  },
+  pools() {
+    const P = CONFIG.pools, T = CONFIG.brawlNft.token, live_ = chain.isAddr(P.pair) && chain.isAddr(P.farm) && chain.isAddr(T), i = poolsInfo();
+    const link = u => esc(String(u).replace('{token}', T || ''));
+    const head = `<section class="win" style="text-align:left;padding:18px 16px"><span class="tag">${live_ ? 'Live' : 'Coming with $BRAWL'}</span><h1 style="font-size:40px;margin-top:6px">Pools</h1>
+<p>Add PLS and $BRAWL to the PulseX pool, stake the LP tokens you get back, and earn $BRAWL the treasury adds.</p></section>
+<section class="card"><h2 style="font-size:20px">How the LP farm works</h2>
+<div class="kv"><span>1. Add liquidity to the $BRAWL/PLS pool on PulseX. PulseX gives you LP tokens for your share of the pool.</span></div>
+<div class="kv"><span>2. Stake those LP tokens here. The treasury tops up a $BRAWL reward pot that streams out every second, shared by how much LP each wallet stakes.</span></div>
+<div class="kv"><span>3. Claim any time. Withdraw your LP any time too; there's no lock.</span></div>
+<div class="kv"><span>The launch liquidity is staked here locked for good: nobody can ever withdraw it, so the pool can't be pulled. Its share of the rewards goes to the treasury, which can feed them back into the pots.</span></div>
+<div class="kv"><span>Rewards come only from what the treasury adds. Nothing is minted, and when the pot runs dry they pause until the next top-up. The 1% burn applies to each claim.</span></div></section>`;
+    if (!live_) return head + '<p class="card dark" style="margin:0;font-weight:800">The pool and farm open when $BRAWL launches.</p>';
+    if (!i) return head + '<section class="card dark"><b>Reading the pool…</b></section>';
+    const lpWorth = lp => i.lpSupply > 0n ? [Number(lp * i.rPls / i.lpSupply) / 1e18, Number(lp * i.rTok / i.lpSupply) / 1e18] : [0, 0];
+    const worth = lp => { const [a, b] = lpWorth(lp); return `${fmt(Math.floor(a))} PLS + ${fmt(Math.floor(b))} BRAWL`; };
+    const lockedPct = i.lpSupply > 0n ? Number(i.totalLocked * 10000n / i.lpSupply) / 100 : 0, stakedPct = i.lpSupply > 0n ? Number(i.totalStaked * 10000n / i.lpSupply) / 100 : 0;
+    const pct = [25, 50, 100], m = i.me;
+    return head + `<section class="card" style="display:flex;flex-direction:column;gap:2px"><h2 style="font-size:20px">$BRAWL / PLS on PulseX</h2>
+<div class="kv"><span>Price</span><b>${i.price ? i.price.toLocaleString('en-US', { maximumSignificantDigits: 4 }) : '–'} PLS per BRAWL</b></div>
+<div class="kv"><span>In the pool</span><b>${fmt(Math.floor(Number(i.rPls) / 1e18))} PLS + ${fmt(Math.floor(Number(i.rTok) / 1e18))} BRAWL</b></div>
+<div class="kv"><span>Locked for good</span><b>${lockedPct.toFixed(1)}% of all LP</b></div>
+<div class="kv"><span>Staked in the farm</span><b>${stakedPct.toFixed(1)}% of all LP</b></div>
+<div class="row" style="margin-top:8px"><a class="btn y" href="${link(P.addLink)}" target="_blank" rel="noopener">Add liquidity ↗</a><a class="btn alt" href="${link(P.swapLink)}" target="_blank" rel="noopener">Buy $BRAWL ↗</a></div>
+<a class="muted" style="font-size:13px" href="${esc(CONFIG.explorer)}/address/${esc(P.pair)}" target="_blank" rel="noopener">Pool on PulseScan ↗</a></section>
+<section class="card" style="display:flex;flex-direction:column;gap:2px"><h2 style="font-size:20px">LP farm rewards</h2>
+<div class="kv"><span>Reward pot</span><b>${i.perDay ? `${fmt(i.perDay)} BRAWL a day until ${new Date(i.finish * 1000).toUTCString().slice(5, 16)}` : 'Paused until the next top-up'}</b></div>
+${i.perDay && i.apr != null ? `<div class="kv"><span>Rough yearly rate at today's price</span><b>${i.apr >= 1000 ? '999%+' : i.apr.toFixed(i.apr < 10 ? 1 : 0) + '%'}</b></div>` : ''}
+${i.staking ? `<div class="kv"><span>$BRAWL staking pot</span><b>${i.staking.perDay ? fmt(i.staking.perDay) + ' BRAWL a day' : 'Paused'} · <button class="linkbtn" data-act="go" data-v="stake">Stake $BRAWL</button></b></div>` : ''}</section>
+${!S.wallet ? '<p class="card dark" style="margin:0;font-weight:800">Connect your wallet to stake LP.</p>'
+  : !m ? '<section class="card dark"><b>Reading your LP…</b></section>'
+  : `<section class="card" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:20px">Your LP</h2>
+<div class="kv"><span>In your wallet</span><b>${m.wallet > 0n ? worth(m.wallet) : 'None yet'}</b></div>
+<div class="kv"><span>Staked</span><b>${m.staked > 0n ? worth(m.staked) : 'Nothing staked'}</b></div>
+${m.locked > 0n ? `<div class="kv"><span>Of that, locked for good</span><b>${worth(m.locked)}</b></div>` : ''}
+${m.staked > 0n && i.totalStaked > 0n ? `<div class="kv"><span>Your share of the farm</span><b>${(Number(m.staked * 100000n / i.totalStaked) / 1000).toFixed(2)}%${i.perDay ? ` · about ${fmt(Math.floor(i.perDay * Number(m.staked) / Number(i.totalStaked)))} BRAWL a day` : ''}</b></div>` : ''}
+<div class="kv"><span>Rewards to claim</span><b>${fmt(Math.floor(Number(m.earned) / 1e18))} BRAWL</b></div>
+${m.earned > 0n ? '<button class="btn y" data-act="lp-claim">Claim rewards</button>' : ''}
+${m.wallet > 0n ? `<div><b style="font-size:14px">Stake LP from your wallet</b><div class="row">${pct.map(p => `<button class="btn" data-act="lp-stake" data-p="${p}">${p === 100 ? 'All' : p + '%'}</button>`).join('')}</div></div>` : '<p class="muted" style="margin:0">No LP tokens in this wallet. Add liquidity on PulseX first, then come back to stake them.</p>'}
+${m.staked - m.locked > 0n ? `<div><b style="font-size:14px">Withdraw staked LP</b><div class="row">${pct.map(p => `<button class="btn alt" data-act="lp-withdraw" data-p="${p}">${p === 100 ? 'All' : p + '%'}</button>`).join('')}</div></div>` : ''}</section>`}
+<p class="muted" style="margin:0">Adding liquidity means holding both PLS and $BRAWL as their prices move; you can get back less than you put in. Rewards change with what the treasury adds and how much others stake. $BRAWL is a game token, not an investment.</p>`;
   },
   brawlnft() {
     const N = CONFIG.brawlNft, live = chain.isAddr(N.address), info = nftInfo(), mine = live ? fighters().filter(f => String(f.contract).toLowerCase() === N.address.toLowerCase()) : [];
@@ -431,6 +473,7 @@ ${ok ? '' : `<p class="card dark" style="margin:0;font-weight:800">Every fight n
   <p class="muted" style="margin:8px 0 0">${all.length ? 'Every NFT in your wallet fights for you. Pick who fights before each practice or Versus fight, and build a pod for every 3 NFTs for tournaments.' : 'No fighters yet.'}</p>
 </section>
 <section class="card dark house-card"><span><span class="tag">Coming soon</span><br><b style="font-size:20px">Brawl Fighters</b><br><span class="muted">369 house NFTs that already fight in Brawl, each holding a growing $BRAWL stake.</span></span><button class="btn y" data-act="go" data-v="brawlnft">Meet them</button></section>
+<section class="card dark house-card"><span><span class="tag">${chain.isAddr(CONFIG.pools.farm) ? 'Live' : 'Coming with $BRAWL'}</span><br><b style="font-size:20px">Pools</b><br><span class="muted">Add liquidity to the $BRAWL/PLS pool, stake your LP and earn treasury-funded $BRAWL rewards.</span></span><button class="btn y" data-act="go" data-v="pools">Open pools</button></section>
 <section class="card dark house-card"><span><span class="tag">Coming with $BRAWL</span><br><b style="font-size:20px">Stake $BRAWL</b><br><span class="muted">Lock $BRAWL for 30 to 180 days for a staker badge and a share of treasury-funded rewards.</span></span><button class="btn alt" data-act="go" data-v="stake">How it works</button></section>
 ${S.wallet ? '' : walletCard()}
 ${iosHint()}
@@ -903,6 +946,51 @@ function stakeMe() {
   })().catch(() => {}); }
   return stakeMine;
 }
+// Pool + LP farm state (read every 20 s while the page is open).
+let poolsState = null, poolsAt = 0;
+function poolsInfo() {
+  const P = CONFIG.pools, T = CONFIG.brawlNft.token, K = CONFIG.staking; if (!chain.isAddr(P.pair) || !chain.isAddr(P.farm)) return null;
+  if (Date.now() - poolsAt > 20e3) { poolsAt = Date.now(); (async () => {
+    const big = x => BigInt(x && x !== '0x' ? x : '0x0'), W = S.wallet ? addrWord(S.wallet) : null;
+    const [res, t0, sup, ts, tl, rt, fin, sRt, sFin] = await Promise.all([call_(P.pair, '0x0902f1ac'), call_(P.pair, '0x0dfe1681'), call_(P.pair, '0x18160ddd'),
+      call_(P.farm, '0x817b1cd2'), call_(P.farm, '0x56891412'), call_(P.farm, '0x2c4e722e'), call_(P.farm, '0xd56b2889'),
+      chain.isAddr(K.address) ? call_(K.address, '0x2c4e722e') : '0x0', chain.isAddr(K.address) ? call_(K.address, '0xd56b2889') : '0x0']);
+    const h = String(res).replace(/^0x/, ''), r0 = BigInt('0x' + (h.slice(0, 64) || '0')), r1 = BigInt('0x' + (h.slice(64, 128) || '0'));
+    const tokIs0 = ('0x' + String(t0).slice(-40)).toLowerCase() === String(T).toLowerCase(), rTok = tokIs0 ? r0 : r1, rPls = tokIs0 ? r1 : r0;
+    const now = Date.now() / 1000, finish = Number(big(fin)), rate = big(rt), perDay = finish > now ? Math.floor(Number(rate * 86400n) / 1e18) : 0;
+    const price = rTok > 0n ? Number(rPls * 1000000n / rTok) / 1e6 : 0, lpSupply = big(sup), totalStaked = big(ts);
+    const stakedPls = lpSupply > 0n ? 2 * Number(totalStaked * rPls / lpSupply) / 1e18 : 0;
+    const apr = perDay && stakedPls > 0 ? perDay * 365 * price / stakedPls * 100 : null;
+    const sf = Number(big(sFin)), st = chain.isAddr(K.address) ? { perDay: sf > now ? Math.floor(Number(big(sRt) * 86400n) / 1e18) : 0 } : null;
+    let me = null;
+    if (W) { const [wb, sk, lk, er] = await Promise.all([call_(P.pair, '0x70a08231' + W), call_(P.farm, '0x98807d84' + W), call_(P.farm, '0xcbf9fe5f' + W), call_(P.farm, '0x008cc262' + W)]);
+      me = { wallet: big(wb), staked: big(sk), locked: big(lk), earned: big(er) }; }
+    poolsState = { rTok, rPls, price, lpSupply, totalStaked, totalLocked: big(tl), perDay, finish, apr, staking: st, me };
+    if (view === 'pools' && !live) render();
+  })().catch(e => console.warn('pools read failed', e)); }
+  return poolsState;
+}
+const w64 = x => BigInt(x).toString(16).padStart(64, '0');
+async function doLpStake(p) {
+  const P = CONFIG.pools, m = poolsInfo()?.me; if (!m || m.wallet === 0n) return toast('No LP tokens in this wallet.');
+  const amt = m.wallet * BigInt(p) / 100n; if (amt === 0n) return toast('That amount is too small.');
+  try {
+    const al = BigInt(await call_(P.pair, '0xdd62ed3e' + addrWord(S.wallet) + addrWord(P.farm)) || '0x0');
+    if (al < amt) await sendTx('0x095ea7b3' + addrWord(P.farm) + w64(amt), 0n, 'allowing the farm to take your LP tokens', P.pair);
+    await sendTx('0xa694fc3a' + w64(amt), 0n, 'staking your LP tokens', P.farm);
+    toast('LP staked. You are earning from now on.', 6000); poolsAt = 0; render();
+  } catch (e) { toast(e.message || 'Staking cancelled.'); }
+}
+async function doLpWithdraw(p) {
+  const m = poolsInfo()?.me; if (!m) return; const free = m.staked - m.locked, amt = p === 100 ? free : free * BigInt(p) / 100n;
+  if (amt <= 0n) return toast('Nothing to withdraw.');
+  try { await sendTx('0x2e1a7d4d' + w64(amt), 0n, 'withdrawing your LP tokens', CONFIG.pools.farm); toast('LP back in your wallet. Rewards so far stay claimable.', 6000); poolsAt = 0; render(); }
+  catch (e) { toast(e.message || 'Withdraw cancelled.'); }
+}
+async function doLpClaim() {
+  try { await sendTx('0x4e71d92d', 0n, 'claiming your LP farm rewards', CONFIG.pools.farm); toast('Rewards claimed.', 5000); poolsAt = 0; render(); }
+  catch (e) { toast(e.message || 'Claim cancelled.'); }
+}
 // Staker badge for any wallet on screen (read lazily, cached 10 minutes).
 function stakerBadge(wallet) {
   const K = CONFIG.staking; if (!chain.isAddr(K.address) || !wallet) return '';
@@ -1315,7 +1403,7 @@ async function sendTx(data, valueWei, what, to = FEES.escrow.address) {
     if (code && ESCROW_ERRORS[code.toLowerCase()]) throw new Error(ESCROW_ERRORS[code.toLowerCase()]);
     if (/insufficient funds/i.test(e.message)) throw new Error(`Not enough PLS in your wallet for ${what} and gas.`);
   }
-  if (gas) call.gas = hex(BigInt(gas) * 6n / 5n);
+  if (gas) call.gas = hex(BigInt(gas) * 3n / 2n + 30000n);   // margin: estimates can undercount $BRAWL's burn on transfer; unused gas is not charged
   toast(`Confirm ${what} in your wallet…`, 8000);
   const tx = await prov.request({ method: 'eth_sendTransaction', params: [call] });
   toast('Waiting for PulseChain to confirm…', 20000);
@@ -1694,6 +1782,9 @@ document.addEventListener('click', async e => {
   else if (a === 'skip') { if (!live.done) { live.i = live.res.events.length; step(); } else step(); }
   else if (a === 'unstake') doUnstake();
   else if (a === 'stake-claim') doClaimStake();
+  else if (a === 'lp-stake') doLpStake(Number(b.dataset.p));
+  else if (a === 'lp-withdraw') doLpWithdraw(Number(b.dataset.p));
+  else if (a === 'lp-claim') doLpClaim();
   else if (a === 'relock') doRelock(Number(b.dataset.d));
   else if (a === 'music') { music.toggle(); live ? renderBattle() : render(); }
   else if (a === 'connect') { const old = b.textContent; b.disabled = true; b.textContent = 'Opening wallets…'; let addr = null; try { addr = await wallet.connect(); } catch (err) { toast(err.message || 'Wallet connection cancelled.'); } finally { b.disabled = false; b.textContent = old; } if (addr) { cloudLogin(wallet.lastProvider); await useWallet(addr); } }

@@ -427,3 +427,4 @@ button,.btn,.chip{touch-action:manipulation;-webkit-tap-highlight-color:transpar
 .stages>div{border:2px solid var(--line);padding:8px;display:flex;flex-direction:column;gap:2px;font-size:12px;font-weight:700}
 .stages>div b{font-size:14px}
 .stages>div.on{border-color:#00def9;background:rgba(0,222,249,.1)}
+.linkbtn{background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit;font-weight:800;padding:0}

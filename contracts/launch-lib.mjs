@@ -32,7 +32,9 @@ export async function routerInfo(router, runner) {
  * @param o.nftPrices     NFT prices in PLS wei for stages 1-3 (123 NFTs each)
  * @param o.openSale      open the NFT sale right after the pool opens (default true)
  * @param o.placeholder   tokenURI shown until the NFT art is out
- * @param o.lpTo          who gets the pool's LP tokens (DEAD = locked for good)
+ * @param o.lockLp        stake the launch LP in the farm, locked for good (default true); false burns it
+ * @param o.lpRewardsTo   who claims the locked launch LP's farm rewards (default the treasury)
+ * @param o.lpTo          with lockLp false: who gets the LP tokens (default DEAD = burned)
  */
 export async function launch(o) {
   const log = o.log || console.log, wait = async tx => (await tx).wait(o.confirmations || 1);
@@ -66,10 +68,22 @@ export async function launch(o) {
   const router = new ethers.Contract(o.router, ROUTER_ABI, o.signer);
   await wait(token.approve(o.router, amounts.lp));
   const deadline = Math.floor(Date.now() / 1000) + 1800;
-  await wait(router.addLiquidityETH(await token.getAddress(), amounts.lp, amounts.lp * 98n / 100n, o.poolPls, o.lpTo, deadline, { value: o.poolPls }));
+  // The launch liquidity is staked in the LP farm, locked for good (it can never be withdrawn), so it
+  // earns farm rewards for `lpRewardsTo` (the treasury unless set). With lockLp false it is burned instead.
+  const lockLp = o.lockLp !== false;
+  await wait(router.addLiquidityETH(await token.getAddress(), amounts.lp, amounts.lp * 98n / 100n, o.poolPls, lockLp ? me : (o.lpTo || DEAD), deadline, { value: o.poolPls }));
   const { factory, wpls } = await routerInfo(o.router, o.signer);
   const pair = await new ethers.Contract(factory, FACTORY_ABI, o.signer).getPair(await token.getAddress(), wpls);
   log(`  pool: ${pair}`);
+  log('6b. LP farm (treasury-funded rewards for LP stakers)');
+  const farm = await deploy('BrawlLPRewards', pair, await token.getAddress(), o.treasury);
+  if (lockLp) {
+    const lpTok = new ethers.Contract(pair, ['function balanceOf(address) view returns (uint256)', 'function approve(address,uint256) returns (bool)'], o.signer);
+    const bal = await lpTok.balanceOf(me);
+    await wait(lpTok.approve(await farm.getAddress(), bal));
+    await wait(farm.lockForever(bal, o.lpRewardsTo || o.treasury));
+    log(`  launch LP locked in the farm for good; rewards go to ${o.lpRewardsTo || o.treasury}`);
+  }
   if (o.openSale !== false) { log('7. Open the Brawl Fighters sale'); await wait(nft.setSale(true)); }
-  return { token, pool, lock, nft, staking, pair, amounts, release };
+  return { token, pool, lock, nft, staking, farm, pair, amounts, release };
 }

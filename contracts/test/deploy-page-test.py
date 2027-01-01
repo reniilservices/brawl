@@ -20,6 +20,7 @@ PROVIDER = """
     },
     on: (ev, fn) => { (handlers[ev] ||= []).push(fn); }, removeListener() {} };
   window.__setAcct = a => { acct = a; localStorage.setItem('__acct', a); (handlers.accountsChanged || []).forEach(f => f([a])); };
+  window.__mine = async secs => { await rpc('evm_increaseTime', [secs]); await rpc('evm_mine', []); };
   window.ethereum = p;
   const ann = () => window.dispatchEvent(new CustomEvent('eip6963:announceProvider', { detail: Object.freeze({ info: { uuid: 't1', name: 'Test Wallet', icon: '', rdns: 'io.test' }, provider: p }) }));
   window.addEventListener('eip6963:requestProvider', ann); setTimeout(ann, 0);
@@ -41,7 +42,7 @@ async def main():
             await pg.wait_for_timeout(1000)
             done = await pg.evaluate("Object.keys(JSON.parse(localStorage.getItem('brawl.deploy.v1')).done).length")
             busy = await pg.evaluate("!!document.querySelector('#runAll:disabled')") 
-            if done >= 17 or (i > 5 and not busy and done > 0 and await pg.evaluate("!document.querySelector('[data-run]')") ): break
+            if done >= 20 or (i > 5 and not busy and done > 0 and await pg.evaluate("!document.querySelector('[data-run]')") ): break
             if i > 5 and not busy: break
         st = await pg.evaluate("JSON.parse(localStorage.getItem('brawl.deploy.v1'))")
         print('steps done:', len(st['done']), list(st['done'].keys()))
@@ -55,6 +56,14 @@ async def main():
         if await pg.query_selector('#tApprove'):
             await pg.click('#tApprove'); await pg.wait_for_timeout(8000)
             await pg.click('#tAdd'); await pg.wait_for_timeout(8000)
+            await pg.click('#fApprove'); await pg.wait_for_timeout(8000)
+            await pg.click('#fAdd'); await pg.wait_for_timeout(8000)
+            await pg.evaluate("window.__mine && window.__mine(86400*3)"); await pg.wait_for_timeout(1000)
+            await pg.evaluate("window.__setAcct('%s')" % C['launcher']); await pg.wait_for_timeout(1000)
+            await pg.evaluate("window.__setAcct('%s')" % C['treasury']); await pg.wait_for_timeout(2500)
+            print('farm claim row:', await pg.evaluate("document.getElementById('fClaimRow')?.textContent||''"))
+            if await pg.query_selector('#fClaim'):
+                await pg.click('#fClaim'); await pg.wait_for_timeout(8000)
         print('log top after treasury:', (await pg.inner_text('#log')).split('\n')[:3])
         json.dump(st, open('/home/claude/deploytest/state.json', 'w'))
         print('result has config:', 'brawlNft' in await pg.inner_text('#resultBox'))

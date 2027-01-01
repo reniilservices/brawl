@@ -3,8 +3,8 @@
 //
 //   node extras.mjs stake-rewards --amount 2000000 --days 30 [--go]
 //       (use the TREASURY wallet's key: tops up the staking reward pot; run it again any time to add more)
-//   node extras.mjs lp-rewards --amount 20000000 --days 90 [--go]
-//       (use the TREASURY wallet's key: it sends the $BRAWL pot and starts the campaign)
+//   node extras.mjs lp-rewards --amount 2000000 --days 30 [--go]
+//       (use the TREASURY wallet's key: tops up the LP farm's reward pot; run it again any time to add more)
 //
 // Without --go every command only checks and prints what it would do.
 import { ethers } from 'ethers';
@@ -38,15 +38,18 @@ if (cmd === 'stake-rewards') {
   await (await st.addRewards(amount, days)).wait(2);
   console.log('Added. Stakers start earning straight away.');
 } else if (cmd === 'lp-rewards') {
-  const amount = ethers.parseEther(opt('amount', '0')), days = Number(opt('days', '90'));
-  if (amount <= 0n || days < 7 || days > 730) { console.log('Give --amount (whole $BRAWL) and --days (7 to 730).'); process.exit(1); }
-  const bal = await token.balanceOf(me);
-  console.log(`Wallet ${me}\n$BRAWL balance ${fmt(bal)}\nPot ${fmt(amount)} (about ${fmt(amount * 99n / 100n)} arrives after the 1% burn) over ${days} days\nLP token: ${L.pair}`);
+  // Tops up the LP farm the launch deployed (treasury wallet). Run again any time to add more.
+  const amount = ethers.parseEther(opt('amount', '0')), days = Number(opt('days', '30'));
+  if (amount <= 0n || days < 7 || days > 365) { console.log('Give --amount (whole $BRAWL) and --days (7 to 365).'); process.exit(1); }
+  if (!L.farm) { console.log('launched.json has no LP farm address.'); process.exit(1); }
+  const farm = new ethers.Contract(L.farm, A.BrawlLPRewards.abi, signer);
+  const [bal, tre, fin, rate, staked, lockedLp] = await Promise.all([token.balanceOf(me), farm.treasury(), farm.finish(), farm.rate(), farm.totalStaked(), farm.totalLocked()]);
+  if (tre.toLowerCase() !== me.toLowerCase()) { console.log(`Only the treasury wallet (${tre}) can add LP rewards. This key is ${me}.`); process.exit(1); }
+  const now = BigInt(Math.floor(Date.now() / 1000)), left = fin > now ? (fin - now) * rate : 0n, add = amount * 99n / 100n;
+  console.log(`Treasury ${me}\n$BRAWL balance ${fmt(bal)}\nLP staked ${fmt(staked)} (locked for good: ${fmt(lockedLp)})\nStill streaming ${fmt(left)}; adding ${fmt(amount)} (about ${fmt(add)} after the burn)\nNew stream: ${fmt((left + add) / BigInt(days))} $BRAWL a day for ${days} days`);
   if (bal < amount) { console.log('Not enough $BRAWL in this wallet.'); process.exit(1); }
-  if (!go) { console.log('Check only. Add --go to deploy, fund and start.'); process.exit(0); }
-  const lr = await deploy('BrawlLPRewards', L.pair, L.token, me); const at = await lr.getAddress();
-  console.log('LP rewards contract:', at);
-  await (await token.transfer(at, amount)).wait(2);
-  await (await lr.start(days)).wait(2);
-  save('lpRewards', at); console.log('Started. Saved in launched.json.');
+  if (!go) { console.log('Check only. Add --go to approve and add the rewards.'); process.exit(0); }
+  await (await token.approve(L.farm, amount)).wait(2);
+  await (await farm.addRewards(amount, days)).wait(2);
+  console.log('Added. LP stakers start earning straight away.');
 } else console.log('Commands: stake-rewards, lp-rewards (see the top of this file).');

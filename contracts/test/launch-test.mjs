@@ -58,7 +58,9 @@ const [r0, r1] = await P.getReserves(), t0 = (await P.token0()).toLowerCase() ==
 const [rTok, rPls] = t0 ? [r0, r1] : [r1, r0];
 ok(rTok === amounts.lp * 99n / 100n, 'pool got 99% of the 40% (1% burned)');
 ok(rPls === POOL_PLS, 'pool holds the 5M PLS');
-ok(await P.balanceOf(DEAD) > 0n && await P.balanceOf(deployer.address) === 0n, 'LP tokens sent to the dead address (liquidity locked for good)');
+const FARM = L.farm, FA = await FARM.getAddress(), lpLaunch = await FARM.totalLocked();
+ok(lpLaunch > 0n && await FARM.locked(treasury.address) === lpLaunch && await FARM.staked(treasury.address) === lpLaunch && await P.balanceOf(FA) === lpLaunch, 'launch LP staked in the farm, locked for good, earning for the treasury');
+ok(await P.balanceOf(deployer.address) === 0n, 'launch wallet keeps no LP');
 ok(await token.totalSupply() === SUPPLY * U - amounts.lp / 100n, 'total supply down by the pool burn');
 ok(await token.totalBurned() === amounts.lp / 100n, 'totalBurned counts it');
 ok(before - await provider.getBalance(deployer.address) >= POOL_PLS, 'launch wallet paid the 5M PLS');
@@ -249,9 +251,10 @@ ok(await nft.owner() === bob.address, 'owner handover');
   ok(!A.BrawlStaking.abi.some(x => x.type === 'function' && /owner|rescue|sweep|setFee|withdrawAll/i.test(x.name)), 'no owner or admin escape hatch');
 }
 
-// ---- liquidity rewards ----
+// ---- LP farm: treasury-funded rewards; the launch LP is locked in it for good ----
 {
-  const day = 86400, RT = A.BrawlLPRewards, W = await weth.getAddress();
+  const day = 86400, W = await weth.getAddress(), G = { gasLimit: 700_000 };
+  await reverts(FARM.connect(treasury).withdraw.staticCall(1n), 'TooMuch', 'locked launch LP can never be withdrawn, not even by its owner');
   // bob and carol add liquidity to get LP tokens
   for (const who of [bob, carol]) {
     await (await token.connect(treasury).transfer(who.address, E(2_000_000))).wait();
@@ -260,46 +263,48 @@ ok(await nft.owner() === bob.address, 'owner handover');
   }
   const lpBob = await P.balanceOf(bob.address), lpCarol = await P.balanceOf(carol.address);
   ok(lpBob > 0n && lpCarol > 0n, 'players got LP tokens from PulseX-style liquidity');
-  const f = new ethers.ContractFactory(RT.abi, RT.bytecode, treasury);
-  const lr = await f.deploy(pair, T, treasury.address); await lr.waitForDeployment(); const LR = await lr.getAddress();
-  await reverts(lr.connect(bob).stake(1n), 'NotStarted', 'no staking before the campaign starts');
-  await (await token.connect(treasury).transfer(LR, E(3_000_000))).wait();
-  await reverts(lr.connect(bob).start(30), 'NotStarter', 'only the treasury can start it');
-  await reverts(lr.start(3), 'BadDays', 'campaign at least 7 days');
-  await (await lr.start(30)).wait();
-  ok(await lr.pot() === E(2_970_000), 'pot is what arrived after the burn');
-  await reverts(lr.start(30), 'Started_', 'start once only');
-  await warp(3 * day);                                    // nobody staking for 3 days: unassigned
-  await (await P.connect(bob).approve(LR, ethers.MaxUint256)).wait();
-  await (await lr.connect(bob).stake(lpBob)).wait();
+  await reverts(FARM.connect(bob).addRewards.staticCall(E(1), 30), 'NotTreasury', 'only the treasury adds LP rewards');
+  await (await token.connect(treasury).approve(FA, ethers.MaxUint256)).wait();
+  await reverts(FARM.connect(treasury).addRewards.staticCall(E(1), 3), 'BadDays', 'reward stream at least 7 days');
+  await (await FARM.connect(treasury).addRewards(E(3_000_000), 30, G)).wait();
+  const rate = await FARM.rate();
+  ok(rate === E(2_970_000) / BigInt(30 * day), 'pot (after the burn) streams evenly over 30 days');
+  await (await P.connect(bob).approve(FA, ethers.MaxUint256)).wait();
+  await (await P.connect(carol).approve(FA, ethers.MaxUint256)).wait();
+  await (await FARM.connect(bob).stake(lpBob, G)).wait();
+  await (await FARM.connect(carol).stake(lpCarol, G)).wait();
   await warp(10 * day);
-  await (await P.connect(carol).approve(LR, ethers.MaxUint256)).wait();
-  await (await lr.connect(carol).stake(lpCarol)).wait();
-  await warp(10 * day);
-  const eb = await lr.earned(bob.address), ec = await lr.earned(carol.address), rate = await lr.rate();
-  const shareB = Number(lpBob) / Number(lpBob + lpCarol);
-  near(eb, rate * BigInt(10 * day) + BigInt(Math.round(Number(rate) * 10 * day * shareB)), rate * 40n, 'bob: all of 10 days, then his share of the next 10');
-  near(ec, BigInt(Math.round(Number(rate) * 10 * day * (1 - shareB))), rate * 40n, 'carol: her share of the last 10 days');
-  const before = await token.balanceOf(bob.address);
-  await (await lr.connect(bob).claim({ gasLimit: 300_000 })).wait();
-  const gotB = await token.balanceOf(bob.address) - before;
-  near(gotB, eb * 99n / 100n, rate * 10n, 'claim pays $BRAWL (1% burned)');
-  await reverts(lr.connect(bob).withdraw(lpBob + 1n), 'TooMuch', "can't withdraw more LP than staked");
-  await (await lr.connect(bob).withdraw(lpBob / 2n, { gasLimit: 300_000 })).wait();
-  ok(await P.balanceOf(bob.address) === lpBob / 2n, 'LP comes back whenever you like');
-  await reverts(lr.sweepUnassigned(), 'NotEnded', 'no sweep before the end');
-  await warp(10 * day);
-  const endC = await lr.earned(carol.address);
+  const tot = lpLaunch + lpBob + lpCarol, streamed = rate * BigInt(10 * day);
+  const et = await FARM.earned(treasury.address), eb = await FARM.earned(bob.address), ec = await FARM.earned(carol.address);
+  near(et, streamed * lpLaunch / tot, rate * 30n, 'the locked launch LP earns its share for the treasury');
+  near(eb, streamed * lpBob / tot, rate * 30n, 'bob earns by his share of LP');
+  near(ec, streamed * lpCarol / tot, rate * 30n, 'carol earns by her share of LP');
+  const tb0 = await token.balanceOf(treasury.address);
+  await (await FARM.connect(treasury).claim(G)).wait();
+  near(await token.balanceOf(treasury.address) - tb0, et * 99n / 100n, rate * 20n, 'treasury claims the launch LP rewards (1% burned)');
+  ok(await FARM.locked(treasury.address) === lpLaunch, 'claiming leaves the locked LP in place');
+  const bb0 = await token.balanceOf(bob.address);
+  await (await FARM.connect(bob).claim(G)).wait();
+  near(await token.balanceOf(bob.address) - bb0, eb * 99n / 100n, rate * 20n, 'bob claims in $BRAWL');
+  await reverts(FARM.connect(bob).withdraw.staticCall(lpBob + 1n), 'TooMuch', "can't withdraw more LP than staked");
+  await (await FARM.connect(bob).withdraw(lpBob / 2n, G)).wait();
+  ok(await P.balanceOf(bob.address) === lpBob / 2n, 'normal LP comes back whenever you like');
+  // top up mid-stream: what is left plus the new amount over the next 30 days
+  const left = (await FARM.finish() - BigInt(await now()) - 1n) * rate;
+  await (await FARM.connect(treasury).addRewards(E(1_000_000), 30, G)).wait();
+  near(await FARM.rate(), (left + E(990_000)) / BigInt(30 * day), rate / 1000n + 10n, 'a top-up streams what is left plus the new amount');
+  await reverts(FARM.connect(treasury).reclaimUnassigned.staticCall(), 'Zero', 'nothing unassigned: the locked launch LP always counts');
+  await warp(31 * day);
+  const endC = await FARM.earned(carol.address);
   await warp(5 * day);
-  ok(await lr.earned(carol.address) === endC, 'no rewards after the campaign ends');
-  const tb = await token.balanceOf(treasury.address);
-  await (await lr.connect(bob).sweepUnassigned({ gasLimit: 300_000 })).wait();
-  const swept = await token.balanceOf(treasury.address) - tb;
-  near(swept, rate * BigInt(3 * day) * 99n / 100n, rate * 40n, 'the 3 days nobody staked go back to the treasury');
-  await (await lr.connect(carol).exit({ gasLimit: 400_000 })).wait();
-  await (await lr.connect(bob).exit({ gasLimit: 400_000 })).wait();
-  ok(await lr.totalStaked() === 0n && await P.balanceOf(LR) === 0n, 'everyone can exit: all LP returned');
-  ok(await token.balanceOf(LR) < E(1), 'pot fully paid out or swept (only rounding dust left)');
+  ok(await FARM.earned(carol.address) === endC, 'no rewards after the stream ends, until the next top-up');
+  await (await FARM.connect(carol).exit({ gasLimit: 900_000 })).wait();
+  await (await FARM.connect(bob).exit({ gasLimit: 900_000 })).wait();
+  await (await FARM.connect(treasury).exit({ gasLimit: 900_000 })).wait();
+  ok(await P.balanceOf(carol.address) === lpCarol && await FARM.staked(carol.address) === 0n, 'exit returns all normal LP and the rewards');
+  ok(await FARM.totalStaked() === lpLaunch && await P.balanceOf(FA) === lpLaunch, 'after everyone exits, only the locked launch LP remains, for good');
+  ok(await token.balanceOf(FA) >= await FARM.reserved() && await FARM.reserved() < E(1), 'farm can pay everything it owes (only dust left)');
+  ok(!A.BrawlLPRewards.abi.some(x => x.type === 'function' && /owner|rescue|sweep|unlock|withdrawLocked/i.test(x.name)), 'no owner and no way to unlock locked LP');
 }
 
 console.log(`launch tests: ${pass} passed, ${fail} failed`);

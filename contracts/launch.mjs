@@ -28,6 +28,8 @@ const C = {
   openSale: process.env.BRAWL_OPEN_SALE !== 'no',
   placeholder: process.env.BRAWL_NFT_PLACEHOLDER || 'https://brawlonpulse.xyz/nft/placeholder.json',
   lpTo: process.env.BRAWL_LP_TO || DEAD,
+  lockLp: process.env.BRAWL_LOCK_LP !== 'no',
+  lpRewardsTo: process.env.BRAWL_LP_REWARDS_TO || process.env.BRAWL_TREASURY,
   gasReserve: ethers.parseEther('300000')                             // PLS kept for gas
 };
 
@@ -59,7 +61,7 @@ Supply          ${C.supply.toLocaleString('en-US')} BRAWL, 1% burned on every tr
 Split           pool ${SPLIT.lp}% · NFT stakes ${SPLIT.nfts}% · treasury ${SPLIT.treasury}% · team ${SPLIT.team}% (locked ${C.teamLockDays} days)
 Pool            ${fmt(C.poolPls)} PLS + ${(C.supply * BigInt(SPLIT.lp) / 100n).toLocaleString('en-US')} BRAWL
                 starting price ≈ ${(Number(ethers.formatEther(C.poolPls)) / Number(C.supply * BigInt(SPLIT.lp) / 100n)).toPrecision(4)} PLS per BRAWL
-LP tokens to    ${C.lpTo}${same(C.lpTo, DEAD) ? '  (burned: the pool can never be pulled)' : ''}
+Launch LP       ${C.lockLp ? `staked in the LP farm, locked for good (never withdrawable); its farm rewards go to ${C.lpRewardsTo}` : `to ${C.lpTo}${same(C.lpTo, DEAD) ? ' (burned: the pool can never be pulled)' : ''}`}
 Treasury        ${C.treasury}
 Team            ${C.team}
 NFT             369 Brawl Fighters: ${C.nftPrices.map(fmt).join(' / ')} PLS (3 stages of 123), sale ${C.openSale ? 'opens right after the pool' : 'stays closed until you open it'}
@@ -72,7 +74,7 @@ const A = JSON.parse(fs.readFileSync(new URL('./Launch.json', import.meta.url), 
 const r = await launch({ signer, A, ...C, confirmations: 2 });
 const out = {
   chainId: 369, token: await r.token.getAddress(), stakePool: await r.pool.getAddress(), teamLock: await r.lock.getAddress(),
-  nft: await r.nft.getAddress(), staking: await r.staking.getAddress(), pair: r.pair, teamRelease: new Date(r.release * 1000).toISOString(), lpTo: C.lpTo, treasury: C.treasury
+  nft: await r.nft.getAddress(), staking: await r.staking.getAddress(), farm: await r.farm.getAddress(), pair: r.pair, teamRelease: new Date(r.release * 1000).toISOString(), lpTo: C.lpTo, treasury: C.treasury
 };
 fs.writeFileSync(new URL('./launched.json', import.meta.url), JSON.stringify(out, null, 2));
 console.log('\nDone. Addresses saved in contracts/launched.json — send me that file (it holds no secrets).');

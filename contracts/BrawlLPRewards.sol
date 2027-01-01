@@ -7,111 +7,143 @@ interface IERC20L {
     function balanceOf(address who) external view returns (uint256);
 }
 
-/// @title Brawl liquidity rewards: stake the $BRAWL/WPLS PulseX LP token, earn $BRAWL from a fixed pot.
-/// @notice A one-off, time-limited campaign to deepen the pool. The treasury funds the pot, then
-/// `start(days)` spreads it evenly over that time among everyone staking LP, in proportion to their
-/// stake. Nothing is minted. LP can be taken out at any time. Reward time when nobody is staking
-/// is never assigned; after the campaign ends that unassigned part can only go back to the treasury.
-/// Rewards are paid in $BRAWL, so the token's 1% burn applies to each payout.
+/// @title Brawl LP farm: stake the $BRAWL/WPLS PulseX LP token, earn $BRAWL the treasury adds.
+/// @notice Rewards: the treasury tops up a $BRAWL pot with addRewards(amount, days), which streams
+/// evenly over those days to everyone staking LP, in proportion to their LP. Nothing is minted.
+/// Stream time with nobody staking is never assigned and only the treasury can take it back.
+/// Normal stakes can be withdrawn any time. Locked stakes (lockForever) can NEVER be withdrawn, by
+/// anyone: that liquidity stays in the pool for good, but its rewards can still be claimed by the
+/// wallet it was locked for. The launch liquidity is locked this way.
+/// Rewards are paid in $BRAWL, so the token's 1% burn applies to each claim. No owner.
 contract BrawlLPRewards {
     IERC20L public immutable lp;
     IERC20L public immutable reward;
     address public immutable treasury;
-    address public immutable starter;
 
-    uint256 public rate;            // reward per second (18 decimals of reward token)
-    uint256 public start_;
+    uint256 public totalStaked;
+    uint256 public totalLocked;
+    mapping(address => uint256) public staked;   // all LP counted for a wallet, locked included
+    mapping(address => uint256) public locked;   // part of `staked` that can never be withdrawn
+
+    uint256 public rate;            // reward per second
     uint256 public finish;
     uint256 public lastUpdate;
     uint256 public perTokenStored;  // reward per LP token, scaled by 1e18
-    uint256 public totalStaked;
-    uint256 public assigned;        // reward assigned to stakers so far
-    uint256 public paid;            // reward paid out so far
-    uint256 public pot;             // reward the campaign started with
-    bool public swept;
-
-    mapping(address => uint256) public staked;
+    uint256 public unassigned;      // stream time with nobody staking
+    uint256 public reserved;        // reward tokens owed or still to stream
     mapping(address => uint256) public perTokenPaid;
     mapping(address => uint256) public owed;
 
-    event Started(uint256 pot, uint256 start, uint256 finish);
     event Staked(address indexed who, uint256 amount);
+    event LockedForever(address indexed from, address indexed beneficiary, uint256 amount);
     event Withdrawn(address indexed who, uint256 amount);
     event Claimed(address indexed who, uint256 amount);
-    event Swept(uint256 amount);
+    event RewardsAdded(uint256 amount, uint256 rate, uint256 finish);
+    event Reclaimed(uint256 amount);
 
-    error NotStarter(); error Started_(); error NotStarted(); error Zero(); error TooMuch(); error NotEnded(); error BadDays();
+    error Zero(); error TooMuch(); error NotTreasury(); error BadDays();
 
     constructor(address lp_, address reward_, address treasury_) {
         if (lp_ == address(0) || reward_ == address(0) || treasury_ == address(0)) revert Zero();
-        lp = IERC20L(lp_); reward = IERC20L(reward_); treasury = treasury_; starter = msg.sender;
+        lp = IERC20L(lp_); reward = IERC20L(reward_); treasury = treasury_;
     }
 
+    // ---------- accounting ----------
     function _now() internal view returns (uint256) { return block.timestamp < finish ? block.timestamp : finish; }
     function perToken() public view returns (uint256) {
-        if (totalStaked == 0 || start_ == 0) return perTokenStored;
+        if (totalStaked == 0 || lastUpdate >= _now()) return perTokenStored;
         return perTokenStored + (_now() - lastUpdate) * rate * 1e18 / totalStaked;
     }
     function earned(address who) public view returns (uint256) {
         return owed[who] + staked[who] * (perToken() - perTokenPaid[who]) / 1e18;
     }
-    modifier update(address who) {
-        if (start_ != 0) {
-            uint256 t = _now();
-            if (totalStaked > 0) { uint256 add = (t - lastUpdate) * rate; assigned += add; perTokenStored += add * 1e18 / totalStaked; }
+    function _update(address who) internal {
+        uint256 t = _now();
+        if (t > lastUpdate) {
+            if (totalStaked == 0) unassigned += (t - lastUpdate) * rate;
+            else perTokenStored += (t - lastUpdate) * rate * 1e18 / totalStaked;
             lastUpdate = t;
         }
         if (who != address(0)) { owed[who] = earned(who); perTokenPaid[who] = perTokenStored; }
-        _;
     }
-
-    /// Starts the campaign with whatever reward tokens this contract holds. Once only.
-    function start(uint256 days_) external update(address(0)) {
-        if (msg.sender != starter) revert NotStarter();
-        if (start_ != 0) revert Started_();
-        if (days_ < 7 || days_ > 730) revert BadDays();
-        pot = reward.balanceOf(address(this));
-        if (pot == 0) revert Zero();
-        rate = pot / (days_ * 1 days);
-        start_ = block.timestamp; lastUpdate = block.timestamp; finish = block.timestamp + days_ * 1 days;
-        emit Started(pot, start_, finish);
-    }
-
-    function stake(uint256 amount) external update(msg.sender) {
-        if (start_ == 0) revert NotStarted();
-        if (amount == 0) revert Zero();
+    function _pull(uint256 amount) internal returns (uint256 got) {
         uint256 b = lp.balanceOf(address(this));
         lp.transferFrom(msg.sender, address(this), amount);
-        uint256 got = lp.balanceOf(address(this)) - b;
+        got = lp.balanceOf(address(this)) - b;
+        if (got == 0) revert Zero();
+    }
+
+    // ---------- stakers ----------
+    function stake(uint256 amount) external {
+        if (amount == 0) revert Zero();
+        _update(msg.sender);
+        uint256 got = _pull(amount);
         staked[msg.sender] += got; totalStaked += got;
         emit Staked(msg.sender, got);
     }
 
-    function withdraw(uint256 amount) public update(msg.sender) {
+    /// @notice Stakes LP for `beneficiary` so it can never be withdrawn. Its rewards go to `beneficiary`.
+    function lockForever(uint256 amount, address beneficiary) external {
+        if (amount == 0 || beneficiary == address(0)) revert Zero();
+        _update(beneficiary);
+        uint256 got = _pull(amount);
+        staked[beneficiary] += got; locked[beneficiary] += got;
+        totalStaked += got; totalLocked += got;
+        emit LockedForever(msg.sender, beneficiary, got);
+    }
+
+    /// @notice Takes back LP you staked normally (never locked LP).
+    function withdraw(uint256 amount) public {
         if (amount == 0) revert Zero();
-        if (amount > staked[msg.sender]) revert TooMuch();
+        if (amount > staked[msg.sender] - locked[msg.sender]) revert TooMuch();
+        _update(msg.sender);
         staked[msg.sender] -= amount; totalStaked -= amount;
         lp.transfer(msg.sender, amount);
         emit Withdrawn(msg.sender, amount);
     }
 
-    function claim() public update(msg.sender) {
+    function claim() public {
+        _update(msg.sender);
         uint256 r = owed[msg.sender];
         if (r == 0) return;
-        owed[msg.sender] = 0; paid += r;
+        owed[msg.sender] = 0; reserved -= r;
         reward.transfer(msg.sender, r);
         emit Claimed(msg.sender, r);
     }
 
-    function exit() external { withdraw(staked[msg.sender]); claim(); }
+    /// @notice Withdraws everything you can and claims your rewards.
+    function exit() external {
+        uint256 free = staked[msg.sender] - locked[msg.sender];
+        if (free > 0) withdraw(free);
+        claim();
+    }
 
-    /// After the campaign: reward time that nobody was staking for goes back to the treasury.
-    function sweepUnassigned() external update(address(0)) {
-        if (start_ == 0 || block.timestamp < finish) revert NotEnded();
-        if (swept) revert Started_();
-        swept = true;
-        uint256 free = pot - assigned;            // rounding dust stays put
-        if (free > 0) reward.transfer(treasury, free);
-        emit Swept(free);
+    // ---------- treasury ----------
+    /// @notice Treasury only: adds `amount` $BRAWL (approve first) and streams everything not yet
+    /// streamed over the next `days_` days.
+    function addRewards(uint256 amount, uint256 days_) external {
+        if (msg.sender != treasury) revert NotTreasury();
+        if (amount == 0) revert Zero();
+        if (days_ < 7 || days_ > 365) revert BadDays();
+        _update(address(0));
+        uint256 before = reward.balanceOf(address(this));
+        reward.transferFrom(msg.sender, address(this), amount);
+        uint256 got = reward.balanceOf(address(this)) - before;
+        uint256 left = block.timestamp < finish ? (finish - block.timestamp) * rate : 0;
+        rate = (left + got) / (days_ * 1 days);
+        lastUpdate = block.timestamp; finish = block.timestamp + days_ * 1 days;
+        reserved += got;
+        emit RewardsAdded(got, rate, finish);
+    }
+
+    /// @notice Treasury only: takes back stream time that nobody was staking for.
+    function reclaimUnassigned() external {
+        if (msg.sender != treasury) revert NotTreasury();
+        _update(address(0));
+        uint256 u = unassigned;
+        if (u == 0) revert Zero();
+        unassigned = 0; reserved -= u;
+        reward.transfer(treasury, u);
+        emit Reclaimed(u);
     }
 }

@@ -171,3 +171,12 @@ node extras.mjs lp-rewards --amount 20000000 --days 90
 - liquidity rewards: fair sharing over time, claims, withdrawals, the end of the campaign, and unassigned days returned to the treasury
 
 The contracts have not had an independent audit. Get one before large amounts of money depend on them.
+
+## LP farm (new in v1.27)
+
+The launch liquidity is no longer burned. Its LP tokens are staked in the **LP farm** (`BrawlLPRewards`) with `lockForever`, so:
+
+- nobody can ever withdraw them (the contract has no owner and no unlock), so the pool can't be pulled;
+- they still earn farm rewards, claimable by the treasury (or the wallet set as "Launch liquidity rewards go to").
+
+Anyone who adds liquidity on PulseX can stake their LP on the game's **Pools** page and earn the same rewards, and withdraw any time. The treasury tops the reward pot up from the deploy page (section 4) or with `node extras.mjs lp-rewards --amount 2000000 --days 30 --go`. Rewards stream evenly over the chosen days; a top-up adds to what is left. Nothing is minted.

@@ -1,6 +1,6 @@
 // Brawl game settings. Change numbers here to tune the game.
 export const CONFIG = {
-  version: '1.26.0',
+  version: '1.27.0',
   formula: 'Power v2',
   // WalletConnect / Reown project ID (free at dashboard.reown.com). Add your site's
   // domain to the project's allowed domains. Leave empty to use browser wallets only.
@@ -47,6 +47,10 @@ export const CONFIG = {
     { id: 'gold', name: 'Gold Staker', min: 1000000, colour: '#ffd23d' },
     { id: 'diamond', name: 'Diamond Staker', min: 5000000, colour: '#00def9' }
   ] },
+
+  // $BRAWL/PLS pool on PulseX and the LP farm (stake LP, earn $BRAWL the treasury adds).
+  // The launch liquidity is locked in the farm for good and earns for the treasury. Filled in after launch.
+  pools: { pair: '', farm: '', addLink: 'https://app.pulsex.com/add/V2/PLS/{token}', swapLink: 'https://app.pulsex.com/swap?outputCurrency={token}' },
 
   // Brawl Power v2 bonuses (percent). They add up, capped at `cap`.
   power: { rarity: 15, genesis: 5, genesisShare: 0.1, veteran: 5, veteranDays: 730, og: 5, community: 5, communityFull: 500, cap: 30 },
