@@ -30,6 +30,7 @@ const C = {
   lpTo: process.env.BRAWL_LP_TO || DEAD,
   lockLp: process.env.BRAWL_LOCK_LP !== 'no',
   lpRewardsTo: process.env.BRAWL_LP_REWARDS_TO || process.env.BRAWL_TREASURY,
+  launchLockDays: Number(process.env.BRAWL_LAUNCH_LOCK_DAYS ?? 180),
   gasReserve: ethers.parseEther('300000')                             // PLS kept for gas
 };
 
@@ -61,7 +62,7 @@ Supply          ${C.supply.toLocaleString('en-US')} BRAWL, 1% burned on every tr
 Split           pool ${SPLIT.lp}% · NFT stakes ${SPLIT.nfts}% · treasury ${SPLIT.treasury}% · team ${SPLIT.team}% (locked ${C.teamLockDays} days)
 Pool            ${fmt(C.poolPls)} PLS + ${(C.supply * BigInt(SPLIT.lp) / 100n).toLocaleString('en-US')} BRAWL
                 starting price ≈ ${(Number(ethers.formatEther(C.poolPls)) / Number(C.supply * BigInt(SPLIT.lp) / 100n)).toPrecision(4)} PLS per BRAWL
-Launch LP       ${C.lockLp ? `staked in the LP farm, locked for good (never withdrawable); its farm rewards go to ${C.lpRewardsTo}` : `to ${C.lpTo}${same(C.lpTo, DEAD) ? ' (burned: the pool can never be pulled)' : ''}`}
+Launch LP       ${C.lockLp ? (C.launchLockDays ? `locked ${C.launchLockDays} days for ${C.lpRewardsTo}; removable early with the penalty (20% shrinking to 0)` : `locked for good (never withdrawable); its rewards go to ${C.lpRewardsTo}`) : `to ${C.lpTo}${same(C.lpTo, DEAD) ? ' (burned: the pool can never be pulled)' : ''}`}
 Treasury        ${C.treasury}
 Team            ${C.team}
 NFT             369 Brawl Fighters: ${C.nftPrices.map(fmt).join(' / ')} PLS (3 stages of 123), sale ${C.openSale ? 'opens right after the pool' : 'stays closed until you open it'}

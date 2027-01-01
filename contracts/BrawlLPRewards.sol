@@ -190,6 +190,15 @@ contract BrawlLPRewards {
         id = _create(msg.sender, _pullLp(amount), days_, false);
     }
 
+    /// @notice Locks LP (approve first) for `days_` as a position owned by `beneficiary`, who can claim,
+    /// relock and withdraw it like any other (early-exit penalty included). Used for the launch liquidity.
+    function depositFor(uint256 amount, uint256 days_, address beneficiary) external nonReentrant returns (uint256 id) {
+        if (beneficiary == address(0)) revert Zero();
+        multiplier(days_);
+        _update();
+        id = _create(beneficiary, _pullLp(amount), days_, false);
+    }
+
     /// @notice Stakes LP for `beneficiary` so that nobody can ever withdraw it. It earns $BRAWL rewards at x1.
     function lockForever(uint256 amount, address beneficiary) external nonReentrant returns (uint256 id) {
         if (beneficiary == address(0)) revert Zero();

@@ -387,7 +387,7 @@ ${me.amount ? `<button class="btn alt" data-act="unstake" ${Date.now() / 1000 >=
 <div class="kv"><span>2. Longer locks earn more: ×1, ×2 or ×3. The treasury tops up a $BRAWL reward pot that streams out every second, shared by that weight. Claim any time, even while locked.</span></div>
 <div class="kv"><span>3. Leaving early costs part of your liquidity: 20% at the start, shrinking day by day to nothing at your unlock date. That goes straight to everyone still locked, as a bonus you can claim.</span></div>
 <div class="kv"><span>4. After your unlock date, take out PLS and $BRAWL with no penalty, or lock again. An unlocked position counts ×1.</span></div>
-<div class="kv"><span>The launch liquidity is locked here for good: nobody can ever withdraw it, so the pool can't be pulled. It earns rewards for the treasury, which can feed them back into the pots, but takes no share of penalties. The contract has no owner.</span></div>
+<div class="kv"><span>${Number(P.launchLock) ? `The launch liquidity (5M PLS) is locked here too, by the same rules: ${P.launchLock} days, owned by the treasury. If it were removed early, it would pay the same penalty to everyone still locked. The contract has no owner: nobody can change these rules.` : `The launch liquidity is locked here for good: nobody can ever withdraw it, so the pool can't be pulled. It earns rewards for the treasury but takes no share of penalties. The contract has no owner.`}</span></div>
 <div class="kv"><span>Rewards come only from what the treasury adds; nothing is minted, and when the pot runs dry they pause until the next top-up. The 1% burn applies to $BRAWL going in and out.</span></div></section>`;
     if (!live_) return head + '<p class="card dark" style="margin:0;font-weight:800">The pool opens when $BRAWL launches.</p>';
     if (!i) return head + '<section class="card dark"><b>Reading the pool…</b></section>';
@@ -409,7 +409,7 @@ ${q.forever ? '' : unlocked ? `<button class="btn" data-act="lp-out" data-id="${
     return head + `<section class="card" style="display:flex;flex-direction:column;gap:2px"><h2 style="font-size:20px">$BRAWL / PLS on PulseX</h2>
 <div class="kv"><span>Price</span><b>${i.price ? i.price.toLocaleString('en-US', { maximumSignificantDigits: 4 }) : '–'} PLS per BRAWL</b></div>
 <div class="kv"><span>In the pool</span><b>${fmt(Math.floor(Number(i.rPls) / 1e18))} PLS + ${fmt(Math.floor(Number(i.rTok) / 1e18))} BRAWL</b></div>
-<div class="kv"><span>Locked for good</span><b>${lockedPct.toFixed(1)}% of the pool</b></div>
+${Number(P.launchLock) ? `<div class="kv"><span>Locked in the pool contract</span><b>${i.lpSupply > 0n ? (Number(i.totalStaked * 10000n / i.lpSupply) / 100).toFixed(1) : 0}% of the pool</b></div>` : `<div class="kv"><span>Locked for good</span><b>${lockedPct.toFixed(1)}% of the pool</b></div>`}
 <div class="kv"><span>Reward pot</span><b>${i.perDay ? `${fmt(i.perDay)} BRAWL a day until ${dayStr(i.finish)}` : 'Paused until the next top-up'}</b></div>
 ${i.perDay && i.apr != null ? `<div class="kv"><span>Rough yearly rate at today's price</span><b>×1 ${i.apr.toFixed(i.apr < 10 ? 1 : 0)}% · ×3 ${(i.apr * 3).toFixed(i.apr * 3 < 10 ? 1 : 0)}%</b></div>` : ''}
 <div class="kv"><span>Penalties shared so far</span><b>${i.totalPenalties > 0n ? worth(i.totalPenalties) : 'None'}</b></div>

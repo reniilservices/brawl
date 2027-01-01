@@ -7,4 +7,4 @@ Require stack:
 Falling back to a NodeJS implementation; performance may be degraded.
 
 
-launch tests: 145 passed, 0 failed
+launch tests: 151 passed, 0 failed

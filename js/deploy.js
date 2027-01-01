@@ -17,7 +17,7 @@ const DEFAULTS = {
   supply: '1000000000', poolPls: '5000000', teamLockDays: '365',
   nftPrices: '500000, 750000, 1000000', placeholder: 'https://brawlonpulse.xyz/nft/placeholder.json',
   plsTiers: '25000, 50000, 100000', brawlTiers: '2000000, 4000000, 8000000',
-  firstBuy: '0', rewardAmount: '2000000', rewardDays: '30', lpRewardsTo: '', farmAmount: '2000000', farmDays: '30',
+  firstBuy: '0', rewardAmount: '2000000', rewardDays: '30', lpRewardsTo: '', launchLock: '180', farmAmount: '2000000', farmDays: '30',
   router: '0x165C3410fC91EF562C50559f7d2289fEbed552d9',
   expectFactory: '0x29eA7545DEf87022BAdc76323F373EA1e707C523',
   expectWpls: '0xA1077a294dDE1B09bB078844df40758a5D0f9a27'
@@ -34,7 +34,8 @@ const FIELDS = [
   ['placeholder', 'NFT placeholder metadata URL', 'Shown until the art is revealed.', 'text'],
   ['plsTiers', 'Escrow PLS tiers 1-3', 'Bronze, Silver, Gold in PLS. Must match the game settings.', 'list3'],
   ['brawlTiers', 'Escrow $BRAWL tiers 4-6', 'Bronze, Silver, Gold in $BRAWL. Must match the game settings.', 'list3'],
-  ['lpRewardsTo', 'Launch liquidity rewards go to', 'The launch LP is locked in the liquidity locker for good and earns farm rewards. Blank = the treasury.', 'addrOpt'],
+  ['lpRewardsTo', 'Launch liquidity owner', 'Owns the launch liquidity position and its rewards. Blank = the treasury (a multisig is best).', 'addrOpt'],
+  ['launchLock', 'Launch liquidity lock (days)', '180, 90 or 30: the owner can remove it early for the penalty (20% shrinking to 0), or with none after the lock. 0 = locked for good, never removable.', 'lock'],
   ['firstBuy', 'First buy after the pool opens (PLS)', '0 skips it. Buys $BRAWL for the launch wallet.', 'num'],
   ['rewardAmount', 'Staking rewards top-up ($BRAWL)', 'Used by the treasury action.', 'num'],
   ['rewardDays', 'Staking rewards period (days)', '7 to 365.', 'num'],
@@ -73,6 +74,7 @@ function cfgErrors() {
     const v = S.cfg[k];
     if (t === 'addr' && !ethers.isAddress(v || '')) e.push(`${label}: not a wallet address`);
     if (t === 'addrOpt' && v && !ethers.isAddress(v)) e.push(`${label}: not a wallet address (or leave it blank)`);
+    if (t === 'lock' && !['0', '30', '90', '180'].includes(String(v))) e.push(`${label}: 180, 90, 30 or 0`);
     if (t === 'num' && !(Number(String(v).replace(/[, _]/g, '')) >= 0)) e.push(`${label}: not a number`);
     if (t === 'list3' && (list3(v).length !== 3 || list3(v).some(x => !(Number(x.replace(/_/g, '')) > 0)))) e.push(`${label}: needs three amounts, like 500000, 750000, 1000000`);
   }
@@ -221,8 +223,9 @@ const STEPS = [
     run: () => deploy('farm', 'BrawlLPRewards', 'farm', [S.addr.pair, S.addr.token, S.cfg.treasury, S.cfg.router]) },
   { id: 'lpApprove', title: 'Allow the locker to take the launch LP', detail: () => 'Approves all the pool\'s LP tokens this wallet holds.',
     run: async () => { const b = await lpToken().balanceOf(me); if (b === 0n) throw new Error('This wallet holds no LP tokens.'); return send('lpApprove', call(lpToken(), 'approve', S.addr.farm, b)); } },
-  { id: 'lpLock', title: 'Lock the launch liquidity for good', detail: () => `Stakes it for good: it can never be withdrawn by anyone, so the pool can't be pulled. Its farm rewards go to ${short(lpTo())}, who can claim them any time.`,
-    run: async () => { const b = await lpToken().balanceOf(me); if (b === 0n) throw new Error('This wallet holds no LP tokens.'); return send('lpLock', call(C('BrawlLPRewards', S.addr.farm), 'lockForever', b, lpTo())); } },
+  { id: 'lpLock', title: 'Lock the launch liquidity', detail: () => launchDays() ? `Locks it for ${launchDays()} days (×${({ 30: 1, 90: 2, 180: 3 })[launchDays()]}) as a position owned by ${short(lpTo())}. The owner claims its rewards, and can remove it from the Pools page: early for the penalty (20% at the start, shrinking to 0, shared with other lockers), or free after ${launchDays()} days.` : `Locks it for good: nobody can ever withdraw it, so the pool can't be pulled. Its rewards go to ${short(lpTo())}.`,
+    run: async () => { const b = await lpToken().balanceOf(me); if (b === 0n) throw new Error('This wallet holds no LP tokens.'); const F = C('BrawlLPRewards', S.addr.farm);
+      return send('lpLock', launchDays() ? call(F, 'depositFor', b, launchDays(), lpTo()) : call(F, 'lockForever', b, lpTo())); } },
   { id: 'firstBuy', title: 'First buy', optional: true, detail: () => Number(S.cfg.firstBuy) > 0 ? `Buys $BRAWL with ${fmt(S.cfg.firstBuy)} PLS for this wallet, refusing more than 3% slippage.` : 'Skipped (set an amount under Settings to make one).',
     run: async () => {
       if (!(Number(S.cfg.firstBuy) > 0)) { S.done.firstBuy = { skipped: true, at: Date.now() }; save(); log('First buy skipped'); return; }
@@ -238,6 +241,7 @@ const STEPS = [
 ];
 const nextStep = () => STEPS.find(s => !S.done[s.id]);
 
+function launchDays() { return Number(S.cfg.launchLock ?? 180); }
 function lpTo() { return S.cfg.lpRewardsTo && ethers.isAddress(S.cfg.lpRewardsTo) ? S.cfg.lpRewardsTo : S.cfg.treasury; }
 function lpToken() { return new ethers.Contract(S.addr.pair, ['function balanceOf(address) view returns (uint256)', 'function approve(address,uint256) returns (bool)'], signer); }
 async function runStep(s, asTreasury = false) {
@@ -288,7 +292,7 @@ async function renderTreasury() {
     $('fAdd').onclick = () => runStep({ id: 'farmAdd', run: () => send('farmAdd', call(C('BrawlLPRewards', S.addr.farm), 'addRewards', E(S.cfg.farmAmount), Number(S.cfg.farmDays))) }, true).then(ok => { delete S.done.farmAdd; save(); if (ok) log('liquidity locker rewards added'); });
     if (same(lpTo(), me)) {
       const F = C('BrawlLPRewards', S.addr.farm), pid = (await F.positionsOf(me).catch(() => []))[0], e = pid ? await F.earned(pid).catch(() => 0n) : 0n;
-      $('fClaimRow').innerHTML = `Launch liquidity has earned <b>${fmt(ethers.formatEther(e))} $BRAWL</b>. <button class="btn ghost" id="fClaim" type="button">Claim</button>`;
+      $('fClaimRow').innerHTML = `${launchDays() ? 'To remove the launch liquidity (early, for the penalty), open the Pools page in the game with this wallet. ' : ''}Launch liquidity has earned <b>${fmt(ethers.formatEther(e))} $BRAWL</b>. <button class="btn ghost" id="fClaim" type="button">Claim</button>`;
       $('fClaim').onclick = () => runStep({ id: 'farmClaim', run: () => send('farmClaim', call(C('BrawlLPRewards', S.addr.farm), 'claimAll')) }, true).then(ok => { delete S.done.farmClaim; save(); if (ok) log('Launch liquidity rewards claimed'); renderTreasury(); });
     }
   }
@@ -299,11 +303,11 @@ function renderResult() {
   const a = S.addr, box = $('resultBox');
   if (!a.token) { box.innerHTML = '<p class="muted">Addresses appear here as the steps finish.</p>'; return; }
   const rows = [['$BRAWL token', a.token], ['PulseX pool', a.pair], ['NFT stake pool', a.pool], ['Team lock', a.lock], ['Staking', a.staking], ['liquidity locker', a.farm], ['Brawl Fighters NFT', a.nft], ['Game escrow', a.escrow]].filter(r => r[1]);
-  const launched = { chainId: 369, token: a.token, pair: a.pair, stakePool: a.pool, teamLock: a.lock, staking: a.staking, farm: a.farm, lpRewardsTo: lpTo(), nft: a.nft, escrow: a.escrow, treasury: S.cfg.treasury, operator: S.cfg.operator, deployer: S.deployer, router: S.cfg.router, wpls: a.wpls };
+  const launched = { chainId: 369, token: a.token, pair: a.pair, stakePool: a.pool, teamLock: a.lock, staking: a.staking, farm: a.farm, lpRewardsTo: lpTo(), launchLockDays: launchDays(), nft: a.nft, escrow: a.escrow, treasury: S.cfg.treasury, operator: S.cfg.operator, deployer: S.deployer, router: S.cfg.router, wpls: a.wpls };
   const snippet = `// js/config.js
 brawlNft: { address: '${a.nft || ''}', stakePool: '${a.pool || ''}', token: '${a.token}', ... }
 staking: { address: '${a.staking || ''}', ... }
-pools: { farm: '${a.farm || ''}', pair: '${a.pair || ''}' }
+pools: { farm: '${a.farm || ''}', pair: '${a.pair || ''}', launchLock: ${launchDays()} }
 fees.escrow.address: '${a.escrow || ''}'
 fees.wallets.treasury: '${S.cfg.treasury}'
 fees.paidLive: true   // only after legal advice`;

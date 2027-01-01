@@ -172,10 +172,10 @@ node extras.mjs lp-rewards --amount 20000000 --days 90
 
 The contracts have not had an independent audit. Get one before large amounts of money depend on them.
 
-## Liquidity locker (v1.28)
+## Liquidity locker and the launch liquidity (v1.29)
 
-The launch liquidity is not burned: its LP is staked in the **liquidity locker** (`BrawlLPRewards`) with `lockForever`, so nobody can ever withdraw it (no owner, no unlock) and it earns rewards for the treasury (or the wallet set as "Launch liquidity rewards go to"). It takes no share of early-exit penalties.
+By default the launch liquidity (5M PLS + 40% of $BRAWL) is locked in the **liquidity locker** (`BrawlLPRewards`) for **180 days** as a position owned by the treasury (or the wallet set as "Launch liquidity owner"), with `depositFor`. The owner claims its rewards, and can take it out from the game's Pools page: early for the same penalty as anyone (20% at the start, shrinking to 0%, shared with everyone still locked; if nobody else is locked it stays in the pool for good), or free after 180 days. Setting the lock to 0 on the deploy page (or `BRAWL_LAUNCH_LOCK_DAYS=0`) locks it for good instead, never removable. The liquidity added by Brawl Fighters sales is always burned.
 
-Players add PLS + $BRAWL on the game's **Pools** page and lock it for 30, 90 or 180 days (weight x1, x2, x3). Leaving early costs 20% of the position, shrinking to 0% at the unlock date; that liquidity goes at once to everyone still in a timed lock, as claimable LP. After unlocking: take out PLS + $BRAWL with no penalty, or lock again.
+Players add PLS + $BRAWL on the Pools page and lock it for 30, 90 or 180 days (weight x1, x2, x3), same penalty rules. The locker has no owner.
 
 The treasury tops up the $BRAWL reward pot from the deploy page (section 4) or with `node extras.mjs lp-rewards --amount 2000000 --days 30 --go`. Rewards stream evenly over the chosen days; a top-up adds to what is left. Nothing is minted.

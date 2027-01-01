@@ -42,7 +42,7 @@ const R = new ethers.Contract(await router.getAddress(), routerArt.abi, deployer
 // ---- launch ----
 const SUPPLY = 1_000_000_000n, POOL_PLS = E(5_000_000), PRICES = [E(50_000), E(75_000), E(100_000)], PRICE = PRICES[0], GM = { gasLimit: 4_000_000 };
 const before = await provider.getBalance(deployer.address);
-const L = await launch({ signer: deployer, A, router: await router.getAddress(), supply: SUPPLY, poolPls: POOL_PLS, treasury: treasury.address, team: team.address, teamLockDays: 365, nftPrices: PRICES, openSale: false, placeholder: 'ipfs://placeholder.json', lpTo: DEAD, log: () => {} });
+const L = await launch({ signer: deployer, A, router: await router.getAddress(), supply: SUPPLY, poolPls: POOL_PLS, treasury: treasury.address, team: team.address, teamLockDays: 365, nftPrices: PRICES, openSale: false, placeholder: 'ipfs://placeholder.json', lpTo: DEAD, launchLockDays: 0, log: () => {} });
 const { token, pool, lock, nft, staking, pair, amounts } = L;
 const T = await token.getAddress(), U = 10n ** 18n;
 const P = new ethers.Contract(pair, uni('@uniswap/v2-core/build/UniswapV2Pair.json').abi, deployer);
@@ -345,5 +345,23 @@ ok(await nft.owner() === bob.address, 'owner handover');
   ok(await tokBal(FA) >= await FM.reserved(), 'the locker can pay every reward it owes');
 }
 
+const f = x => Number(ethers.formatEther(x)).toLocaleString('en-US');
+// ---- Second launch with the default: launch liquidity locked 180 days, removable early with the penalty ----
+{
+  const L2 = await launch({ signer: deployer, A, router: await router.getAddress(), supply: SUPPLY, poolPls: POOL_PLS, treasury: treasury.address, team: team.address, teamLockDays: 365, nftPrices: PRICES, openSale: false, placeholder: 'ipfs://p.json', log: () => {} });
+  const F2 = L2.farm, p1 = await F2.getPosition(1), P2 = new ethers.Contract(L2.pair, ['function balanceOf(address) view returns (uint256)', 'function totalSupply() view returns (uint256)'], provider);
+  ok(!p1.forever && p1.owner === treasury.address && p1.lockDays === 180n && p1.weight === p1.amount * 3n && await F2.totalLocked() === 0n, 'default launch: liquidity is a 180-day x3 position owned by the treasury');
+  ok(await F2.penaltyOf(1) === p1.amount * 2000n / 10000n, 'removing it straight away would cost the full 20%');
+  await reverts(F2.connect(bob).withdrawToTokens.staticCall(1, 0, 0), 'NotOwner', 'only the treasury can remove the launch liquidity');
+  await (await F2.connect(treasury).relock(1, 180, { gasLimit: 500_000 })).wait();
+  await warp(90 * 86400);
+  const pen = await F2.penaltyOf(1);
+  near(pen, p1.amount * 1000n / 10000n, p1.amount / 1000n, 'halfway through, the penalty is 10%');
+  const bal0 = await provider.getBalance(treasury.address);
+  const rc = await (await F2.connect(treasury).withdrawToTokens(1, 0, 0, { gasLimit: 1_500_000 })).wait();
+  const got = await provider.getBalance(treasury.address) + rc.gasUsed * rc.gasPrice - bal0;
+  ok(got > POOL_PLS * 85n / 100n && got < POOL_PLS * 95n / 100n, `treasury removed the launch pool early and got ${f(got)} of the 5M PLS back`);
+  ok(await F2.orphanLp() === pen && await P2.balanceOf(await F2.getAddress()) === pen, 'with nobody else locked, the penalty stays in the pool for good');
+}
 console.log(`launch tests: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
