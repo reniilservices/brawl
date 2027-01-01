@@ -52,9 +52,9 @@ await esbuild.build({ entryPoints: [FN + '/index.ts'], bundle: true, format: 'es
     b.onResolve({ filter: /^npm:viem@[^/]+$/ }, () => ({ path: here('./node_modules/viem/_esm/index.js') }));
     b.onLoad({ filter: /index\.ts$/ }, a => ({ loader: 'ts', contents: fs.readFileSync(a.path, 'utf8').replaceAll('Date.now()', 'globalThis.__now()') }));
     b.onLoad({ filter: /config\.js$/ }, a => ({ loader: 'js', contents: fs.readFileSync(a.path, 'utf8')
-      .replace("escrow: { address: '', chainId: 369, rpc: 'https://rpc.pulsechain.com' }", `escrow: { address: '${ESCROW}', chainId: 369, rpc: '${RPC}' }`)
+      .replace(/escrow: \{ address: '[^']*', chainId: 369, rpc: 'https:\/\/rpc\.pulsechain\.com' \}/, `escrow: { address: '${ESCROW}', chainId: 369, rpc: '${RPC}' }`)
       .replace('paidLive: false', 'paidLive: true')
-      .replace("brawlNft: { address: '', stakePool: '', token: ''", `brawlNft: { address: '', stakePool: '', token: '${TOKEN}'`) }));
+      .replace(/brawlNft: \{ address: '[^']*', stakePool: '[^']*', token: '[^']*'/, `brawlNft: { address: '', stakePool: '', token: '${TOKEN}'`) }));
   } }] });
 // Stand-in for the server's NFT checks (the real ones read PulseChain and PulseScan; see power-test.mjs).
 const NOT_MINE = new Set(); let CHAIN_DOWN = false;

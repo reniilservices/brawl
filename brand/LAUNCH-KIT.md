@@ -1,6 +1,6 @@
 # $BRAWL launch kit
 
-Everything to paste on launch day. Replace `TOKEN_ADDRESS` and `PAIR_ADDRESS` with the real ones from launched.json (or the launchpad).
+Everything to paste on launch day. Addresses filled in from the launch on 1 January 2027.
 
 ## Files (hosted on the site once this version is deployed)
 
@@ -16,8 +16,8 @@ Everything to paste on launch day. Replace `TOKEN_ADDRESS` and `PAIR_ADDRESS` wi
 - Symbol: **BRAWL**
 - Chain: **PulseChain** (chain ID 369)
 - Decimals: **18**
-- Contract: `TOKEN_ADDRESS`
-- PulseX pair ($BRAWL/WPLS): `PAIR_ADDRESS`
+- Contract: `0x19468c535270920C87fbCc4A9D3C5fD4bF8191E7`
+- PulseX pair ($BRAWL/WPLS): `0xA75027d4F0207B699776632E2Ad139355e0B3a6a`
 
 ## Links
 
@@ -47,7 +47,7 @@ Everything to paste on launch day. Replace `TOKEN_ADDRESS` and `PAIR_ADDRESS` wi
 ## DexScreener (Update Token Info / token profile)
 
 On the pair page, choose **Update Token Info** and fill in:
-- Token address: `TOKEN_ADDRESS` (chain PulseChain)
+- Token address: `0x19468c535270920C87fbCc4A9D3C5fD4bF8191E7` (chain PulseChain)
 - Icon: brawl-token-512.png
 - Header: brawl-banner-1500x500.png
 - Description: the long one above
@@ -58,17 +58,17 @@ It's paid; check the price on their site. Sign up with the project's email, not 
 ## Piteas token list
 
 1. Fork https://github.com/piteasio/app-tokens
-2. Add the logo as `token-logo/TOKEN_ADDRESS.png` (use brawl-token-256.png or -512.png).
+2. Add the logo as `token-logo/0x19468c535270920C87fbCc4A9D3C5fD4bF8191E7.png` (use brawl-token-256.png or -512.png).
 3. Add this entry at the end of the token array in `piteas-tokenlist.json` (also in `piteas-entry.json` next to this file):
 
 ```json
 {
   "chainId": 369,
-  "address": "TOKEN_ADDRESS",
+  "address": "0x19468c535270920C87fbCc4A9D3C5fD4bF8191E7",
   "name": "Brawl",
   "symbol": "BRAWL",
   "decimals": 18,
-  "logoURI": "https://raw.githubusercontent.com/piteasio/app-tokens/main/token-logo/TOKEN_ADDRESS.png"
+  "logoURI": "https://raw.githubusercontent.com/piteasio/app-tokens/main/token-logo/0x19468c535270920C87fbCc4A9D3C5fD4bF8191E7.png"
 }
 ```
 
@@ -83,4 +83,4 @@ Use the token address with the same capitals as PulseScan shows (the checksum fo
 
 ## Safety line to pin everywhere
 
-> The only $BRAWL contract is `TOKEN_ADDRESS`. Check it before you buy. We will never DM you first.
+> The only $BRAWL contract is `0x19468c535270920C87fbCc4A9D3C5fD4bF8191E7`. Check it before you buy. We will never DM you first.

@@ -1,8 +1,0 @@
-{
-  "chainId": 369,
-  "address": "TOKEN_ADDRESS",
-  "name": "Brawl",
-  "symbol": "BRAWL",
-  "decimals": 18,
-  "logoURI": "https://raw.githubusercontent.com/piteasio/app-tokens/main/token-logo/TOKEN_ADDRESS.png"
-}

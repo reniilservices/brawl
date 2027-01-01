@@ -37,11 +37,11 @@ export const CONFIG = {
   imgRelay: 'https://cozufbqnjgmmaeluslza.supabase.co/functions/v1/img?u=',
   // Brawl Fighters NFT (369). Fill in from contracts/launched.json after the launch; until then the page says "coming soon".
   // Sale: 3 stages of 123 at 500K / 750K / 1M PLS. Each sale: 50% buys $BRAWL into that NFT's stake, 50% goes into the PulseX pool.
-  brawlNft: { address: '', stakePool: '', token: '', supply: 369, stageSize: 123, prices: [500000, 750000, 1000000], slippage: 0.03,
+  brawlNft: { address: '0xdD873D3D206c021240c0B0b6544cF56a9A4E5b35', stakePool: '0x2a854c968395Bafa43A0F77441FA39098911323C', token: '0x19468c535270920C87fbCc4A9D3C5fD4bF8191E7', supply: 369, stageSize: 123, prices: [500000, 750000, 1000000], slippage: 0.03,
     router: '0x165C3410fC91EF562C50559f7d2289fEbed552d9', wpls: '0xa1077a294dde1b09bb078844df40758a5d0f9a27' },
   // $BRAWL staking (contracts/BrawlStaking.sol, from launched.json): perk tiers plus treasury-funded rewards.
   // Weight = staked × 1 (30 days), × 2 (90 days) or × 3 (180 days) while locked. Tiers by weight, in whole $BRAWL.
-  staking: { address: '', tiers: [
+  staking: { address: '0x2d1ea5A262e9351552E857505A4aEa3FA8bFF8a4', tiers: [
     { id: 'bronze', name: 'Bronze Staker', min: 50000, colour: '#cd7f32' },
     { id: 'silver', name: 'Silver Staker', min: 250000, colour: '#c0c4d6' },
     { id: 'gold', name: 'Gold Staker', min: 1000000, colour: '#ffd23d' },
@@ -50,7 +50,7 @@ export const CONFIG = {
 
   // $BRAWL/PLS pool on PulseX and the LP farm (stake LP, earn $BRAWL the treasury adds).
   // launchLock: days the launch liquidity is locked for (0 = for good). Filled in after launch from launched.json.
-  pools: { pair: '', farm: '', launchLock: 180, addLink: 'https://app.pulsex.com/add/V2/PLS/{token}', swapLink: 'https://app.pulsex.com/swap?outputCurrency={token}' },
+  pools: { pair: '0xA75027d4F0207B699776632E2Ad139355e0B3a6a', farm: '0x3b6254770C8d5C15834cFaaC1c222dFD59A81AA8', launchLock: 180, addLink: 'https://app.pulsex.com/add/V2/PLS/{token}', swapLink: 'https://app.pulsex.com/swap?outputCurrency={token}' },
 
   // Brawl Power v2 bonuses (percent). They add up, capped at `cap`.
   power: { rarity: 15, genesis: 5, genesisShare: 0.1, veteran: 5, veteranDays: 730, og: 5, community: 5, communityFull: 500, cap: 30 },
@@ -87,9 +87,9 @@ export const CONFIG = {
       { id: 'gold_b', name: 'Gold', cur: 'BRAWL', brawl: 8000000, chainTier: 6 }
     ],
     // Paste the escrow address after deploying (contracts/DEPLOY.md).
-    escrow: { address: '', chainId: 369, rpc: 'https://rpc.pulsechain.com' },
+    escrow: { address: '0x1E9919793373c2bAcEbB6c8F975738f89e2591db', chainId: 369, rpc: 'https://rpc.pulsechain.com' },
     // The treasury wallet the escrow pays the house share to. Shown with live balances on /stats.
-    wallets: { treasury: '' },
+    wallets: { treasury: '0x9b7aeF02a01CabA9Db46E4a831196618b7C6B9d0' },
     // Fixed in the contract. Tournaments: of each pod's base price, 90% is its 3 fight stakes (each
     // fight's winner takes both) and 10% goes to the treasury; extra pods cost 10% more each.
     // Versus: the winner takes 90% of both stakes, 10% to the treasury.
