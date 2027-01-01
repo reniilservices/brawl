@@ -1,6 +1,6 @@
 // Brawl game settings. Change numbers here to tune the game.
 export const CONFIG = {
-  version: '1.24.0',
+  version: '1.25.0',
   formula: 'Power v2',
   // WalletConnect / Reown project ID (free at dashboard.reown.com). Add your site's
   // domain to the project's allowed domains. Leave empty to use browser wallets only.
@@ -36,7 +36,9 @@ export const CONFIG = {
   // Brawl's image relay (Supabase function "img"): lets the 3D view read NFT pictures from hosts that don't allow it
   imgRelay: 'https://cozufbqnjgmmaeluslza.supabase.co/functions/v1/img?u=',
   // Brawl Fighters NFT (369). Fill in from contracts/launched.json after the launch; until then the page says "coming soon".
-  brawlNft: { address: '', stakePool: '', token: '', price: 100000, supply: 369, saleOpen: false },
+  // Sale: 3 stages of 123 at 500K / 750K / 1M PLS. Each sale: 50% buys $BRAWL into that NFT's stake, 50% goes into the PulseX pool.
+  brawlNft: { address: '', stakePool: '', token: '', supply: 369, stageSize: 123, prices: [500000, 750000, 1000000], slippage: 0.03,
+    router: '0x165C3410fC91EF562C50559f7d2289fEbed552d9', wpls: '0xa1077a294dde1b09bb078844df40758a5d0f9a27' },
   // $BRAWL staking (contracts/BrawlStaking.sol, from launched.json): perk tiers plus treasury-funded rewards.
   // Weight = staked × 1 (30 days), × 2 (90 days) or × 3 (180 days) while locked. Tiers by weight, in whole $BRAWL.
   staking: { address: '', tiers: [

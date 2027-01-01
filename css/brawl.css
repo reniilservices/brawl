@@ -421,3 +421,9 @@ button,.btn,.chip{touch-action:manipulation;-webkit-tap-highlight-color:transpar
 .a3d-wrap .race-call{background:rgba(7,6,12,.62);padding:6px 10px;border-radius:8px;backdrop-filter:blur(2px)}
 
 .sbadge.holder{border-color:#ffd23d;color:#ffd23d}
+
+/* Brawl Fighters sale stages */
+.stages{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.stages>div{border:2px solid var(--line);padding:8px;display:flex;flex-direction:column;gap:2px;font-size:12px;font-weight:700}
+.stages>div b{font-size:14px}
+.stages>div.on{border-color:#00def9;background:rgba(0,222,249,.1)}

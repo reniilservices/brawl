@@ -18,10 +18,11 @@ One run of `launch.mjs --go` does all of this in order:
    | 5% | Team lock (365 days) | 50,000,000 |
 
 4. Deploys **BrawlStaking**: lock $BRAWL for 30, 90 or 180 days for a perk tier in the game and a share of the staking rewards the treasury adds. It has no owner.
-5. Deploys **Brawl Fighters**: 369 NFTs at 100,000 PLS each. The sale stays closed until you open it.
+5. Deploys **Brawl Fighters**: 369 NFTs in three price stages of 123: 500,000, 750,000 and 1,000,000 PLS.
 6. Connects the stake pool to the token and the NFT.
 7. Opens the **PulseX V2 pool** with 5,000,000 PLS and the 40% share. Your launch wallet is the first buyer, at the starting price.
 8. Sends the pool's LP tokens to the dead address. This means the liquidity can never be pulled, by you or by anyone else.
+9. Opens the **Brawl Fighters sale**, so NFTs can be minted from the first minute.
 
 ### Rules built into the contracts
 
@@ -39,7 +40,12 @@ One run of `launch.mjs --go` does all of this in order:
   - Nothing is minted: when the pot runs out, rewards stop until the next top-up. Stream time with nobody staking can be taken back by the treasury.
   - Rewards can be claimed any time; the stake comes back after the unlock date. The 1% burn applies to staking, unstaking and each claim.
   - Perk tiers are set in the game (`CONFIG.staking.tiers`), not in the contract.
-- **NFT sale money** goes straight to the treasury. The NFT contract never holds PLS.
+- **NFT sales go into $BRAWL**, in the same transaction as each mint:
+  - 50% buys $BRAWL on PulseX straight into that NFT's own stake, locked for good.
+  - 25% buys $BRAWL, then goes into the $BRAWL/WPLS pool with the last 25%. The LP tokens are burned, so that liquidity is locked for good too.
+  - The minter's wallet sets a minimum $BRAWL for the stake (the game quotes it, less 3%), so nobody can squeeze the buy by moving the price first.
+  - Nothing goes to the treasury or the owner.
+- **An NFT's stake** = its share of the 30% stream + its own bought stake. Early NFTs buy more $BRAWL per PLS, because each sale lifts the price.
 - **NFT art**: tokens show a placeholder until you call `setBaseURI`. `freezeMetadata` then locks the art for good.
 
 ## Before you start
@@ -104,7 +110,8 @@ Set any of these before step 4 to change a default:
 |---|---|
 | `BRAWL_SUPPLY` | `1000000000` |
 | `BRAWL_POOL_PLS` | `5000000` |
-| `BRAWL_NFT_PRICE` | `100000` (PLS) |
+| `BRAWL_NFT_PRICES` | `500000,750000,1000000` (PLS, stages 1-3) |
+| `BRAWL_OPEN_SALE` | opens the sale right after the pool; set `no` to keep it closed |
 | `BRAWL_TEAM_LOCK_DAYS` | `365` |
 | `BRAWL_NFT_PLACEHOLDER` | `https://brawlonpulse.xyz/nft/placeholder.json` |
 | `BRAWL_LP_TO` | dead address (liquidity locked for good) |
@@ -113,7 +120,7 @@ Set any of these before step 4 to change a default:
 
 ## After launch
 
-- **Open the NFT sale** when you're ready. As the NFT owner, call `setSale(true, priceInWei)`, for example from the contract's Write tab on the PulseChain explorer.
+- **The NFT sale opens at launch** (step 9 of the run). To pause or reopen it, call `setSale(false)` or `setSale(true)` as the NFT owner, for example from the contract's Write tab on the PulseChain explorer. The prices can't change.
 - **Selling $BRAWL**: because of the 1% burn, sellers need a slippage of 2% or more on PulseX.
   - Apps that call the router directly must use the `...SupportingFeeOnTransferTokens` swap functions.
   - In local tests, one wallet's automatic gas estimate for sells came in low. If a sell fails, raise the gas limit.
@@ -148,13 +155,13 @@ node extras.mjs lp-rewards --amount 20000000 --days 90
 
 ## Tested
 
-`contracts/test/launch-test.mjs` passes 101 checks on a local chain with a real Uniswap V2 factory and router. PulseX uses the same code. The checks cover:
+`contracts/test/launch-test.mjs` passes 115 checks on a local chain with a real Uniswap V2 factory and router. PulseX uses the same code. The checks cover:
 - the split
 - the burn
 - the pool deposit
 - buys and sells
 - the team lock
-- the NFT sale and art
+- the NFT sale: stage prices, the 50% buy into each NFT's stake, liquidity added and LP burned, the minimum-stake guard, nothing to the treasury, and selling out at 369; and the art
 - stake sharing
 - selling out at 369
 - that no tokens can leave the stake pool

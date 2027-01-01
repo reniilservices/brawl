@@ -24,12 +24,14 @@ const C = {
   treasury: process.env.BRAWL_TREASURY,                               // required
   team: process.env.BRAWL_TEAM,                                       // required
   teamLockDays: Number(process.env.BRAWL_TEAM_LOCK_DAYS || 365),
-  nftPrice: ethers.parseEther(process.env.BRAWL_NFT_PRICE || '100000'),
+  nftPrices: (process.env.BRAWL_NFT_PRICES || '500000,750000,1000000').split(',').map(x => ethers.parseEther(x.trim())),
+  openSale: process.env.BRAWL_OPEN_SALE !== 'no',
   placeholder: process.env.BRAWL_NFT_PLACEHOLDER || 'https://brawlonpulse.xyz/nft/placeholder.json',
   lpTo: process.env.BRAWL_LP_TO || DEAD,
   gasReserve: ethers.parseEther('300000')                             // PLS kept for gas
 };
 
+if (C.nftPrices.length !== 3) { console.log('BRAWL_NFT_PRICES needs three prices, for example 500000,750000,1000000.'); process.exit(1); }
 const go = process.argv.includes('--go'), check = process.argv.includes('--check');
 if (!go && !check) { console.log('Add --check (read only) or --go (launch).'); process.exit(1); }
 const key = process.env.BRAWL_DEPLOY_KEY;
@@ -60,7 +62,8 @@ Pool            ${fmt(C.poolPls)} PLS + ${(C.supply * BigInt(SPLIT.lp) / 100n).t
 LP tokens to    ${C.lpTo}${same(C.lpTo, DEAD) ? '  (burned: the pool can never be pulled)' : ''}
 Treasury        ${C.treasury}
 Team            ${C.team}
-NFT             369 Brawl Fighters, ${fmt(C.nftPrice)} PLS each, sale closed until you open it
+NFT             369 Brawl Fighters: ${C.nftPrices.map(fmt).join(' / ')} PLS (3 stages of 123), sale ${C.openSale ? 'opens right after the pool' : 'stays closed until you open it'}
+                each sale: 50% buys $BRAWL into that NFT's stake, 50% goes into the pool (LP burned)
 `);
 if (bal < need) { console.log('Not enough PLS in the launch wallet.'); process.exit(1); }
 if (check) { console.log('Check passed. Nothing was sent. Run again with --go to launch.'); process.exit(0); }

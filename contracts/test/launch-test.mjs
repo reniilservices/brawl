@@ -40,9 +40,9 @@ const router = await dep(routerArt, await factory.getAddress(), await weth.getAd
 const R = new ethers.Contract(await router.getAddress(), routerArt.abi, deployer);
 
 // ---- launch ----
-const SUPPLY = 1_000_000_000n, POOL_PLS = E(5_000_000), PRICE = E(100_000);
+const SUPPLY = 1_000_000_000n, POOL_PLS = E(5_000_000), PRICES = [E(50_000), E(75_000), E(100_000)], PRICE = PRICES[0], GM = { gasLimit: 4_000_000 };
 const before = await provider.getBalance(deployer.address);
-const L = await launch({ signer: deployer, A, router: await router.getAddress(), supply: SUPPLY, poolPls: POOL_PLS, treasury: treasury.address, team: team.address, teamLockDays: 365, nftPrice: PRICE, placeholder: 'ipfs://placeholder.json', lpTo: DEAD, log: () => {} });
+const L = await launch({ signer: deployer, A, router: await router.getAddress(), supply: SUPPLY, poolPls: POOL_PLS, treasury: treasury.address, team: team.address, teamLockDays: 365, nftPrices: PRICES, openSale: false, placeholder: 'ipfs://placeholder.json', lpTo: DEAD, log: () => {} });
 const { token, pool, lock, nft, staking, pair, amounts } = L;
 const T = await token.getAddress(), U = 10n ** 18n;
 const P = new ethers.Contract(pair, uni('@uniswap/v2-core/build/UniswapV2Pair.json').abi, deployer);
@@ -99,19 +99,33 @@ await (await lock.connect(carol).release()).wait();   // anyone can trigger it
 ok(await token.balanceOf(team.address) === amounts.team * 99n / 100n, 'team gets its 5% after a year (1% burned)');
 await reverts(lock.release(), 'Empty', 'release twice');
 
-// ---- NFT sale ----
-const nA = nft.connect(alice);
-await reverts(nA.mint(1, { value: PRICE }), 'SaleClosed', 'mint before the sale opens');
-await reverts(nft.connect(alice).setSale(true, PRICE), 'NotOwner', 'non-owner opens the sale');
-await (await nft.setSale(true, PRICE)).wait();
-await reverts(nA.mint(1, { value: PRICE - 1n }), 'WrongPayment', 'underpay');
-await reverts(nA.mint(11, { value: PRICE * 11n }), 'BadQuantity', 'more than 10 a time');
-await reverts(nA.mint(0, { value: 0 }), 'BadQuantity', 'zero');
-const trBefore = await provider.getBalance(treasury.address);
-await (await nA.mint(3, { value: PRICE * 3n })).wait();
+// ---- NFT sale: stage prices; 50% buys $BRAWL into each NFT's stake, 50% goes into the pool ----
+const nA = nft.connect(alice), NA = await nft.getAddress(), PA = await pool.getAddress();
+await reverts(nA.mint.staticCall(1, 0, { value: PRICE }), 'SaleClosed', 'mint before the sale opens');
+await reverts(nft.connect(alice).setSale(true), 'NotOwner', 'non-owner opens the sale');
+await (await nft.setSale(true)).wait();
+ok(await nft.priceOf(1) === PRICES[0] && await nft.priceOf(123) === PRICES[0] && await nft.priceOf(124) === PRICES[1] && await nft.priceOf(247) === PRICES[2] && await nft.priceOf(369) === PRICES[2], 'three price stages of 123');
+ok(await nft.quote(3) === PRICE * 3n, 'quote for 3');
+await reverts(nA.mint.staticCall(1, 0, { value: PRICE - 1n }), 'WrongPayment', 'underpay');
+await reverts(nA.mint.staticCall(11, 0, { value: PRICE * 11n }), 'BadQuantity', 'more than 10 a time');
+await reverts(nA.mint.staticCall(0, 0, { value: 0 }), 'BadQuantity', 'zero');
+const tr0 = await provider.getBalance(treasury.address);
+const [ra0, rb0] = await P.getReserves(), pls0 = t0 ? rb0 : ra0, dead0 = await P.balanceOf(DEAD);
+// the buy is protected: a minimum far above what 50% can buy fails the whole mint
+await reverts(nA.mint.staticCall(3, E(100_000_000), { value: PRICE * 3n }), 'Slippage', 'minimum stake guard');
+await (await nA.mint(3, 1n, { value: PRICE * 3n, ...GM })).wait();
 ok(await nft.totalSupply() === 3n && await nft.ownerOf(1) === alice.address && await nft.ownerOf(3) === alice.address, 'mint 3: ids 1-3 to the buyer');
-ok(await provider.getBalance(treasury.address) - trBefore === PRICE * 3n, 'sale PLS goes straight to the treasury');
-ok(await provider.getBalance(await nft.getAddress()) === 0n, 'NFT contract holds no PLS');
+ok(await provider.getBalance(treasury.address) === tr0, 'nothing goes to the treasury');
+const [ra1, rb1] = await P.getReserves(), pls1 = t0 ? rb1 : ra1;
+near(pls1 - pls0, PRICE * 3n, PRICE * 3n / 50n, 'all the sale PLS went into the PulseX pool (within 2%)');
+ok(await P.balanceOf(DEAD) > dead0, 'new LP tokens burned: that liquidity stays for good');
+ok(await provider.getBalance(NA) < PRICE * 3n / 50n, 'NFT contract keeps at most dust (added with the next sale)');
+const b1 = await pool.bought(1), b2 = await pool.bought(2), b3 = await pool.bought(3);
+ok(b1 > 0n && b1 === b2 && (b3 - b1) * 1000n / b1 < 1n, 'each NFT got an equal share of the 50% buy');
+ok(await pool.boughtTotal() === b1 + b2 + b3, 'bought stakes add up');
+ok(await token.balanceOf(PA) === await pool.total() + await pool.boughtTotal(), 'pool holds the stream plus every bought stake');
+await reverts(alice.sendTransaction({ to: NA, value: 1n }), 'NotRouter', 'the NFT contract refuses stray PLS');
+ok(await nft.totalRaised() === PRICE * 3n, 'totalRaised counts the sale');
 ok(await nft.tokenURI(1) === 'ipfs://placeholder.json', 'placeholder art before reveal');
 await reverts(nft.tokenURI(99), 'NoToken', 'tokenURI of an unminted NFT');
 await reverts(nft.freezeMetadata(), 'set the art first', 'freeze before art');
@@ -133,29 +147,34 @@ await reverts(pool.startStream(T, await nft.getAddress()), 'AlreadyStarted', 'st
 const fnNames = A.BrawlStakePool.abi.filter(x => x.type === 'function').map(x => x.name);
 ok(!fnNames.some(n => /withdraw|claim|transfer|rescue|sweep/i.test(n)), 'stake pool has no way to send tokens out');
 // stream starts at the first mint, so a late sale opening does not hand NFT #1 a backlog
-ok(await pool.start() > 0n && await pool.stakeOf(1) * 100000n < await pool.total(), 'stream starts at the first mint, nothing piled up');
+ok(await pool.start() > 0n && await pool.streamOf(1) * 100000n < await pool.total(), 'stream starts at the first mint, nothing piled up');
 await warp(30 * 86400);
-const s1 = await pool.stakeOf(1), s2 = await pool.stakeOf(2), s3 = await pool.stakeOf(3);
-ok(s1 === s2 && s2 === s3 && s1 > 0n, 'NFTs minted together hold equal stakes');
+const s1 = await pool.streamOf(1), s2 = await pool.streamOf(2), s3 = await pool.streamOf(3);
+ok(s1 === s2 && s2 === s3 && s1 > 0n, 'NFTs minted together earn equal stream shares');
 near(s1 * 3n, await pool.streamed(), 10n ** 12n, 'the NFTs share everything streamed');
+ok(await pool.stakeOf(1) === s1 + b1, 'an NFT\'s stake = its stream share + its own bought stake');
 ok(await nft.ownerOf(1) === bob.address && s1 > 0n, 'stake stays with the NFT after it changes hands');
-await (await nft.connect(bob).mint(2, { value: PRICE * 2n })).wait();
-ok(await pool.stakeOf(4) === 0n, 'a new NFT starts at zero');
+await (await nft.connect(bob).mint(2, 1n, { value: PRICE * 2n, ...GM })).wait();
+ok(await pool.streamOf(4) === 0n && await pool.bought(4) > 0n, 'a new NFT starts its stream at zero, with its bought stake');
+ok(await pool.bought(4) < b1, 'later buys get less $BRAWL per PLS (each sale lifts the price)');
 await warp(30 * 86400);
-const s4 = await pool.stakeOf(4), s1b = await pool.stakeOf(1);
+const s4 = await pool.streamOf(4), s1b = await pool.streamOf(1);
 ok(s4 > 0n && s1b - s1 > 0n && s1b > s4, 'new NFTs earn from mint, older ones keep their lead');
 near(s1b - s1, s4, s4 / 100000n, 'after the 4th and 5th mint, all 5 earn the same rate');
 // run to the end of the stream: everything is shared out
 await warp(1095 * 86400);
 const total = await pool.total();
 ok(await pool.streamed() === total, 'whole 30% streamed after 3 years');
-let sum = 0n; for (let i = 1n; i <= 5n; i++) sum += await pool.stakeOf(i);
-near(sum, total, 10n ** 13n, 'NFT stakes add up to the whole pool');
-ok(await token.balanceOf(await pool.getAddress()) === total, 'pool still holds every token (none can leave)');
-// sell out
-for (let n = Number(await nft.totalSupply()); n < 369; n += 10) { const q = Math.min(10, 369 - n); await (await nft.connect(carol).mint(q, { value: PRICE * BigInt(q) })).wait(); }
+let sum = 0n; for (let i = 1n; i <= 5n; i++) sum += await pool.streamOf(i);
+near(sum, total, 10n ** 13n, 'NFT stream shares add up to the whole 30%');
+ok(await token.balanceOf(PA) === total + await pool.boughtTotal(), 'pool still holds every token (none can leave)');
+// sell out: stages 2 and 3 cost more
+const q = async n => await nft.quote(n);
+for (let n = Number(await nft.totalSupply()); n < 369; n += 10) { const k = Math.min(10, 369 - n); await (await nft.connect(carol).mint(k, 1n, { value: await q(k), ...GM })).wait(); }
 ok(await nft.totalSupply() === 369n, 'all 369 minted');
-await reverts(nft.connect(carol).mint(1, { value: PRICE }), 'SoldOut', 'no 370th NFT');
+ok(await nft.totalRaised() === PRICES[0] * 123n + PRICES[1] * 123n + PRICES[2] * 123n, 'sell-out raised 123 × each stage price');
+ok(await pool.bought(369) > 0n && await pool.bought(124) > 0n, 'every stage buys $BRAWL into its NFTs');
+await reverts(nft.quote(1), 'SoldOut', 'no 370th NFT');
 await (await nft.transferOwnership(bob.address)).wait();
 ok(await nft.owner() === bob.address, 'owner handover');
 

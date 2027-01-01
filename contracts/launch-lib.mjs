@@ -29,7 +29,8 @@ export async function routerInfo(router, runner) {
  * @param o.treasury      treasury wallet (gets 25% of $BRAWL and all NFT sales)
  * @param o.team          team wallet (gets 5% after the lock)
  * @param o.teamLockDays  days the team share stays locked
- * @param o.nftPrice      NFT price in PLS wei
+ * @param o.nftPrices     NFT prices in PLS wei for stages 1-3 (123 NFTs each)
+ * @param o.openSale      open the NFT sale right after the pool opens (default true)
  * @param o.placeholder   tokenURI shown until the NFT art is out
  * @param o.lpTo          who gets the pool's LP tokens (DEAD = locked for good)
  */
@@ -58,8 +59,9 @@ export async function launch(o) {
   if ((await token.getAddress()).toLowerCase() !== tokenAddr.toLowerCase()) throw new Error('Token address differs from the one given to the team lock. Stop and check.');
   log('3b. Staking: perks plus treasury-funded rewards (no owner)');
   const staking = await deploy('BrawlStaking', await token.getAddress(), o.treasury);
-  log('4. Brawl Fighters NFT (sale closed until you open it)');
-  const nft = await deploy('BrawlNFT', o.treasury, await pool.getAddress(), o.nftPrice, o.placeholder);
+  log('4. Brawl Fighters NFT (stage prices; every sale buys $BRAWL and adds liquidity)');
+  const { wpls: wplsAddr } = await routerInfo(o.router, o.signer);
+  const nft = await deploy('BrawlNFT', await pool.getAddress(), await token.getAddress(), o.router, wplsAddr, o.nftPrices, o.placeholder);
   log('5. Start the NFT stake stream');
   await wait(pool.startStream(await token.getAddress(), await nft.getAddress()));
   log('6. Open the PulseX pool');
@@ -70,5 +72,6 @@ export async function launch(o) {
   const { factory, wpls } = await routerInfo(o.router, o.signer);
   const pair = await new ethers.Contract(factory, FACTORY_ABI, o.signer).getPair(await token.getAddress(), wpls);
   log(`  pool: ${pair}`);
+  if (o.openSale !== false) { log('7. Open the Brawl Fighters sale'); await wait(nft.setSale(true)); }
   return { token, pool, lock, nft, staking, pair, amounts, release };
 }
