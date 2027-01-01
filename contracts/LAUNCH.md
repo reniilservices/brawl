@@ -17,7 +17,7 @@ One run of `launch.mjs --go` does all of this in order:
    | 25% | Treasury wallet | 250,000,000 |
    | 5% | Team lock (365 days) | 50,000,000 |
 
-4. Deploys **BrawlStaking**: lock $BRAWL for 30, 90 or 180 days to earn a perk tier in the game. It pays no yield and has no owner.
+4. Deploys **BrawlStaking**: lock $BRAWL for 30, 90 or 180 days for a perk tier in the game and a share of the staking rewards the treasury adds. It has no owner.
 5. Deploys **Brawl Fighters**: 369 NFTs at 100,000 PLS each. The sale stays closed until you open it.
 6. Connects the stake pool to the token and the NFT.
 7. Opens the **PulseX V2 pool** with 5,000,000 PLS and the 40% share. Your launch wallet is the first buyer, at the starting price.
@@ -33,7 +33,12 @@ One run of `launch.mjs --go` does all of this in order:
   - Each NFT earns from the moment it is minted.
   - A stake moves with the NFT when it is sold.
   - A stake can't be withdrawn. The pool contract has no function that sends tokens out.
-- **Staking for perks**: weight = amount staked × 1 (30 days), × 2 (90) or × 3 (180). Adding more keeps the longest lock and the latest unlock date. Everything comes back after the unlock date. The 1% burn applies going in and coming out. Perk tiers are set in the game (`CONFIG.staking.tiers`), not in the contract.
+- **Staking**:
+  - Weight = amount staked × 1 (30 days), × 2 (90) or × 3 (180) while locked. After the unlock date it counts × 1 until the staker locks again.
+  - Rewards: the treasury tops up a $BRAWL pot (`extras.mjs stake-rewards`). Each top-up streams evenly over the days you choose, shared by weight.
+  - Nothing is minted: when the pot runs out, rewards stop until the next top-up. Stream time with nobody staking can be taken back by the treasury.
+  - Rewards can be claimed any time; the stake comes back after the unlock date. The 1% burn applies to staking, unstaking and each claim.
+  - Perk tiers are set in the game (`CONFIG.staking.tiers`), not in the contract.
 - **NFT sale money** goes straight to the treasury. The NFT contract never holds PLS.
 - **NFT art**: tokens show a placeholder until you call `setBaseURI`. `freezeMetadata` then locks the art for good.
 
@@ -115,9 +120,19 @@ Set any of these before step 4 to change a default:
 - **A thin pool moves fast.** With 5M PLS in the pool, small buys move the price a lot.
 - **Hand over NFT ownership** to a multisig with `transferOwnership` once the art is set.
 
-## Extra after launch: liquidity rewards
+## Extras after launch: staking rewards and liquidity rewards
 
-`extras.mjs` runs this once `launched.json` exists. Every command only checks and prints unless you add `--go`. Set the key the same way as in step 3, but name it `BRAWL_KEY`.
+`extras.mjs` runs these once `launched.json` exists. Every command only checks and prints unless you add `--go`. Set the key the same way as in step 3, but name it `BRAWL_KEY`.
+
+**Staking rewards** (run with the *treasury* wallet's key). Start small, for example 2,000,000 $BRAWL (0.2% of supply) over 30 days:
+
+```powershell
+node extras.mjs stake-rewards --amount 2000000 --days 30
+```
+
+- Run it again whenever you want to add more: what's still streaming plus the new amount spreads over the new number of days.
+- Stakers see the daily stream and their share on the Stake page.
+- This pays a yield funded by the treasury, so get legal advice before promoting it.
 
 **Liquidity rewards** (run with the *treasury* wallet's key):
 
@@ -133,7 +148,7 @@ node extras.mjs lp-rewards --amount 20000000 --days 90
 
 ## Tested
 
-`contracts/test/launch-test.mjs` passes 89 checks on a local chain with a real Uniswap V2 factory and router. PulseX uses the same code. The checks cover:
+`contracts/test/launch-test.mjs` passes 101 checks on a local chain with a real Uniswap V2 factory and router. PulseX uses the same code. The checks cover:
 - the split
 - the burn
 - the pool deposit
@@ -143,7 +158,7 @@ node extras.mjs lp-rewards --amount 20000000 --days 90
 - stake sharing
 - selling out at 369
 - that no tokens can leave the stake pool
-- staking: lock lengths, weights, adding more, early-unstake refusal, and getting everything back
+- staking: lock lengths, weights, rewards shared by weight, claims, top-ups, unassigned time returned, the × 1 weight after unlock, relocking, and getting everything back
 - liquidity rewards: fair sharing over time, claims, withdrawals, the end of the campaign, and unassigned days returned to the treasury
 
 The contracts have not had an independent audit. Get one before large amounts of money depend on them.

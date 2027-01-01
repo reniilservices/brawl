@@ -159,35 +159,72 @@ await reverts(nft.connect(carol).mint(1, { value: PRICE }), 'SoldOut', 'no 370th
 await (await nft.transferOwnership(bob.address)).wait();
 ok(await nft.owner() === bob.address, 'owner handover');
 
-// ---- staking for perks ----
+// ---- staking: perks + treasury-funded rewards ----
 {
-  const K = await staking.getAddress(), sk = staking.connect(alice), day = 86400;
-  await (await token.connect(treasury).transfer(alice.address, E(10_000))).wait();   // alice gets 9,900
-  const bal0 = await token.balanceOf(alice.address);
-  await (await token.connect(alice).approve(K, ethers.MaxUint256)).wait();
-  await reverts(sk.stake(E(10), 60), 'BadLock', 'only 30/90/180-day locks');
-  await reverts(sk.stake(0, 30), 'Zero', 'zero stake');
-  await (await sk.stake(E(1000), 90)).wait();
-  let s0 = await staking.stakes(alice.address);
-  ok(s0.amount === E(990), 'stake records what arrived after the 1% burn');
-  ok(await staking.weightOf(alice.address) === E(990) * 2n, '90-day lock: weight ×2');
-  ok(await staking.totalStaked() === E(990) && await token.balanceOf(K) === E(990), 'contract holds exactly the stake');
-  await reverts(sk.stake(E(10), 30), 'Shorter', "can't add with a shorter lock");
-  await (await sk.stake(E(500), 180)).wait();
-  s0 = await staking.stakes(alice.address);
-  ok(s0.amount === E(990) + E(495) && s0.lockDays === 180n, 'adding more with a longer lock');
-  ok(await staking.weightOf(alice.address) === (E(990) + E(495)) * 3n, '180-day lock: weight ×3');
-  await reverts(sk.unstake(), 'Locked', 'no unstake before unlock');
-  await warp(179 * day);
-  await reverts(sk.unstake(), 'Locked', 'still locked on day 179');
-  await warp(2 * day);
-  const before = await token.balanceOf(alice.address);
-  await (await sk.unstake({ gasLimit: 300_000 })).wait();
-  ok(await token.balanceOf(alice.address) - before === (E(990) + E(495)) * 99n / 100n, 'unstake returns the stake (1% burned on the way out)');
-  ok(await staking.weightOf(alice.address) === 0n && await staking.totalStaked() === 0n, 'weight and total back to zero');
-  await reverts(sk.unstake(), 'Zero', 'nothing left to unstake');
-  ok(!A.BrawlStaking.abi.some(x => x.type === 'function' && /owner|withdrawAll|rescue|sweep|setFee/i.test(x.name)), 'staking has no owner or admin functions');
-  ok(bal0 > 0n, 'setup');
+  const K = await staking.getAddress(), day = 86400;
+  const sk = w => staking.connect(w);
+  for (const w of [alice, carol]) { await (await token.connect(treasury).transfer(w.address, E(100_000))).wait(); await (await token.connect(w).approve(K, ethers.MaxUint256)).wait(); }
+  await reverts(sk(alice).stake(E(10), 60), 'BadLock', 'only 30/90/180-day locks');
+  await reverts(sk(alice).stake(0, 30), 'Zero', 'zero stake');
+  // treasury starts a small reward stream before anyone stakes
+  await (await token.connect(treasury).approve(K, ethers.MaxUint256)).wait();
+  await reverts(sk(alice).addRewards(E(1), 30), 'NotTreasury', 'only the treasury adds rewards');
+  await reverts(sk(treasury).addRewards(E(1), 3), 'BadDays', 'reward stream at least 7 days');
+  await (await sk(treasury).addRewards(E(300_000), 30, { gasLimit: 400_000 })).wait();
+  const rate = await staking.rate();
+  ok(rate === E(297_000) / BigInt(30 * day), 'pot (after the burn) streams evenly over 30 days');
+  await warp(2 * day);                                  // nobody staked: unassigned
+  await (await sk(alice).stake(E(10_000), 180, { gasLimit: 400_000 })).wait();  // 9,900 × 3
+  await (await sk(carol).stake(E(10_000), 30, { gasLimit: 400_000 })).wait();   // 9,900 × 1
+  ok(await staking.weightOf(alice.address) === E(9900) * 3n && await staking.totalWeight() === E(9900) * 4n, 'weights: 180 days ×3, 30 days ×1');
+  await warp(10 * day);
+  const ea = await staking.earned(alice.address), ec = await staking.earned(carol.address);
+  near(ea, rate * BigInt(10 * day) * 3n / 4n, rate * 20n, 'alice (×3) earns 3/4 of the stream');
+  near(ec, rate * BigInt(10 * day) / 4n, rate * 20n, 'carol (×1) earns 1/4');
+  const b0 = await token.balanceOf(alice.address);
+  await (await sk(alice).claim({ gasLimit: 300_000 })).wait();
+  near(await token.balanceOf(alice.address) - b0, ea * 99n / 100n, rate * 10n, 'claim pays rewards while the stake stays locked (1% burned)');
+  ok((await staking.stakes(alice.address)).amount === E(9900), 'claiming leaves the stake in place');
+  // the unassigned 2 days go back to the treasury
+  const t0 = await token.balanceOf(treasury.address);
+  await reverts(sk(alice).reclaimUnassigned(), 'NotTreasury', 'only the treasury reclaims');
+  await (await sk(treasury).reclaimUnassigned({ gasLimit: 300_000 })).wait();
+  near(await token.balanceOf(treasury.address) - t0, rate * BigInt(2 * day) * 99n / 100n, rate * 20n, 'unassigned stream time returns to the treasury');
+  // carol's 30-day lock ends: her weight drops to ×1 only (already ×1); alice keeps ×3. Top up mid-stream.
+  const leftBefore = (await staking.finish() - BigInt(await now()) - 1n) * rate;
+  await (await sk(treasury).addRewards(E(100_000), 30, { gasLimit: 400_000 })).wait();
+  const rate2 = await staking.rate();
+  near(rate2, (leftBefore + E(99_000)) / BigInt(30 * day), rate / 1000n + 10n, 'a top-up adds to what is left and streams it all over the next 30 days');
+  await reverts(sk(carol).unstake(), 'Locked', 'no unstake before unlock');
+  await warp(19 * day);
+  await (await sk(carol).stake(E(10), 30, { gasLimit: 400_000 })).wait();
+  ok((await staking.stakes(carol.address)).amount === E(9900) + E(9.9), 'adding with the same lock works');
+  await reverts(sk(carol).unstake.staticCall(), 'Locked', 'adding more starts a fresh lock');
+  await warp(31 * day);
+  // alice's lock has 149 days left; carol's has ended
+  await (await sk(carol).unstake({ gasLimit: 300_000 })).wait();
+  ok(await staking.earned(carol.address) > 0n && await staking.weightOf(carol.address) === 0n, 'rewards stay claimable after unstaking');
+  await (await sk(carol).claim({ gasLimit: 300_000 })).wait();
+  ok(await staking.earned(carol.address) === 0n, 'claimed');
+  // a stake past its unlock counts ×1 once poked
+  await warp(170 * day);
+  ok(await staking.weightOf(alice.address) === E(9900), 'after unlock alice counts ×1');
+  ok(await staking.weightUsed(alice.address) === E(9900) * 3n, 'until someone pokes');
+  await (await sk(bob).poke(alice.address, { gasLimit: 300_000 })).wait();
+  ok(await staking.weightUsed(alice.address) === E(9900) && await staking.totalWeight() === E(9900), 'poke applies ×1 (anyone can call it)');
+  await (await sk(alice).relock(90, { gasLimit: 400_000 })).wait();
+  ok(await staking.weightOf(alice.address) === E(9900) * 2n && await staking.totalWeight() === E(9900) * 2n, 'relock brings the multiplier back');
+  await warp(91 * day);
+  const endE = await staking.earned(alice.address);
+  await warp(5 * day);
+  ok(await staking.earned(alice.address) === endE, 'no rewards after the stream ends, until the treasury tops up again');
+  await (await sk(alice).claim({ gasLimit: 300_000 })).wait();
+  const ab = await token.balanceOf(alice.address);
+  await (await sk(alice).unstake({ gasLimit: 300_000 })).wait();
+  ok(await token.balanceOf(alice.address) - ab === E(9900) * 99n / 100n, 'stake comes back whole (1% burned)');
+  ok(await staking.totalStaked() === 0n && await staking.totalWeight() === 0n, 'totals back to zero');
+  ok(await token.balanceOf(K) >= await staking.reserved() && await staking.reserved() < E(1), 'contract can pay everything it owes (only dust left)');
+  ok(!A.BrawlStaking.abi.some(x => x.type === 'function' && /owner|rescue|sweep|setFee|withdrawAll/i.test(x.name)), 'no owner or admin escape hatch');
 }
 
 // ---- liquidity rewards ----

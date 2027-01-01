@@ -336,14 +336,15 @@ const VIEWS = {
     const tierRows = K.tiers.map((t, i) => `<div class="kv"><span><b style="color:${t.colour}">${esc(t.name)}</b></span><b>${fmt(t.min)}+ weight</b></div>`).join('');
     const cur = me && tierFor(me.weight);
     return `<section class="win" style="text-align:left;padding:18px 16px"><span class="tag">${live_ ? 'Live' : 'Coming with $BRAWL'}</span><h1 style="font-size:40px;margin-top:6px">Stake $BRAWL</h1>
-<p>Lock $BRAWL to unlock perks in Brawl. Staking pays no interest or rewards: it shows you're in it for the long game.</p></section>
+<p>Lock $BRAWL for a staker tier in Brawl and a share of the staking rewards the treasury adds. Lock longer to earn a bigger share.</p></section>
 <section class="card"><h2 style="font-size:20px">How it works</h2>
-<div class="kv"><span>Lock for 30, 90 or 180 days. Your weight is what you staked × 1, × 2 or × 3.</span></div>
-<div class="kv"><span>Add more any time; it keeps the longest lock and the latest unlock date.</span></div>
-<div class="kv"><span>After the unlock date, take it all back whenever you like. Perks last while your tokens stay staked.</span></div>
-<div class="kv"><span>The token's 1% burn applies going in and coming out. The contract has no owner and no fees of its own.</span></div></section>
+<div class="kv"><span>Lock for 30, 90 or 180 days. While locked, your weight is what you staked × 1, × 2 or × 3.</span></div>
+<div class="kv"><span>Rewards: the Brawl treasury adds $BRAWL to a reward pot that streams out every second, shared by weight. Claim any time, even while locked.</span></div>
+<div class="kv"><span>Rewards come only from what the treasury adds. Nothing is minted, and when the pot runs dry rewards pause until the next top-up.</span></div>
+<div class="kv"><span>After the unlock date you can take your stake back, or lock again. An unlocked stake counts × 1 until you relock.</span></div>
+<div class="kv"><span>The token's 1% burn applies to staking, unstaking and each claim. The contract has no owner and no fees of its own.</span></div></section>
 <section class="card"><h2 style="font-size:20px">Tiers and perks</h2>${tierRows}
-<div class="kv"><span>Every tier: a staker badge next to your name on the leaderboard.</span></div>
+<div class="kv"><span>Every tier: a staker badge next to your name on the leaderboard. Tiers use your weight, so longer locks reach them sooner.</span></div>
 <div class="kv"><span>Planned: cheaper paid tournament entries by tier, once paid tiers open. Not live yet.</span></div></section>
 ${!live_ ? '<p class="card dark" style="margin:0;font-weight:800">Staking opens when $BRAWL launches.</p>'
   : !S.wallet ? '<p class="card dark" style="margin:0;font-weight:800">Connect your wallet to stake.</p>'
@@ -353,11 +354,16 @@ ${!live_ ? '<p class="card dark" style="margin:0;font-weight:800">Staking opens 
 <div class="kv"><span>Weight</span><b>${fmt(me.weight)}${cur ? ` · <span style="color:${cur.colour}">${esc(cur.name)}</span>` : ''}</b></div>
 ${me.amount ? `<div class="kv"><span>Unlocks</span><b>${new Date(me.unlockAt * 1000).toUTCString().slice(5, 16)} (${me.lockDays}-day lock)</b></div>` : ''}
 <div class="kv"><span>Wallet balance</span><b>${fmt(me.balance)} BRAWL</b></div>
+<div class="kv"><span>Rewards to claim</span><b>${fmt(me.earned)} BRAWL</b></div>
+<div class="kv"><span>Reward pot</span><b>${me.perDay ? `${fmt(me.perDay)} BRAWL a day until ${new Date(me.finish * 1000).toUTCString().slice(5, 16)}` : 'Paused until the next top-up'}</b></div>
+${me.perDay && me.weight ? `<div class="kv"><span>Your share right now</span><b>${(me.share * 100).toFixed(me.share < .01 ? 3 : 1)}% · about ${fmt(me.perDay * me.share)} BRAWL a day</b></div>` : ''}
+${me.earned ? '<button class="btn y" data-act="stake-claim">Claim rewards</button>' : ''}
 <form data-form="stake" class="stake-form"><input name="amt" inputmode="decimal" placeholder="Amount of BRAWL" aria-label="Amount of BRAWL to stake" required>
-<select name="lock" aria-label="Lock length">${[30, 90, 180].filter(d => !me.amount || d >= me.lockDays).map(d => `<option value="${d}">${d} days · ×${d / 30 === 6 ? 3 : d / 30 === 3 ? 2 : 1}</option>`).join('')}</select>
+<select name="lock" aria-label="Lock length">${[30, 90, 180].filter(d => !me.amount || Date.now() / 1000 >= me.unlockAt || d >= me.lockDays).map(d => `<option value="${d}">${d} days · ×${d / 30 === 6 ? 3 : d / 30 === 3 ? 2 : 1}</option>`).join('')}</select>
 <button class="btn y">Stake</button></form>
+${me.amount && Date.now() / 1000 >= me.unlockAt ? `<div class="row">${[30, 90, 180].map(d => `<button class="btn alt" data-act="relock" data-d="${d}">Lock again ${d} days</button>`).join('')}</div>` : ''}
 ${me.amount ? `<button class="btn alt" data-act="unstake" ${Date.now() / 1000 >= me.unlockAt ? '' : 'disabled'}>${Date.now() / 1000 >= me.unlockAt ? 'Unstake everything' : 'Locked until the unlock date'}</button>` : ''}</section>`}
-<p class="muted" style="margin:0">Staking is not an investment product and pays nothing. Only stake what you're happy to lock.</p>`;
+<p class="muted" style="margin:0">Rewards depend on what the treasury adds and how much others stake, so they change and can stop. $BRAWL is a game token, not an investment: only stake what you're happy to lock.</p>`;
   },
   brawlnft() {
     const N = CONFIG.brawlNft, live = chain.isAddr(N.address), info = nftInfo(), mine = live ? fighters().filter(f => String(f.contract).toLowerCase() === N.address.toLowerCase()) : [];
@@ -411,7 +417,7 @@ ${ok ? '' : `<p class="card dark" style="margin:0;font-weight:800">Every fight n
   <p class="muted" style="margin:8px 0 0">${all.length ? 'Every NFT in your wallet fights for you. Pick who fights before each practice or Versus fight, and build a pod for every 3 NFTs for tournaments.' : 'No fighters yet.'}</p>
 </section>
 <section class="card dark house-card"><span><span class="tag">Coming soon</span><br><b style="font-size:20px">Brawl Fighters</b><br><span class="muted">369 house NFTs that already fight in Brawl, each holding a growing $BRAWL stake.</span></span><button class="btn y" data-act="go" data-v="brawlnft">Meet them</button></section>
-<section class="card dark house-card"><span><span class="tag">Coming with $BRAWL</span><br><b style="font-size:20px">Stake for perks</b><br><span class="muted">Lock $BRAWL for 30 to 180 days to earn a staker tier and badge. No yield, just perks.</span></span><button class="btn alt" data-act="go" data-v="stake">See tiers</button></section>
+<section class="card dark house-card"><span><span class="tag">Coming with $BRAWL</span><br><b style="font-size:20px">Stake $BRAWL</b><br><span class="muted">Lock $BRAWL for 30 to 180 days for a staker badge and a share of treasury-funded rewards.</span></span><button class="btn alt" data-act="go" data-v="stake">How it works</button></section>
 ${S.wallet ? '' : walletCard()}
 ${iosHint()}
 <p class="muted" style="margin:0;font-size:12px"><a href="terms" target="_blank" rel="noopener">Terms</a> · <a href="privacy" target="_blank" rel="noopener">Privacy</a> · Brawl is a game, not financial advice.</p>`;
@@ -899,9 +905,14 @@ const addrWord = a => a.toLowerCase().replace(/^0x/, '').padStart(64, '0');
 function stakeMe() {
   const K = CONFIG.staking, T = CONFIG.brawlNft.token; if (!chain.isAddr(K.address) || !S.wallet) return null;
   if (Date.now() - stakeMineAt > 20e3) { stakeMineAt = Date.now(); (async () => {
-    const [st, w, bal] = await Promise.all([call_(K.address, '0x16934fc4' + addrWord(S.wallet)), call_(K.address, '0xdd4bc101' + addrWord(S.wallet)), call_(T, '0x70a08231' + addrWord(S.wallet))]);
-    const h = String(st).replace(/^0x/, ''), wd = i => BigInt('0x' + (h.slice(i * 64, i * 64 + 64) || '0'));
-    stakeMine = { amount: Math.floor(escrow.weiToPls(wd(0))), unlockAt: Number(wd(1)), lockDays: Number(wd(2)), weight: Math.floor(escrow.weiToPls(BigInt(w || '0x0'))), balance: Math.floor(escrow.weiToPls(BigInt(bal || '0x0'))) };
+    const W = addrWord(S.wallet);
+    const [st, w, bal, er, rt, fin, tw] = await Promise.all([call_(K.address, '0x16934fc4' + W), call_(K.address, '0xdd4bc101' + W), call_(T, '0x70a08231' + W),
+      call_(K.address, '0x008cc262' + W), call_(K.address, '0x2c4e722e'), call_(K.address, '0xd56b2889'), call_(K.address, '0x96c82e57')]);
+    const h = String(st).replace(/^0x/, ''), wd = i => BigInt('0x' + (h.slice(i * 64, i * 64 + 64) || '0')), big = x => BigInt(x && x !== '0x' ? x : '0x0');
+    const finish = Number(big(fin)), running = finish > Date.now() / 1000, weightWei = big(w), totalW = big(tw);
+    stakeMine = { amount: Math.floor(escrow.weiToPls(wd(0))), unlockAt: Number(wd(1)), lockDays: Number(wd(2)), weight: Math.floor(escrow.weiToPls(weightWei)), balance: Math.floor(escrow.weiToPls(big(bal))),
+      earned: Math.floor(escrow.weiToPls(big(er))), finish, perDay: running ? Math.floor(escrow.weiToPls(big(rt) * 86400n)) : 0,
+      share: totalW > 0n ? Number(weightWei * 1000000n / (totalW > weightWei ? totalW : weightWei)) / 1e6 : 0 };
     stakeCache[S.wallet.toLowerCase()] = { weight: stakeMine.weight, at: Date.now() };
     if (view === 'stake' && !live) render();
   })().catch(() => {}); }
@@ -938,6 +949,14 @@ async function doStake(amt, lock) {
     await sendTx('0x42ea02c1' + wei.toString(16).padStart(64, '0') + BigInt(lock).toString(16).padStart(64, '0'), 0n, `staking ${fmt(amt)} BRAWL for ${lock} days`, K.address);
     toast('Staked! Your tier updates in a few seconds.', 6000); stakeMineAt = 0; render();
   } catch (e) { toast(e.message || 'Staking cancelled.'); }
+}
+async function doClaimStake() {
+  try { await sendTx('0x4e71d92d', 0n, 'claiming your staking rewards', CONFIG.staking.address); toast('Rewards claimed.', 5000); stakeMineAt = 0; render(); }
+  catch (e) { toast(e.message || 'Claim cancelled.'); }
+}
+async function doRelock(d) {
+  try { await sendTx('0x44adf29e' + BigInt(d).toString(16).padStart(64, '0'), 0n, `locking your stake again for ${d} days`, CONFIG.staking.address); toast(`Locked for ${d} days.`, 5000); stakeMineAt = 0; render(); }
+  catch (e) { toast(e.message || 'Cancelled.'); }
 }
 async function doUnstake() {
   try { await sendTx('0x2def6620', 0n, 'unstaking your BRAWL', CONFIG.staking.address); toast('Unstaked. Your BRAWL is back in your wallet.', 6000); stakeMineAt = 0; render(); }
@@ -1606,6 +1625,8 @@ document.addEventListener('click', async e => {
   else if (a === 'install') { const e = installEvt; installEvt = null; if (e) { e.prompt(); e.userChoice.finally(render); } }
   else if (a === 'skip') { if (!live.done) { live.i = live.res.events.length; step(); } else step(); }
   else if (a === 'unstake') doUnstake();
+  else if (a === 'stake-claim') doClaimStake();
+  else if (a === 'relock') doRelock(Number(b.dataset.d));
   else if (a === 'music') { music.toggle(); live ? renderBattle() : render(); }
   else if (a === 'connect') { const old = b.textContent; b.disabled = true; b.textContent = 'Opening wallets…'; let addr = null; try { addr = await wallet.connect(); } catch (err) { toast(err.message || 'Wallet connection cancelled.'); } finally { b.disabled = false; b.textContent = old; } if (addr) { cloudLogin(wallet.lastProvider); await useWallet(addr); } }
   else if (a === 'cloud-in') { cloudLogin(); }
