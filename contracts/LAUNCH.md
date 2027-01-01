@@ -1,6 +1,8 @@
 # $BRAWL launch guide
 
-Everything runs on **your** Windows computer. Your private key never leaves it.
+**Easiest way: the launch console at https://brawlonpulse.xyz/deploy.** Connect the launch wallet, fill in Settings, press *Run all remaining steps* and confirm each transaction in your wallet. It does everything below plus the game escrow, remembers where it got to if you close the page, and gives you `launched.json` at the end. Connect the treasury wallet afterwards to top up staking rewards. Rehearse with *Rehearsal amounts* first.
+
+The command-line route below does the same from PowerShell. Either way, your private key never leaves your computer.
 
 ## What the launch does
 

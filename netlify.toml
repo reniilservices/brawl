@@ -53,6 +53,12 @@
   to = "/stats.html"
   status = 200
 
+# Launch console (not indexed; it only sends what the visitor confirms in their own wallet).
+[[redirects]]
+  from = "/deploy"
+  to = "/deploy.html"
+  status = 200
+
 # Terms and privacy pages.
 [[redirects]]
   from = "/terms"

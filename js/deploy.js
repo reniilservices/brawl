@@ -1,0 +1,309 @@
+// Brawl launch console: deploys the contracts and opens the PulseX pool from the visitor's own wallet.
+// Every transaction is confirmed in that wallet; no key ever touches this page. Progress is kept in
+// localStorage, and a transaction sent just before a reload is picked up again from its hash.
+const { ethers } = window;
+const KEY = 'brawl.deploy.v1';
+const DEAD = '0x000000000000000000000000000000000000dEaD';
+const SCAN = 'https://scan.pulsechain.com';
+const ROUTER_ABI = [
+  'function factory() view returns (address)', 'function WETH() view returns (address)', 'function WPLS() view returns (address)',
+  'function getAmountsOut(uint amountIn, address[] path) view returns (uint[])',
+  'function addLiquidityETH(address token,uint amountTokenDesired,uint amountTokenMin,uint amountETHMin,address to,uint deadline) payable returns (uint,uint,uint)',
+  'function swapExactETHForTokensSupportingFeeOnTransferTokens(uint amountOutMin,address[] path,address to,uint deadline) payable'
+];
+const FACTORY_ABI = ['function getPair(address,address) view returns (address)'];
+const DEFAULTS = {
+  treasury: '', team: '', operator: '',
+  supply: '1000000000', poolPls: '5000000', teamLockDays: '365',
+  nftPrices: '500000, 750000, 1000000', placeholder: 'https://brawlonpulse.xyz/nft/placeholder.json',
+  plsTiers: '25000, 50000, 100000', brawlTiers: '2000000, 4000000, 8000000',
+  firstBuy: '0', rewardAmount: '2000000', rewardDays: '30',
+  router: '0x165C3410fC91EF562C50559f7d2289fEbed552d9',
+  expectFactory: '0x29eA7545DEf87022BAdc76323F373EA1e707C523',
+  expectWpls: '0xA1077a294dDE1B09bB078844df40758a5D0f9a27'
+};
+const REHEARSAL = { poolPls: '1000', nftPrices: '10, 20, 30', plsTiers: '1, 2, 3', brawlTiers: '100, 200, 300', firstBuy: '0', rewardAmount: '1000', rewardDays: '7' };
+const FIELDS = [
+  ['treasury', 'Treasury wallet', 'Gets 25% of $BRAWL and the escrow\'s 10% share. A multisig is best.', 'addr'],
+  ['team', 'Team wallet', 'Gets the 5% team share when the lock ends.', 'addr'],
+  ['operator', 'Escrow operator wallet', 'The game server\'s key (a brand-new wallet). It only reports results.', 'addr'],
+  ['supply', 'Total $BRAWL supply', 'Whole tokens.', 'num'],
+  ['poolPls', 'PLS for the PulseX pool', 'Paired with 40% of the supply. Sets the starting price.', 'num'],
+  ['teamLockDays', 'Team lock (days)', '', 'num'],
+  ['nftPrices', 'NFT prices, stages 1-3 (PLS)', '123 NFTs per stage. Fixed for good once deployed.', 'list3'],
+  ['placeholder', 'NFT placeholder metadata URL', 'Shown until the art is revealed.', 'text'],
+  ['plsTiers', 'Escrow PLS tiers 1-3', 'Bronze, Silver, Gold in PLS. Must match the game settings.', 'list3'],
+  ['brawlTiers', 'Escrow $BRAWL tiers 4-6', 'Bronze, Silver, Gold in $BRAWL. Must match the game settings.', 'list3'],
+  ['firstBuy', 'First buy after the pool opens (PLS)', '0 skips it. Buys $BRAWL for the launch wallet.', 'num'],
+  ['rewardAmount', 'Staking rewards top-up ($BRAWL)', 'Used by the treasury action.', 'num'],
+  ['rewardDays', 'Staking rewards period (days)', '7 to 365.', 'num'],
+  ['router', 'PulseX router', 'Checked on-chain before anything is sent.', 'addr'],
+  ['expectFactory', 'Expected PulseX factory', 'The router must report this factory.', 'addr'],
+  ['expectWpls', 'Expected WPLS', 'The router must report this WPLS.', 'addr']
+];
+
+// ---------- state ----------
+const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } };
+let S = Object.assign({ cfg: { ...DEFAULTS }, addr: {}, done: {}, pending: null, deployer: '' }, load());
+S.cfg = { ...DEFAULTS, ...S.cfg };
+const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+let provider = null, signer = null, me = '', chainId = 0, wallets = new Map(), busy = false, A = null;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 4 });
+const short = a => a ? a.slice(0, 6) + '…' + a.slice(-4) : '';
+const log = m => { const l = $('log'); l.textContent = `[${new Date().toLocaleTimeString()}] ${m}\n` + l.textContent; };
+const E = x => ethers.parseEther(String(x).replace(/[, _]/g, ''));
+const list3 = v => String(v).split(',').map(x => x.trim()).filter(Boolean);
+const same = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
+
+function amounts() {
+  const supply = E(S.cfg.supply), pct = p => supply * BigInt(p) / 100n;
+  const a = { supply, lp: pct(40), nfts: pct(30), treasury: pct(25) };
+  a.team = supply - a.lp - a.nfts - a.treasury;
+  return a;
+}
+function cfgErrors() {
+  const e = [];
+  for (const [k, label, , t] of FIELDS) {
+    const v = S.cfg[k];
+    if (t === 'addr' && !ethers.isAddress(v || '')) e.push(`${label}: not a wallet address`);
+    if (t === 'num' && !(Number(String(v).replace(/[, _]/g, '')) >= 0)) e.push(`${label}: not a number`);
+    if (t === 'list3' && (list3(v).length !== 3 || list3(v).some(x => !(Number(x.replace(/_/g, '')) > 0)))) e.push(`${label}: needs three amounts, like 500000, 750000, 1000000`);
+  }
+  const p = list3(S.cfg.nftPrices).map(Number);
+  if (p.length === 3 && !(p[1] >= p[0] && p[2] >= p[1])) e.push('NFT prices must not go down between stages');
+  if (!(Number(S.cfg.poolPls) > 0)) e.push('Pool PLS must be more than 0');
+  const d = Number(S.cfg.rewardDays); if (!(d >= 7 && d <= 365)) e.push('Staking rewards period must be 7 to 365 days');
+  if (same(S.cfg.treasury, S.cfg.operator)) e.push('The operator must be a separate wallet from the treasury');
+  return e;
+}
+
+// ---------- wallet ----------
+window.addEventListener('eip6963:announceProvider', ev => { const { info, provider: p } = ev.detail || {}; if (info && p) { wallets.set(info.uuid || info.name, { info, p }); renderWallet(); } });
+window.dispatchEvent(new Event('eip6963:requestProvider'));
+
+async function connect(p) {
+  provider = new ethers.BrowserProvider(p, 'any');
+  await provider.send('eth_requestAccounts', []);
+  signer = await provider.getSigner(); me = (await signer.getAddress()).toLowerCase();
+  chainId = Number((await provider.getNetwork()).chainId);
+  p.on?.('accountsChanged', () => connect(p).catch(() => {}));
+  p.on?.('chainChanged', () => connect(p).catch(() => {}));
+  log(`Connected ${me} on chain ${chainId}`);
+  await resumePending();
+  renderAll();
+}
+async function switchChain() {
+  try { await provider.send('wallet_switchEthereumChain', [{ chainId: '0x171' }]); }
+  catch (e) {
+    if (e?.error?.code === 4902 || e?.code === 4902 || /Unrecognized chain/i.test(e?.message || '')) await provider.send('wallet_addEthereumChain', [{ chainId: '0x171', chainName: 'PulseChain', nativeCurrency: { name: 'Pulse', symbol: 'PLS', decimals: 18 }, rpcUrls: ['https://rpc.pulsechain.com'], blockExplorerUrls: [SCAN] }]);
+    else throw e;
+  }
+}
+async function renderWallet() {
+  const box = $('walletBox');
+  if (!signer) {
+    const list = [...wallets.values()];
+    box.innerHTML = list.length || window.ethereum
+      ? `<p>Pick the launch wallet:</p><div class="row">${list.map(w => `<button class="btn ghost" data-w="${esc(w.info.uuid || w.info.name)}" type="button">${w.info.icon ? `<img src="${esc(w.info.icon)}" alt="" width="20" height="20">` : ''} ${esc(w.info.name)}</button>`).join('')}${!list.length ? '<button class="btn ghost" data-w="__injected" type="button">Browser wallet</button>' : ''}</div>`
+      : '<p>No browser wallet found. Open this page in a browser with MetaMask, Rabby or another PulseChain wallet installed.</p>';
+    $('who').textContent = 'Not connected';
+    return;
+  }
+  const bal = await provider.getBalance(me).catch(() => 0n);
+  const onPulse = chainId === 369;
+  box.innerHTML = `<div class="kv"><span>Connected</span><b><a href="${SCAN}/address/${me}" target="_blank" rel="noopener">${me}</a></b></div>
+<div class="kv"><span>Network</span><b>${onPulse ? 'PulseChain (369)' : `Chain ${chainId}: switch to PulseChain`}</b></div>
+<div class="kv"><span>Balance</span><b>${fmt(ethers.formatEther(bal))} PLS</b></div>
+${S.deployer && !same(S.deployer, me) ? `<p class="note">The launch so far was run from ${short(S.deployer)}. Launch steps need that wallet; treasury actions need the treasury wallet.</p>` : ''}
+${onPulse ? '' : '<button class="btn" id="switch" type="button">Switch to PulseChain</button>'}`;
+  $('who').textContent = short(me);
+  $('switch')?.addEventListener('click', () => switchChain().catch(e => log('Switch failed: ' + (e.shortMessage || e.message))));
+}
+$('walletBox').addEventListener('click', e => {
+  const b = e.target.closest('[data-w]'); if (!b) return;
+  const w = b.dataset.w === '__injected' ? { p: window.ethereum } : wallets.get(b.dataset.w);
+  connect(w.p).catch(err => log('Connect failed: ' + (err.shortMessage || err.message)));
+});
+
+// ---------- contracts ----------
+async function bundle() { if (!A) A = await (await fetch('deploy/contracts.json', { cache: 'no-cache' })).json(); return A; }
+const C = (name, at) => new ethers.Contract(at, A[name].abi, signer);
+const router = () => new ethers.Contract(S.cfg.router, ROUTER_ABI, signer);
+// Calls a contract function with a gas limit of the estimate + 50%: $BRAWL burns on every transfer,
+// and some estimators undercount that, which would make the transaction run out of gas.
+async function call(contract, fn, ...args) {
+  const last = args[args.length - 1], ov = last && typeof last === 'object' && !Array.isArray(last) && ('value' in last) ? args.pop() : {};
+  const est = await contract[fn].estimateGas(...args, ov);
+  return contract[fn](...args, { ...ov, gasLimit: est * 3n / 2n + 60000n });
+}
+async function wplsOf() { const r = router(); try { return await r.WPLS(); } catch { return await r.WETH(); } }
+
+// Waits for a transaction by asking for its receipt every 2 seconds (up to 15 minutes).
+async function waitRc(hash) {
+  for (let i = 0; i < 450; i++) {
+    const rc = await provider.getTransactionReceipt(hash).catch(() => null);
+    if (rc && rc.blockNumber != null) return rc;
+    await new Promise(r => setTimeout(r, 2000));
+  }
+  return null;
+}
+// Sends one transaction for a step, remembers its hash (so a reload can pick it up), waits for it.
+async function send(stepId, txPromise, deployKey) {
+  const tx = await txPromise;
+  const hash = tx.hash || tx.deploymentTransaction?.().hash;
+  S.pending = { step: stepId, hash, deployKey: deployKey || null }; save();
+  log(`${stepId}: sent ${hash}`);
+  const rc = await waitRc(hash);
+  if (!rc) throw new Error(`Still not confirmed after 15 minutes (${hash}). Reload the page later: it will pick it up.`);
+  if (rc.status !== 1) { S.pending = null; save(); throw new Error(`Transaction failed on PulseChain (${hash}).`); }
+  if (deployKey) S.addr[deployKey] = rc.contractAddress;
+  S.done[stepId] = { tx: hash, at: Date.now() }; S.pending = null; save();
+  log(`${stepId}: confirmed${deployKey ? ' → ' + rc.contractAddress : ''}`);
+  return rc;
+}
+async function resumePending() {
+  const p = S.pending; if (!p || !provider) return;
+  const rc = await provider.getTransactionReceipt(p.hash).catch(() => null);
+  if (!rc) { log(`${p.step}: still waiting for ${p.hash}`); waitRc(p.hash).then(() => resumePending().then(renderAll)).catch(() => {}); return; }
+  if (rc.status === 1) { if (p.deployKey) S.addr[p.deployKey] = rc.contractAddress; S.done[p.step] = { tx: p.hash, at: Date.now() }; log(`${p.step}: confirmed while away`); }
+  else log(`${p.step}: the last transaction failed; run the step again`);
+  S.pending = null; save();
+}
+async function deploy(stepId, name, key, args) {
+  await bundle();
+  const f = new ethers.ContractFactory(A[name].abi, A[name].bytecode, signer);
+  const txReq = await f.getDeployTransaction(...args);
+  const est = await signer.estimateGas(txReq);
+  const c = await f.deploy(...args, { gasLimit: est * 13n / 10n + 100000n });
+  return send(stepId, Promise.resolve(c.deploymentTransaction()), key);
+}
+
+// ---------- the launch steps ----------
+const STEPS = [
+  { id: 'check', title: 'Check network, router and balance', detail: () => 'Reads only. Confirms PulseChain, that the router is PulseX (factory and WPLS match), and that the launch wallet has enough PLS.',
+    run: async () => {
+      const errs = cfgErrors(); if (errs.length) throw new Error(errs.join('. '));
+      if (chainId !== 369) throw new Error('Switch the wallet to PulseChain first.');
+      const r = router(), f = await r.factory(), w = await wplsOf();
+      if (!same(f, S.cfg.expectFactory) || !same(w, S.cfg.expectWpls)) throw new Error(`Router check failed: factory ${f}, WPLS ${w}. Nothing was sent.`);
+      const gas = Number(S.cfg.poolPls) >= 100000 ? 300000 : 200;   // rough PLS for ~17 transactions (less in a rehearsal)
+      const bal = await provider.getBalance(me), need = E(S.cfg.poolPls) + E(S.cfg.firstBuy || 0) + E(gas);
+      if (bal < need) throw new Error(`The launch wallet has ${fmt(ethers.formatEther(bal))} PLS; it needs about ${fmt(ethers.formatEther(need))} PLS (pool + first buy + gas).`);
+      S.deployer = me; S.addr.wpls = w; S.addr.factory = f; S.done.check = { at: Date.now() }; save();
+      log('Check passed: PulseChain, PulseX router, balance OK');
+    } },
+  { id: 'pool', title: 'Deploy the NFT stake pool', detail: () => 'Holds the 30% NFT share and every NFT\'s bought stake, locked for good.', run: () => deploy('pool', 'BrawlStakePool', 'pool', []) },
+  { id: 'lock', title: 'Deploy the team lock', detail: () => `Holds the team's 5% for ${S.cfg.teamLockDays} days, then anyone can release it to ${short(S.cfg.team)}.`,
+    run: () => deploy('lock', 'TokenLock', 'lock', [S.cfg.team, Math.floor(Date.now() / 1000) + Number(S.cfg.teamLockDays) * 86400]) },
+  { id: 'token', title: 'Create $BRAWL', detail: () => { const a = amounts(); return `Mints ${fmt(ethers.formatEther(a.supply))} once: 40% to this wallet for the pool, 30% to the stake pool, 25% to the treasury, 5% to the team lock. 1% of every transfer burns.`; },
+    run: () => { const a = amounts(); return deploy('token', 'BrawlToken', 'token', [[me, S.addr.pool, S.cfg.treasury, S.addr.lock], [a.lp, a.nfts, a.treasury, a.team]]); } },
+  { id: 'lockToken', title: 'Tell the team lock which token it holds', detail: () => 'Set once; it can never change.', run: () => send('lockToken', call(C('TokenLock', S.addr.lock), 'setToken', S.addr.token)) },
+  { id: 'staking', title: 'Deploy $BRAWL staking', detail: () => 'Perk tiers plus rewards the treasury adds. No owner.', run: () => deploy('staking', 'BrawlStaking', 'staking', [S.addr.token, S.cfg.treasury]) },
+  { id: 'nft', title: 'Deploy Brawl Fighters', detail: () => `369 NFTs at ${list3(S.cfg.nftPrices).map(fmt).join(' / ')} PLS (3 stages of 123). Each sale: 50% buys $BRAWL into that NFT's stake, 50% into the pool.`,
+    run: () => deploy('nft', 'BrawlNFT', 'nft', [S.addr.pool, S.addr.token, S.cfg.router, S.addr.wpls, list3(S.cfg.nftPrices).map(E), S.cfg.placeholder]) },
+  { id: 'stream', title: 'Connect the stake pool', detail: () => 'Links the pool to the token and the NFT. The 3-year stream starts at the first mint.', run: () => send('stream', call(C('BrawlStakePool', S.addr.pool), 'startStream', S.addr.token, S.addr.nft)) },
+  { id: 'approve', title: 'Allow PulseX to take the pool\'s $BRAWL', detail: () => `Approves exactly ${fmt(ethers.formatEther(amounts().lp))} $BRAWL (40%) for the router.`, run: () => send('approve', call(C('BrawlToken', S.addr.token), 'approve', S.cfg.router, amounts().lp)) },
+  { id: 'liquidity', title: 'Open the PulseX pool', detail: () => `Adds ${fmt(ethers.formatEther(amounts().lp))} $BRAWL with ${fmt(S.cfg.poolPls)} PLS. The LP tokens go to the dead address, so the liquidity can never be pulled.`,
+    run: async () => {
+      const a = amounts();
+      const rc = await send('liquidity', call(router(), 'addLiquidityETH', S.addr.token, a.lp, a.lp * 98n / 100n, E(S.cfg.poolPls), DEAD, Math.floor(Date.now() / 1000) + 1800, { value: E(S.cfg.poolPls) }));
+      S.addr.pair = await new ethers.Contract(S.addr.factory, FACTORY_ABI, signer).getPair(S.addr.token, S.addr.wpls); save();
+      return rc;
+    } },
+  { id: 'firstBuy', title: 'First buy', optional: true, detail: () => Number(S.cfg.firstBuy) > 0 ? `Buys $BRAWL with ${fmt(S.cfg.firstBuy)} PLS for this wallet, refusing more than 3% slippage.` : 'Skipped (set an amount under Settings to make one).',
+    run: async () => {
+      if (!(Number(S.cfg.firstBuy) > 0)) { S.done.firstBuy = { skipped: true, at: Date.now() }; save(); log('First buy skipped'); return; }
+      const v = E(S.cfg.firstBuy), path = [S.addr.wpls, S.addr.token], out = (await router().getAmountsOut(v, path))[1];
+      return send('firstBuy', call(router(), 'swapExactETHForTokensSupportingFeeOnTransferTokens', out * 97n / 100n * 99n / 100n, path, me, Math.floor(Date.now() / 1000) + 600, { value: v }));
+    } },
+  { id: 'sale', title: 'Open the Brawl Fighters sale', detail: () => 'From here anyone can mint.', run: () => send('sale', call(C('BrawlNFT', S.addr.nft), 'setSale', true)) },
+  { id: 'escrow', title: 'Deploy the game escrow', detail: () => `Holds Versus stakes and tournament entries. PLS tiers ${list3(S.cfg.plsTiers).map(fmt).join(' / ')}. Operator ${short(S.cfg.operator)}, treasury ${short(S.cfg.treasury)}.`,
+    run: () => deploy('escrow', 'BrawlEscrow', 'escrow', [S.cfg.operator, S.cfg.treasury, list3(S.cfg.plsTiers).map(E)]) },
+  { id: 'escrowToken', title: 'Let the escrow take $BRAWL', detail: () => 'Sets the $BRAWL token on the escrow, once.', run: () => send('escrowToken', call(C('BrawlEscrow', S.addr.escrow), 'setToken', S.addr.token)) },
+  ...[4, 5, 6].map((t, i) => ({ id: 'tier' + t, title: `$BRAWL tier ${t} price`, detail: () => `${['Bronze', 'Silver', 'Gold'][i]}: ${fmt(list3(S.cfg.brawlTiers)[i])} $BRAWL.`,
+    run: () => send('tier' + t, call(C('BrawlEscrow', S.addr.escrow), 'setTierPrice', t, E(list3(S.cfg.brawlTiers)[i]))) }))
+];
+const nextStep = () => STEPS.find(s => !S.done[s.id]);
+
+async function runStep(s, asTreasury = false) {
+  if (busy) return false; busy = true; renderSteps();
+  let ok = false;
+  try {
+    if (!signer) throw new Error('Connect the launch wallet first.');
+    if (asTreasury && !same(me, S.cfg.treasury)) throw new Error(`Treasury actions must come from the treasury wallet ${short(S.cfg.treasury)}.`);
+    if (!asTreasury && s.id !== 'check' && S.deployer && !same(S.deployer, me)) throw new Error(`Launch steps must come from the launch wallet ${short(S.deployer)}.`);
+    if (S.pending) throw new Error('A transaction is still waiting to confirm. Wait for it, or reload the page.');
+    await bundle();
+    await s.run();
+    ok = true;
+  } catch (e) { log(`${s.id}: ${e.shortMessage || e.reason || e.message}`); alertBox(e.shortMessage || e.reason || e.message); }
+  busy = false; renderAll();
+  return ok;
+}
+function alertBox(m) { const b = $('stepMsg'); if (b) { b.textContent = m; b.hidden = false; } }
+
+// ---------- rendering ----------
+function renderSettings() {
+  $('cfg').innerHTML = FIELDS.map(([k, label, help, t]) => `<label><span>${esc(label)}</span><input name="${k}" value="${esc(S.cfg[k])}" ${t === 'addr' ? 'placeholder="0x…" spellcheck="false"' : ''} ${Object.keys(S.done).some(d => d !== 'check') ? 'readonly' : ''}>${help ? `<small>${esc(help)}</small>` : ''}</label>`).join('')
+    + (Object.keys(S.done).some(d => d !== 'check') ? '<p class="note">Settings are locked once the first contract is deployed. Use "Forget this launch" to start again.</p>' : '');
+}
+function renderSteps() {
+  const nx = nextStep();
+  $('stepList').innerHTML = STEPS.map(s => { const d = S.done[s.id], isNext = nx && nx.id === s.id, addr = { pool: 'pool', lock: 'lock', token: 'token', staking: 'staking', nft: 'nft', escrow: 'escrow', liquidity: 'pair' }[s.id];
+    return `<li class="${d ? 'done' : isNext ? 'next' : ''}"><div><b>${esc(s.title)}</b>${s.optional ? ' <span class="tag">optional</span>' : ''}<p>${esc(s.detail())}</p>
+${d ? `<p class="ok">${d.skipped ? 'Skipped' : 'Done'}${addr && S.addr[addr] ? ` · <a href="${SCAN}/address/${S.addr[addr]}" target="_blank" rel="noopener">${S.addr[addr]}</a>` : ''}${d.tx ? ` · <a href="${SCAN}/tx/${d.tx}" target="_blank" rel="noopener">transaction</a>` : ''}</p>` : ''}
+${S.pending?.step === s.id ? '<p class="wait">Waiting for PulseChain…</p>' : ''}</div>
+${isNext ? `<button class="btn" data-run="${s.id}" type="button" ${busy ? 'disabled' : ''}>${busy ? 'Working…' : s.id === 'check' ? 'Check' : 'Run'}</button>` : ''}</li>`; }).join('') + '<li class="msg"><p id="stepMsg" class="err" hidden></p></li>';
+  $('runNext').disabled = busy || !nx; $('runAll').disabled = busy || !nx;
+}
+async function renderTreasury() {
+  const box = $('treasuryBox');
+  if (!S.addr.staking || !S.addr.token) { box.innerHTML = '<p class="muted">Available after $BRAWL and staking are deployed.</p>'; return; }
+  if (!signer || !same(me, S.cfg.treasury)) { box.innerHTML = `<p>Connect the treasury wallet (${short(S.cfg.treasury)}) to top up staking rewards: ${fmt(S.cfg.rewardAmount)} $BRAWL over ${S.cfg.rewardDays} days.</p>`; return; }
+  await bundle();
+  const bal = await C('BrawlToken', S.addr.token).balanceOf(me).catch(() => 0n);
+  box.innerHTML = `<div class="kv"><span>Treasury $BRAWL</span><b>${fmt(ethers.formatEther(bal))}</b></div>
+<p>Top up staking rewards: <b>${fmt(S.cfg.rewardAmount)} $BRAWL</b> over <b>${S.cfg.rewardDays} days</b> (about ${fmt(Number(S.cfg.rewardAmount) * 0.99 / Number(S.cfg.rewardDays))} a day after the burn). Run it again any time to add more.</p>
+<div class="row"><button class="btn" id="tApprove" type="button">1. Allow staking to take it</button><button class="btn" id="tAdd" type="button">2. Add the rewards</button></div>`;
+  $('tApprove').onclick = () => runStep({ id: 'treasuryApprove', run: () => send('treasuryApprove', call(C('BrawlToken', S.addr.token), 'approve', S.addr.staking, E(S.cfg.rewardAmount))) }, true).then(ok => { delete S.done.treasuryApprove; save(); if (ok) log('Staking may now take the rewards'); });
+  $('tAdd').onclick = () => runStep({ id: 'treasuryAdd', run: () => send('treasuryAdd', call(C('BrawlStaking', S.addr.staking), 'addRewards', E(S.cfg.rewardAmount), Number(S.cfg.rewardDays))) }, true).then(ok => { delete S.done.treasuryAdd; save(); if (ok) log('Staking rewards added'); });
+}
+function renderResult() {
+  const a = S.addr, box = $('resultBox');
+  if (!a.token) { box.innerHTML = '<p class="muted">Addresses appear here as the steps finish.</p>'; return; }
+  const rows = [['$BRAWL token', a.token], ['PulseX pool', a.pair], ['NFT stake pool', a.pool], ['Team lock', a.lock], ['Staking', a.staking], ['Brawl Fighters NFT', a.nft], ['Game escrow', a.escrow]].filter(r => r[1]);
+  const launched = { chainId: 369, token: a.token, pair: a.pair, stakePool: a.pool, teamLock: a.lock, staking: a.staking, nft: a.nft, escrow: a.escrow, treasury: S.cfg.treasury, operator: S.cfg.operator, deployer: S.deployer, router: S.cfg.router, wpls: a.wpls };
+  const snippet = `// js/config.js
+brawlNft: { address: '${a.nft || ''}', stakePool: '${a.pool || ''}', token: '${a.token}', ... }
+staking: { address: '${a.staking || ''}', ... }
+fees.escrow.address: '${a.escrow || ''}'
+fees.wallets.treasury: '${S.cfg.treasury}'
+fees.paidLive: true   // only after legal advice`;
+  box.innerHTML = `<div class="table">${rows.map(([n, v]) => `<div class="kv"><span>${n}</span><b><a href="${SCAN}/address/${v}" target="_blank" rel="noopener">${v}</a></b></div>`).join('')}</div>
+<h3>For the game settings</h3><pre class="log">${esc(snippet)}</pre>
+<div class="row"><button class="btn" id="dl" type="button">Download launched.json</button><button class="btn ghost" id="cp" type="button">Copy addresses</button></div>
+<h3>After the launch</h3><ol class="after">
+<li>Send launched.json to Claude to wire the addresses into the game and the server.</li>
+<li>Add the operator wallet's key as the Supabase secret <code>ESCROW_OPERATOR_KEY</code>, typed by you.</li>
+<li>Verify each contract's source on PulseScan so players can read it (compiler 0.8.24, optimizer 200, EVM paris).</li>
+<li>Hand the NFT and escrow ownership to a multisig with <code>transferOwnership</code>.</li>
+<li>Top up staking rewards from the treasury (section 4).</li></ol>`;
+  $('dl').onclick = () => { const b = new Blob([JSON.stringify(launched, null, 2)], { type: 'application/json' }); const u = URL.createObjectURL(b); const x = document.createElement('a'); x.href = u; x.download = 'launched.json'; x.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); };
+  $('cp').onclick = () => navigator.clipboard?.writeText(JSON.stringify(launched, null, 2)).then(() => log('Addresses copied'));
+}
+function renderAll() { renderWallet(); renderSettings(); renderSteps(); renderTreasury(); renderResult(); }
+
+// ---------- events ----------
+$('cfg').addEventListener('input', e => { if (e.target.name && !e.target.readOnly) { S.cfg[e.target.name] = e.target.value.trim(); save(); renderSteps(); } });
+$('preset-real').onclick = () => { if (Object.keys(S.done).some(d => d !== 'check')) return; Object.assign(S.cfg, { poolPls: DEFAULTS.poolPls, nftPrices: DEFAULTS.nftPrices, plsTiers: DEFAULTS.plsTiers, brawlTiers: DEFAULTS.brawlTiers, rewardAmount: DEFAULTS.rewardAmount, rewardDays: DEFAULTS.rewardDays }); delete S.done.check; save(); renderAll(); };
+$('preset-test').onclick = () => { if (Object.keys(S.done).some(d => d !== 'check')) return; Object.assign(S.cfg, REHEARSAL); delete S.done.check; save(); renderAll(); };
+$('stepList').addEventListener('click', e => { const b = e.target.closest('[data-run]'); if (b) runStep(STEPS.find(s => s.id === b.dataset.run)); });
+$('runNext').onclick = () => { const s = nextStep(); if (s) runStep(s); };
+$('runAll').onclick = async () => { let s; while (!busy && (s = nextStep())) { if (!(await runStep(s))) break; } };
+$('resetAll').onclick = () => { if (!confirm('Forget this launch on this page? Contracts already on PulseChain stay there; only this page\'s memory is cleared.')) return; S = { cfg: { ...S.cfg }, addr: {}, done: {}, pending: null, deployer: '' }; save(); log('Launch memory cleared'); renderAll(); };
+
+renderAll();
+setTimeout(() => { if (!signer) renderWallet(); }, 400);

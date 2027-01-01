@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Brawl launch console</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#07060c">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/landing.css">
+<link rel="stylesheet" href="css/deploy.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <a class="logo" href="./" aria-label="Brawl home">BRAWL<b>.</b></a>
+  <nav aria-label="Sections"><a href="#wallet">Wallet</a><a href="#settings">Settings</a><a href="#steps">Launch</a><a href="#treasury">Treasury</a><a href="#result">Result</a></nav>
+  <span class="btn ghost" id="who">Not connected</span>
+</header>
+
+<main id="main" class="dep">
+  <section class="dep-hero">
+    <span class="kicker">Launch console</span>
+    <h1>Deploy Brawl from your wallet</h1>
+    <p class="lead">Every step is one button. Your wallet shows each transaction and you confirm it there. This page never sees a private key, and it can be closed and reopened at any point: it remembers what is done.</p>
+    <div class="warn">
+      <b>Before real money</b>
+      <ul>
+        <li>Get legal advice on the token, the NFT sale, staking rewards and paid play.</li>
+        <li>The contracts are tested but not independently audited.</li>
+        <li>Rehearse first: press <i>Rehearsal amounts</i> under Settings, run every step with tiny amounts on PulseChain, then start again with the real amounts from a new launch wallet.</li>
+        <li>Use a brand-new wallet as the launch wallet. It needs the pool PLS plus about 300,000 PLS for gas.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="wallet" class="card dep-card">
+    <h2>1. Wallet</h2>
+    <div id="walletBox"><p class="muted">Looking for wallets…</p></div>
+  </section>
+
+  <section id="settings" class="card dep-card">
+    <h2>2. Settings</h2>
+    <p class="muted">Saved in this browser. Check every address twice: most of these can never be changed after deploying.</p>
+    <form id="cfg" class="grid-form" autocomplete="off"></form>
+    <div class="row"><button class="btn ghost" id="preset-real" type="button">Real amounts</button><button class="btn ghost" id="preset-test" type="button">Rehearsal amounts</button></div>
+  </section>
+
+  <section id="steps" class="card dep-card">
+    <h2>3. Launch</h2>
+    <p class="muted">Run the steps in order. Each one waits for PulseChain to confirm before the next can start.</p>
+    <ol id="stepList" class="steps"></ol>
+    <div class="row"><button class="btn" id="runNext" type="button">Run next step</button><button class="btn ghost" id="runAll" type="button">Run all remaining steps</button></div>
+    <p class="muted small">Started over by mistake, or rehearsal done? <button class="linkbtn" id="resetAll" type="button">Forget this launch</button> (only clears this page's memory; nothing on-chain changes).</p>
+  </section>
+
+  <section id="treasury" class="card dep-card">
+    <h2>4. Treasury actions</h2>
+    <p class="muted">Connect the <b>treasury</b> wallet for these. It holds 25% of $BRAWL after launch.</p>
+    <div id="treasuryBox"></div>
+  </section>
+
+  <section id="result" class="card dep-card">
+    <h2>5. Result</h2>
+    <div id="resultBox"><p class="muted">Addresses appear here as the steps finish.</p></div>
+  </section>
+
+  <section class="card dep-card">
+    <h2>Log</h2>
+    <pre id="log" class="log" aria-live="polite"></pre>
+  </section>
+</main>
+
+<footer class="foot">
+  <span class="logo small">BRAWL<b>.</b></span>
+  <span><a href="play">Play</a> · <a href="stats">Open stats</a> · <a href="terms">Terms</a></span>
+  <span class="muted">This page only sends what you confirm in your own wallet.</span>
+</footer>
+<script src="js/vendor/ethers.umd.min.js"></script>
+<script type="module" src="js/deploy.js"></script>
+</body>
+</html>

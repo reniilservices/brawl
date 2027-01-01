@@ -49,14 +49,12 @@ export async function launch(o) {
 
   log('1. Stake pool for the Brawl NFTs');
   const pool = await deploy('BrawlStakePool');
-  log('2. Team lock (needs the token address, which is known in advance)');
-  const nonce = await o.signer.getNonce();
-  const tokenAddr = ethers.getCreateAddress({ from: me, nonce: nonce + 1 });
+  log('2. Team lock');
   const release = Math.floor(Date.now() / 1000) + o.teamLockDays * 86400;
-  const lock = await deploy('TokenLock', tokenAddr, o.team, release);
+  const lock = await deploy('TokenLock', o.team, release);
   log('3. $BRAWL token, supply split at creation');
   const token = await deploy('BrawlToken', [me, await pool.getAddress(), o.treasury, await lock.getAddress()], [amounts.lp, amounts.nfts, amounts.treasury, amounts.team]);
-  if ((await token.getAddress()).toLowerCase() !== tokenAddr.toLowerCase()) throw new Error('Token address differs from the one given to the team lock. Stop and check.');
+  await wait(lock.setToken(await token.getAddress()));
   log('3b. Staking: perks plus treasury-funded rewards (no owner)');
   const staking = await deploy('BrawlStaking', await token.getAddress(), o.treasury);
   log('4. Brawl Fighters NFT (stage prices; every sale buys $BRAWL and adds liquidity)');

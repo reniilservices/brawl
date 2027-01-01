@@ -93,6 +93,9 @@ await (await R.connect(bob).swapExactTokensForETHSupportingFeeOnTransferTokens(b
 ok(await provider.getBalance(bob.address) > plsBefore, 'sell works with the fee-on-transfer function');
 
 // ---- team lock ----
+ok(await lock.token() === T && await lock.beneficiary() === team.address, 'team lock knows the token and the team wallet');
+await reverts(lock.setToken(bob.address), 'TokenSet', 'the lock\'s token can only be set once');
+await reverts(lock.connect(bob).setToken(bob.address), 'NotDeployer', 'only the deployer sets it');
 await reverts(lock.release(), 'TooEarly', 'team lock before a year');
 await warp(366 * 86400);
 await (await lock.connect(carol).release()).wait();   // anyone can trigger it
