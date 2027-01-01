@@ -76,7 +76,7 @@ export async function launch(o) {
   const pair = await new ethers.Contract(factory, FACTORY_ABI, o.signer).getPair(await token.getAddress(), wpls);
   log(`  pool: ${pair}`);
   log('6b. LP farm (treasury-funded rewards for LP stakers)');
-  const farm = await deploy('BrawlLPRewards', pair, await token.getAddress(), o.treasury);
+  const farm = await deploy('BrawlLPRewards', pair, await token.getAddress(), o.treasury, o.router);
   if (lockLp) {
     const lpTok = new ethers.Contract(pair, ['function balanceOf(address) view returns (uint256)', 'function approve(address,uint256) returns (bool)'], o.signer);
     const bal = await lpTok.balanceOf(me);
