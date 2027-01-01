@@ -3,6 +3,21 @@
   publish = "."
   command = ""
 
+# Security headers for every page.
+# The content security policy starts in report-only mode: browsers log anything it would block
+# without blocking it, so wallets can't break. Once the browser console shows no reports while
+# connecting a wallet and playing, rename the key to Content-Security-Policy to enforce it.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+    Cross-Origin-Opener-Policy = "same-origin-allow-popups"
+    Content-Security-Policy-Report-Only = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://fonts.reown.com; font-src 'self' data: https://fonts.gstatic.com https://fonts.reown.com; img-src 'self' https: data: blob:; connect-src 'self' https: wss:; frame-src https://*.walletconnect.org https://*.walletconnect.com https://*.reown.com; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+
 # Always fetch the service worker and manifest fresh so updates reach installed apps.
 [[headers]]
   for = "/sw.js"
@@ -36,6 +51,16 @@
 [[redirects]]
   from = "/stats"
   to = "/stats.html"
+  status = 200
+
+# Terms and privacy pages.
+[[redirects]]
+  from = "/terms"
+  to = "/terms.html"
+  status = 200
+[[redirects]]
+  from = "/privacy"
+  to = "/privacy.html"
   status = 200
 
 # The game lives at /play (play.html); the landing page is the site root.

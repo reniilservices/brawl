@@ -115,9 +115,9 @@ Set any of these before step 4 to change a default:
 - **A thin pool moves fast.** With 5M PLS in the pool, small buys move the price a lot.
 - **Hand over NFT ownership** to a multisig with `transferOwnership` once the art is set.
 
-## Extras after launch: liquidity rewards and buy-and-burn
+## Extra after launch: liquidity rewards
 
-`extras.mjs` runs these once `launched.json` exists. Every command only checks and prints unless you add `--go`. Set the key the same way as in step 3, but name it `BRAWL_KEY`.
+`extras.mjs` runs this once `launched.json` exists. Every command only checks and prints unless you add `--go`. Set the key the same way as in step 3, but name it `BRAWL_KEY`.
 
 **Liquidity rewards** (run with the *treasury* wallet's key):
 
@@ -131,26 +131,9 @@ node extras.mjs lp-rewards --amount 20000000 --days 90
 - Days when nobody was staking go back to the treasury after the campaign ends.
 - This pays a yield, so get legal advice before running it.
 
-**Buy-and-burn:**
-
-```powershell
-node extras.mjs buyburn --bps 5000
-```
-
-- Send PLS income here. You can also make it the escrow's treasury, with `setRoles` on the escrow.
-- Each burn spends the set share (5000 = 50%) buying $BRAWL on PulseX and burns all of it. The rest goes to the treasury wallet.
-- Nobody can take the PLS out any other way.
-- To run a burn (as the keeper, with a 3% price guard):
-
-  ```powershell
-  node extras.mjs burn --escrow 0xEscrowAddress
-  ```
-
-- If you hand over the keeper role, the new keeper can also only burn or send to the treasury.
-
 ## Tested
 
-`contracts/test/launch-test.mjs` passes 101 checks on a local chain with a real Uniswap V2 factory and router. PulseX uses the same code. The checks cover:
+`contracts/test/launch-test.mjs` passes 89 checks on a local chain with a real Uniswap V2 factory and router. PulseX uses the same code. The checks cover:
 - the split
 - the burn
 - the pool deposit
@@ -162,6 +145,5 @@ node extras.mjs buyburn --bps 5000
 - that no tokens can leave the stake pool
 - staking: lock lengths, weights, adding more, early-unstake refusal, and getting everything back
 - liquidity rewards: fair sharing over time, claims, withdrawals, the end of the campaign, and unassigned days returned to the treasury
-- buy-and-burn: fed by a real escrow payout, with the price guard, the 50/50 split, and keeper-only triggering
 
 The contracts have not had an independent audit. Get one before large amounts of money depend on them.

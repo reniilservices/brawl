@@ -419,3 +419,5 @@ button,.btn,.chip{touch-action:manipulation;-webkit-tap-highlight-color:transpar
 .arena-pick{flex:1 1 220px;display:flex;flex-direction:column;gap:2px;font-size:12px;font-weight:800}
 .arena-pick select{min-height:40px;padding:0 8px;border:2px solid var(--line);background:#0b0716;color:inherit;font:inherit;font-weight:700}
 .a3d-wrap .race-call{background:rgba(7,6,12,.62);padding:6px 10px;border-radius:8px;backdrop-filter:blur(2px)}
+
+.sbadge.holder{border-color:#ffd23d;color:#ffd23d}

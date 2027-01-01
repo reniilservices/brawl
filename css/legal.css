@@ -1,0 +1,9 @@
+.legal{max-width:760px;margin:0 auto;padding:48px 20px 24px;line-height:1.6}
+.legal h1{font-family:Anton,Impact,sans-serif;font-size:44px;margin:6px 0 8px;letter-spacing:.5px}
+.legal h2{font-family:Anton,Impact,sans-serif;font-size:24px;margin:32px 0 8px;letter-spacing:.3px}
+.legal .lead{font-size:18px;font-weight:600}
+.legal ul{padding-left:20px}.legal li{margin:6px 0}
+.legal a{color:#00def9}
+.ptable{width:100%;border-collapse:collapse;margin:8px 0}
+.ptable th,.ptable td{text-align:left;vertical-align:top;padding:10px;border-bottom:1px solid rgba(255,255,255,.14)}
+.ptable th{font-size:13px;text-transform:uppercase;letter-spacing:.5px}
