@@ -59,6 +59,11 @@
   to = "/deploy.html"
   status = 200
 
+[[redirects]]
+  from = "/swap"
+  to = "/swap.html"
+  status = 200
+
 # Terms and privacy pages.
 [[redirects]]
   from = "/terms"

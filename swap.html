@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Swap $BRAWL · Brawl</title>
+<meta name="description" content="Swap PLS and $BRAWL on PulseX straight from your wallet.">
+<meta name="theme-color" content="#07060c">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/landing.css">
+<link rel="stylesheet" href="css/swap.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <a class="logo" href="./" aria-label="Brawl home">BRAWL<b>.</b></a>
+  <nav aria-label="Pages"><a href="./">Home</a><a href="play">Play</a><a href="swap" aria-current="page">Swap</a><a href="stats">Stats</a></nav>
+  <button class="btn ghost" id="who" type="button">Connect wallet</button>
+</header>
+
+<main id="main" class="swp">
+  <section class="swp-card" aria-labelledby="swapTitle">
+    <div class="swp-head">
+      <h1 id="swapTitle">Swap</h1>
+      <div class="slip" role="group" aria-label="Slippage tolerance">
+        <span class="muted">Slippage</span>
+        <button type="button" data-slip="1">1%</button><button type="button" data-slip="3" class="on">3%</button><button type="button" data-slip="5">5%</button>
+      </div>
+    </div>
+
+    <div class="box" id="fromBox">
+      <div class="row1"><span class="muted">You pay</span><button type="button" class="bal linkish" id="fromBal" title="Use your whole balance">Balance –</button></div>
+      <div class="row2"><input id="amtIn" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Amount to pay"><span class="tok" id="fromTok"></span></div>
+    </div>
+    <button type="button" class="flip" id="flip" aria-label="Switch what you pay and what you get">⇅</button>
+    <div class="box" id="toBox">
+      <div class="row1"><span class="muted">You get (estimated)</span><span class="bal" id="toBal">Balance –</span></div>
+      <div class="row2"><output id="amtOut" aria-live="polite">0</output><span class="tok" id="toTok"></span></div>
+    </div>
+
+    <dl class="info" id="info">
+      <div><dt>Price</dt><dd id="price">–</dd></div>
+      <div><dt>Minimum you get</dt><dd id="minOut">–</dd></div>
+      <div><dt>Price impact</dt><dd id="impact">–</dd></div>
+      <div><dt>$BRAWL burn</dt><dd>1% of every transfer</dd></div>
+    </dl>
+    <p class="warn-impact" id="impactWarn" hidden></p>
+
+    <button class="btn big go" id="go" type="button">Connect wallet</button>
+    <p class="msg" id="msg" role="status" aria-live="polite"></p>
+  </section>
+
+  <section class="swp-side">
+    <div class="card">
+      <h2>$BRAWL</h2>
+      <p class="muted small">Always check you have the real token:</p>
+      <p class="addr"><code id="tokenAddr"></code> <button type="button" class="linkish" id="copyAddr">Copy</button></p>
+      <div class="row"><button type="button" class="btn ghost" id="watch">Add $BRAWL to your wallet</button></div>
+      <p class="links"><a id="chart" target="_blank" rel="noopener">Chart on DexScreener ↗</a> · <a id="pulsex" target="_blank" rel="noopener">Open in PulseX ↗</a></p>
+    </div>
+    <div class="card">
+      <h2>Good to know</h2>
+      <ul class="small">
+        <li>Swaps go through the PulseX pool, from your own wallet. Brawl never holds your funds and takes no fee.</li>
+        <li>1% of every $BRAWL transfer is burned, buys and sells included. The estimate already allows for it.</li>
+        <li>Selling $BRAWL takes two steps the first time: allow PulseX to use it, then swap.</li>
+        <li>Use what you swap to stake, lock liquidity on the Pools page, or pay entries in the game.</li>
+      </ul>
+      <p class="muted small">$BRAWL is a game token, not an investment. Prices move; only swap what you're happy to hold.</p>
+    </div>
+  </section>
+
+  <dialog id="picker" aria-labelledby="pickTitle">
+    <h2 id="pickTitle">Choose a wallet</h2>
+    <div id="wallets"></div>
+    <p class="muted small" id="noWallet" hidden>No wallet found in this browser. Install a PulseChain wallet such as MetaMask, Rabby or Internet Money, or open this page in your wallet app's browser.</p>
+    <form method="dialog"><button class="btn ghost" type="submit">Close</button></form>
+  </dialog>
+</main>
+
+<footer class="foot">
+  <span class="logo small">BRAWL<b>.</b></span>
+  <span><a href="./">Home</a> · <a href="play">Play</a> · <a href="stats">Stats</a> · <a href="terms">Terms</a> · <a href="privacy">Privacy</a></span>
+  <span class="muted">Nothing here is financial advice.</span>
+</footer>
+
+<script src="js/vendor/ethers.umd.min.js"></script>
+<script type="module" src="js/swap.js"></script>
+</body>
+</html>

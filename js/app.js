@@ -414,7 +414,7 @@ ${Number(P.launchLock) ? `<div class="kv"><span>Locked in the pool contract</spa
 ${i.perDay && i.apr != null ? `<div class="kv"><span>Rough yearly rate at today's price</span><b>×1 ${i.apr.toFixed(i.apr < 10 ? 1 : 0)}% · ×3 ${(i.apr * 3).toFixed(i.apr * 3 < 10 ? 1 : 0)}%</b></div>` : ''}
 <div class="kv"><span>Penalties shared so far</span><b>${i.totalPenalties > 0n ? worth(i.totalPenalties) : 'None'}</b></div>
 ${i.staking ? `<div class="kv"><span>$BRAWL staking pot</span><b>${i.staking.perDay ? fmt(i.staking.perDay) + ' BRAWL a day' : 'Paused'} · <button class="linkbtn" data-act="go" data-v="stake">Stake $BRAWL</button></b></div>` : ''}
-<div class="row" style="margin-top:8px"><a class="btn alt" href="${link(P.swapLink)}" target="_blank" rel="noopener">Buy $BRAWL ↗</a><a class="btn alt" href="${esc(CONFIG.explorer)}/address/${esc(P.pair)}" target="_blank" rel="noopener">Pool on PulseScan ↗</a></div></section>
+<div class="row" style="margin-top:8px"><a class="btn alt" href="${link(P.swapLink)}" target="_blank" rel="noopener">Swap $BRAWL ↗</a><a class="btn alt" href="https://dexscreener.com/pulsechain/${esc(P.pair)}" target="_blank" rel="noopener">Chart ↗</a></div></section>
 ${!S.wallet ? '<p class="card dark" style="margin:0;font-weight:800">Connect your wallet to add liquidity.</p>'
   : !m ? '<section class="card dark"><b>Reading your wallet…</b></section>'
   : `<section class="card" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:20px">Add liquidity and lock it</h2>
