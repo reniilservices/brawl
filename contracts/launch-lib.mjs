@@ -56,6 +56,8 @@ export async function launch(o) {
   log('3. $BRAWL token, supply split at creation');
   const token = await deploy('BrawlToken', [me, await pool.getAddress(), o.treasury, await lock.getAddress()], [amounts.lp, amounts.nfts, amounts.treasury, amounts.team]);
   if ((await token.getAddress()).toLowerCase() !== tokenAddr.toLowerCase()) throw new Error('Token address differs from the one given to the team lock. Stop and check.');
+  log('3b. Staking for perks (no yield, no owner)');
+  const staking = await deploy('BrawlStaking', await token.getAddress());
   log('4. Brawl Fighters NFT (sale closed until you open it)');
   const nft = await deploy('BrawlNFT', o.treasury, await pool.getAddress(), o.nftPrice, o.placeholder);
   log('5. Start the NFT stake stream');
@@ -68,5 +70,5 @@ export async function launch(o) {
   const { factory, wpls } = await routerInfo(o.router, o.signer);
   const pair = await new ethers.Contract(factory, FACTORY_ABI, o.signer).getPair(await token.getAddress(), wpls);
   log(`  pool: ${pair}`);
-  return { token, pool, lock, nft, pair, amounts, release };
+  return { token, pool, lock, nft, staking, pair, amounts, release };
 }

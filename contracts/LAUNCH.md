@@ -17,10 +17,11 @@ One run of `launch.mjs --go` does all of this in order:
    | 25% | Treasury wallet | 250,000,000 |
    | 5% | Team lock (365 days) | 50,000,000 |
 
-4. Deploys **Brawl Fighters**: 369 NFTs at 100,000 PLS each. The sale stays closed until you open it.
-5. Connects the stake pool to the token and the NFT.
-6. Opens the **PulseX V2 pool** with 5,000,000 PLS and the 40% share. Your launch wallet is the first buyer, at the starting price.
-7. Sends the pool's LP tokens to the dead address. This means the liquidity can never be pulled, by you or by anyone else.
+4. Deploys **BrawlStaking**: lock $BRAWL for 30, 90 or 180 days to earn a perk tier in the game. It pays no yield and has no owner.
+5. Deploys **Brawl Fighters**: 369 NFTs at 100,000 PLS each. The sale stays closed until you open it.
+6. Connects the stake pool to the token and the NFT.
+7. Opens the **PulseX V2 pool** with 5,000,000 PLS and the 40% share. Your launch wallet is the first buyer, at the starting price.
+8. Sends the pool's LP tokens to the dead address. This means the liquidity can never be pulled, by you or by anyone else.
 
 ### Rules built into the contracts
 
@@ -32,6 +33,7 @@ One run of `launch.mjs --go` does all of this in order:
   - Each NFT earns from the moment it is minted.
   - A stake moves with the NFT when it is sold.
   - A stake can't be withdrawn. The pool contract has no function that sends tokens out.
+- **Staking for perks**: weight = amount staked × 1 (30 days), × 2 (90) or × 3 (180). Adding more keeps the longest lock and the latest unlock date. Everything comes back after the unlock date. The 1% burn applies going in and coming out. Perk tiers are set in the game (`CONFIG.staking.tiers`), not in the contract.
 - **NFT sale money** goes straight to the treasury. The NFT contract never holds PLS.
 - **NFT art**: tokens show a placeholder until you call `setBaseURI`. `freezeMetadata` then locks the art for good.
 
@@ -115,7 +117,7 @@ Set any of these before step 4 to change a default:
 
 ## Tested
 
-`contracts/test/launch-test.mjs` passes 58 checks on a local chain with a real Uniswap V2 factory and router. PulseX uses the same code. The checks cover:
+`contracts/test/launch-test.mjs` passes 73 checks on a local chain with a real Uniswap V2 factory and router. PulseX uses the same code. The checks cover:
 - the split
 - the burn
 - the pool deposit
@@ -125,5 +127,6 @@ Set any of these before step 4 to change a default:
 - stake sharing
 - selling out at 369
 - that no tokens can leave the stake pool
+- staking: lock lengths, weights, adding more, early-unstake refusal, and getting everything back
 
 The contracts have not had an independent audit. Get one before large amounts of money depend on them.

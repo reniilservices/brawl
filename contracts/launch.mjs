@@ -69,7 +69,7 @@ const A = JSON.parse(fs.readFileSync(new URL('./Launch.json', import.meta.url), 
 const r = await launch({ signer, A, ...C, confirmations: 2 });
 const out = {
   chainId: 369, token: await r.token.getAddress(), stakePool: await r.pool.getAddress(), teamLock: await r.lock.getAddress(),
-  nft: await r.nft.getAddress(), pair: r.pair, teamRelease: new Date(r.release * 1000).toISOString(), lpTo: C.lpTo
+  nft: await r.nft.getAddress(), staking: await r.staking.getAddress(), pair: r.pair, teamRelease: new Date(r.release * 1000).toISOString(), lpTo: C.lpTo
 };
 fs.writeFileSync(new URL('./launched.json', import.meta.url), JSON.stringify(out, null, 2));
 console.log('\nDone. Addresses saved in contracts/launched.json — send me that file (it holds no secrets).');

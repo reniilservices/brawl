@@ -400,3 +400,15 @@ button,.btn,.chip{touch-action:manipulation;-webkit-tap-highlight-color:transpar
 .chip.music.on{border-color:var(--c, #00def9);color:#fff;background:linear-gradient(90deg,#00def9,#ac0ded,#f40b74);background-size:200% 100%;animation:mus 4s linear infinite}
 @keyframes mus{to{background-position:200% 0}}
 @media (prefers-reduced-motion:reduce){.chip.music.on{animation:none}}
+
+/* seasons */
+.season-card{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:linear-gradient(120deg,rgba(0,222,249,.12),rgba(172,13,237,.14),rgba(244,11,116,.12))}
+.season-card>span:first-child{flex:1 1 220px}
+.season-prize{font-size:34px;text-align:center;line-height:1}
+.season-prize small{display:block;font-size:11px;font-weight:800;max-width:130px;margin-top:4px}
+.sbadge{display:inline-block;font-size:11px;font-weight:800;padding:1px 6px;border:1px solid var(--line);border-radius:999px;white-space:nowrap}
+
+/* staking */
+.stake-form{display:flex;gap:8px;flex-wrap:wrap}
+.stake-form input{flex:1 1 160px;min-height:44px;padding:0 12px;border:2px solid var(--line);background:transparent;color:inherit;font:inherit;font-weight:700}
+.stake-form select{min-height:44px;padding:0 8px;border:2px solid var(--line);background:#0b0716;color:inherit;font:inherit;font-weight:700}

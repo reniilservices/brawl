@@ -331,6 +331,34 @@ const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platfo
 const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 const iosHint = () => isIOS && !standalone && !S.hideIosHint ? `<section class="card dark" style="display:flex;gap:10px;align-items:center"><span style="flex:1"><b>Install Brawl on your iPhone</b><br><span class="muted">In Safari tap Share, then <b>Add to Home Screen</b>. It opens full screen like an app.</span></span><button class="chip" data-act="hide-ios">Hide</button></section>` : '';
 const VIEWS = {
+  stake() {
+    const K = CONFIG.staking, live_ = chain.isAddr(K.address) && chain.isAddr(CONFIG.brawlNft.token), me = stakeMe();
+    const tierRows = K.tiers.map((t, i) => `<div class="kv"><span><b style="color:${t.colour}">${esc(t.name)}</b></span><b>${fmt(t.min)}+ weight</b></div>`).join('');
+    const cur = me && tierFor(me.weight);
+    return `<section class="win" style="text-align:left;padding:18px 16px"><span class="tag">${live_ ? 'Live' : 'Coming with $BRAWL'}</span><h1 style="font-size:40px;margin-top:6px">Stake $BRAWL</h1>
+<p>Lock $BRAWL to unlock perks in Brawl. Staking pays no interest or rewards: it shows you're in it for the long game.</p></section>
+<section class="card"><h2 style="font-size:20px">How it works</h2>
+<div class="kv"><span>Lock for 30, 90 or 180 days. Your weight is what you staked × 1, × 2 or × 3.</span></div>
+<div class="kv"><span>Add more any time; it keeps the longest lock and the latest unlock date.</span></div>
+<div class="kv"><span>After the unlock date, take it all back whenever you like. Perks last while your tokens stay staked.</span></div>
+<div class="kv"><span>The token's 1% burn applies going in and coming out. The contract has no owner and no fees of its own.</span></div></section>
+<section class="card"><h2 style="font-size:20px">Tiers and perks</h2>${tierRows}
+<div class="kv"><span>Every tier: a staker badge next to your name on the leaderboard.</span></div>
+<div class="kv"><span>Planned: cheaper paid tournament entries by tier, once paid tiers open. Not live yet.</span></div></section>
+${!live_ ? '<p class="card dark" style="margin:0;font-weight:800">Staking opens when $BRAWL launches.</p>'
+  : !S.wallet ? '<p class="card dark" style="margin:0;font-weight:800">Connect your wallet to stake.</p>'
+  : !me ? '<section class="card dark"><b>Reading your stake…</b></section>'
+  : `<section class="card" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:20px">Your stake</h2>
+<div class="kv"><span>Staked</span><b>${fmt(me.amount)} BRAWL</b></div>
+<div class="kv"><span>Weight</span><b>${fmt(me.weight)}${cur ? ` · <span style="color:${cur.colour}">${esc(cur.name)}</span>` : ''}</b></div>
+${me.amount ? `<div class="kv"><span>Unlocks</span><b>${new Date(me.unlockAt * 1000).toUTCString().slice(5, 16)} (${me.lockDays}-day lock)</b></div>` : ''}
+<div class="kv"><span>Wallet balance</span><b>${fmt(me.balance)} BRAWL</b></div>
+<form data-form="stake" class="stake-form"><input name="amt" inputmode="decimal" placeholder="Amount of BRAWL" aria-label="Amount of BRAWL to stake" required>
+<select name="lock" aria-label="Lock length">${[30, 90, 180].filter(d => !me.amount || d >= me.lockDays).map(d => `<option value="${d}">${d} days · ×${d / 30 === 6 ? 3 : d / 30 === 3 ? 2 : 1}</option>`).join('')}</select>
+<button class="btn y">Stake</button></form>
+${me.amount ? `<button class="btn alt" data-act="unstake" ${Date.now() / 1000 >= me.unlockAt ? '' : 'disabled'}>${Date.now() / 1000 >= me.unlockAt ? 'Unstake everything' : 'Locked until the unlock date'}</button>` : ''}</section>`}
+<p class="muted" style="margin:0">Staking is not an investment product and pays nothing. Only stake what you're happy to lock.</p>`;
+  },
   brawlnft() {
     const N = CONFIG.brawlNft, live = chain.isAddr(N.address), info = nftInfo(), mine = live ? fighters().filter(f => String(f.contract).toLowerCase() === N.address.toLowerCase()) : [];
     const sample = houseSample();
@@ -377,6 +405,7 @@ ${ok ? '' : `<p class="card dark" style="margin:0;font-weight:800">Every fight n
   <p class="muted" style="margin:8px 0 0">${all.length ? 'Every NFT in your wallet fights for you. Pick who fights before each practice or Versus fight, and build a pod for every 3 NFTs for tournaments.' : 'No fighters yet.'}</p>
 </section>
 <section class="card dark house-card"><span><span class="tag">Coming soon</span><br><b style="font-size:20px">Brawl Fighters</b><br><span class="muted">369 house NFTs that already fight in Brawl, each holding a growing $BRAWL stake.</span></span><button class="btn y" data-act="go" data-v="brawlnft">Meet them</button></section>
+<section class="card dark house-card"><span><span class="tag">Coming with $BRAWL</span><br><b style="font-size:20px">Stake for perks</b><br><span class="muted">Lock $BRAWL for 30 to 180 days to earn a staker tier and badge. No yield, just perks.</span></span><button class="btn alt" data-act="go" data-v="stake">See tiers</button></section>
 ${S.wallet ? '' : walletCard()}
 ${iosHint()}`;
   },
@@ -553,31 +582,35 @@ ${burnCard()}`;
   },
 
   leaders() {
-    boardLoad();
+    boardLoad(); awardsLoad();
+    const sz = seasonInfo(), past = [...new Set((awards.rows || []).map(a => a.season))].slice(0, 6);
     const rows = board.rows[board.period], me = (S.wallet || '').toLowerCase();
     const top = (rows || []).filter(r => r.rank <= 50), mine = (rows || []).find(r => r.wallet.toLowerCase() === me);
     const row = r => { const isMe = r.wallet.toLowerCase() === me, rate = r.fights ? Math.round(r.wins / r.fights * 100) : 0;
-      return `<div class="tr lb ${isMe ? 'me' : ''}"><b>${r.rank}</b><span><a href="${esc(CONFIG.info.owner.replace('{address}', r.wallet))}" target="_blank" rel="noopener" title="See their NFTs on ${esc(CONFIG.info.name)}">${playerName(r)}</a>${isMe ? ' <span class="tag">You</span>' : ''}<br><span class="muted" style="font-size:12px">${fmt(r.fights)} fights · ${rate}% won${r.wins_vs_players ? ` · ${fmt(r.wins_vs_players)} vs players` : ''} · ${fmt(r.pods)} pod${Number(r.pods) === 1 ? '' : 's'}</span></span><span class="n">${fmt(r.wins)}</span><span class="n">${fmt(r.points)}</span>${FEES.paidLive ? `<span class="n">${fmt(Math.round(Number(r.pls_won)))}</span>` : ''}</div>`; };
+      return `<div class="tr lb ${isMe ? 'me' : ''}"><b>${r.rank}</b><span><a href="${esc(CONFIG.info.owner.replace('{address}', r.wallet))}" target="_blank" rel="noopener" title="See their NFTs on ${esc(CONFIG.info.name)}">${playerName(r)}</a> ${badgeChips(r.wallet)}${stakerBadge(r.wallet)}${isMe ? ' <span class="tag">You</span>' : ''}<br><span class="muted" style="font-size:12px">${fmt(r.fights)} fights · ${rate}% won${r.wins_vs_players ? ` · ${fmt(r.wins_vs_players)} vs players` : ''} · ${fmt(r.pods)} pod${Number(r.pods) === 1 ? '' : 's'}</span></span><span class="n">${fmt(r.wins)}</span><span class="n">${fmt(r.points)}</span>${FEES.paidLive ? `<span class="n">${fmt(Math.round(Number(r.pls_won)))}</span>` : ''}</div>`; };
     return `
 <section class="win" style="text-align:left;padding:20px 16px">
   <h1 style="font-size:40px">Leaders</h1>
   <p>Players ranked by fight wins in tournaments and Versus${FEES.paidLive ? ', then PLS won' : ''}. <a href="stats" target="_blank" rel="noopener">See the open stats</a></p>
 </section>
-<div class="seg" role="group" aria-label="Period">${[['week', 'This week'], ['all', 'All time']].map(([k, l]) => `<button class="${board.period === k ? 'on' : ''}" data-act="board-period" data-k="${k}">${l}</button>`).join('')}</div>
+<section class="card season-card"><span><span class="tag">${esc(sz.name)}</span><br><b style="font-size:22px">${esc(sz.month)}</b><br><span class="muted">${sz.daysLeft} day${sz.daysLeft === 1 ? '' : 's'} left · the top 10 earn a season badge that stays on their name for good</span></span><span class="season-prize">🏆<small>Season prizes join when $BRAWL launches</small></span></section>
+<div class="seg" role="group" aria-label="Period">${[['season', sz.n >= 1 ? sz.name : 'This month'], ['week', 'This week'], ['all', 'All time']].map(([k, l]) => `<button class="${board.period === k ? 'on' : ''}" data-act="board-period" data-k="${k}">${l}</button>`).join('')}</div>
 ${!cloud.enabled() ? '<section class="card dark"><b>The leaderboard needs the online game.</b></section>'
   : board.err ? `<section class="card dark"><b>Couldn't load the leaderboard.</b><p class="muted" style="margin:4px 0 0">${esc(board.err)}</p></section>`
   : !rows ? '<section class="card dark"><b>Loading the leaderboard…</b></section>'
-  : !top.length ? `<section class="card dark"><b>No fights yet ${board.period === 'week' ? 'this week' : ''}</b><p class="muted" style="margin:4px 0 0">Enter a tournament or post a Versus fight to get on the board.</p></section>`
+  : !top.length ? `<section class="card dark"><b>No fights yet ${board.period === 'week' ? 'this week' : board.period === 'season' ? 'this season' : ''}</b><p class="muted" style="margin:4px 0 0">Enter a tournament or post a Versus fight to get on the board.</p></section>`
   : `<div class="table lbt ${FEES.paidLive ? 'paid' : ''}"><div class="tr lb head"><span>#</span><span>Player</span><span class="n">Wins</span><span class="n">Points</span>${FEES.paidLive ? '<span class="n">PLS won</span>' : ''}</div>
 ${top.map(row).join('')}
 ${mine && mine.rank > 50 ? `<div class="tr lb gap"><span></span><span class="muted">…</span></div>${row(mine)}` : ''}</div>`}
 ${S.wallet && rows && !mine ? '<p class="muted" style="margin:0">You\'re not on the board yet: win a fight in a tournament or Versus.</p>' : ''}
 ${!S.wallet ? '<p class="muted" style="margin:0">Connect your wallet to see where you rank.</p>' : ''}
+${past.length ? `<section class="sec"><h2>Past seasons</h2><div class="list">${past.map(id => { const top = awards.rows.filter(a => a.season === id).slice(0, 3); return `<div class="item" style="grid-template-columns:minmax(0,1fr)"><span><span class="nm">${esc(seasonName(id).label)} · ${esc(seasonName(id).month)}</span><br><span style="font-size:13px;font-weight:700">${top.map(a => `${medal(a.place)} ${playerName(a)} (${fmt(a.wins)} wins)`).join(' &nbsp; ')}</span></span></div>`; }).join('')}</div></section>` : ''}
 <section class="card"><h2 style="font-size:20px">How it's ranked</h2>
 <div class="kv"><span>Wins counts every fight your pods win, once the fight has been shown.</span></div>
 <div class="kv"><span>Points are tournament points: 3 for a win, 1 for a loss.</span></div>
 ${FEES.paidLive ? '<div class="kv"><span>PLS won is paid-tier winnings from finished tournaments.</span></div>' : ''}
 <div class="kv"><span>Ties go to more PLS won, then more points, then the better win rate.</span></div>
+<div class="kv"><span>Seasons run for one calendar month (UTC). When a season ends, its top 10 get a badge: 🥇 🥈 🥉 for the top 3, 🏅 for 4th to 10th.</span></div>
 <div class="kv"><span>Tap a player to see their NFTs on ${esc(CONFIG.info.name)}. "This week" starts on Monday (UTC).</span></div></section>`;
   },
   cup() {
@@ -671,15 +704,33 @@ ${face(a, 'l')}${face(b, 'r')}
 const heroBurst = () => `<svg viewBox="0 0 400 200" preserveAspectRatio="xMidYMid slice" style="position:absolute;inset:0;width:100%;height:100%" aria-hidden="true"><defs><linearGradient id="bg2" x1="0" x2="1"><stop offset="0" stop-color="#0198ff"/><stop offset=".5" stop-color="#ac0ded"/><stop offset="1" stop-color="#f40b74"/></linearGradient></defs><g fill="url(#bg2)" opacity=".35">${Array.from({ length: 10 }, (_, i) => { const a = i / 10 * Math.PI * 2, b = a + 0.25; return `<path d="M200 100 L${200 + 400 * Math.cos(a)} ${100 + 400 * Math.sin(a)} L${200 + 400 * Math.cos(b)} ${100 + 400 * Math.sin(b)}Z"/>`; }).join('')}</g></svg>`;
 
 // ---------- Collection Cup ----------
+// ---------- seasons (one per UTC month; Season 1 = January 2027) ----------
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function seasonInfo(t = Date.now()) {
+  const d = new Date(t), y = d.getUTCFullYear(), m = d.getUTCMonth();
+  const end = Date.UTC(y, m + 1, 1), n = (y - 2027) * 12 + m + 1;
+  return { id: `${y}-${String(m + 1).padStart(2, '0')}`, n, name: n >= 1 ? `Season ${n}` : 'Pre-season', month: `${MONTHS[m]} ${y}`, end, daysLeft: Math.max(0, Math.ceil((end - t) / 864e5)) };
+}
+const seasonName = id => { const [y, m] = id.split('-').map(Number), n = (y - 2027) * 12 + m; return { n, label: n >= 1 ? `Season ${n}` : 'Pre-season', month: `${MONTHS[m - 1]} ${y}` }; };
+const awards = { rows: null, at: 0 };
+function awardsLoad() {
+  if (!cloud.enabled() || Date.now() - awards.at < 300e3) return;
+  awards.at = Date.now();
+  cloud.seasonAwards().then(r => { awards.rows = r || []; if (!live && (view === 'leaders' || view === 'home')) render(); }).catch(() => {});
+}
+const medal = p => p === 1 ? '🥇' : p === 2 ? '🥈' : p === 3 ? '🥉' : '🏅';
+function badgesOf(wallet) { const w = String(wallet || '').toLowerCase(); return (awards.rows || []).filter(a => a.wallet.toLowerCase() === w); }
+const badgeChips = (wallet, max = 3) => badgesOf(wallet).slice(0, max).map(a => `<span class="sbadge" title="${esc(seasonName(a.season).label)} (${esc(seasonName(a.season).month)}): #${a.place}">${medal(a.place)} S${seasonName(a.season).n}</span>`).join('');
+
 // ---------- player leaderboard ----------
-const board = { period: 'week', rows: {}, at: {}, err: '' };
+const board = { period: 'season', rows: {}, at: {}, err: '' };
 const weekStart = () => { const d = new Date(); const day = (d.getUTCDay() + 6) % 7; return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day); };
 function boardLoad() {
   if (!cloud.enabled()) return;
   const k = board.period;
   if (Date.now() - (board.at[k] || 0) < 60e3) return;
   board.at[k] = Date.now();
-  cloud.playerBoard(k === 'week' ? weekStart() : Date.UTC(2026, 0, 1), 50, S.wallet || null)
+  (k === 'season' ? cloud.seasonBoard(seasonInfo().id, 50, S.wallet || null) : cloud.playerBoard(k === 'week' ? weekStart() : Date.UTC(2026, 0, 1), 50, S.wallet || null))
     .then(r => { const ch = JSON.stringify(r) !== JSON.stringify(board.rows[k]); board.rows[k] = r || []; board.err = ''; if (ch && view === 'leaders' && !live) render(); })
     .catch(e => { board.err = e.message; if (view === 'leaders' && !live) render(); });
 }
@@ -830,6 +881,50 @@ function renderBattle() {
 </div>
 <button class="btn alt" data-act="view3d" style="margin-top:8px;width:100%">${live.mode === '3d' ? 'Switch to line race' : 'Switch to 3D arena'}</button></main>`;
   const slot = document.getElementById('a3d-slot'); if (slot && live.arena) slot.replaceWith(live.arena.el);
+}
+
+// ---------- $BRAWL staking for perks ----------
+const stakeCache = {};            // wallet -> { weight, at }
+let stakeMine = null, stakeMineAt = 0;
+const tierFor = w => [...CONFIG.staking.tiers].reverse().find(t => w >= t.min) || null;
+const call_ = (to, d) => readRpc('eth_call', [{ to, data: d }, 'latest']);
+const addrWord = a => a.toLowerCase().replace(/^0x/, '').padStart(64, '0');
+function stakeMe() {
+  const K = CONFIG.staking, T = CONFIG.brawlNft.token; if (!chain.isAddr(K.address) || !S.wallet) return null;
+  if (Date.now() - stakeMineAt > 20e3) { stakeMineAt = Date.now(); (async () => {
+    const [st, w, bal] = await Promise.all([call_(K.address, '0x16934fc4' + addrWord(S.wallet)), call_(K.address, '0xdd4bc101' + addrWord(S.wallet)), call_(T, '0x70a08231' + addrWord(S.wallet))]);
+    const h = String(st).replace(/^0x/, ''), wd = i => BigInt('0x' + (h.slice(i * 64, i * 64 + 64) || '0'));
+    stakeMine = { amount: Math.floor(escrow.weiToPls(wd(0))), unlockAt: Number(wd(1)), lockDays: Number(wd(2)), weight: Math.floor(escrow.weiToPls(BigInt(w || '0x0'))), balance: Math.floor(escrow.weiToPls(BigInt(bal || '0x0'))) };
+    stakeCache[S.wallet.toLowerCase()] = { weight: stakeMine.weight, at: Date.now() };
+    if (view === 'stake' && !live) render();
+  })().catch(() => {}); }
+  return stakeMine;
+}
+// Staker badge for any wallet on screen (read lazily, cached 10 minutes).
+function stakerBadge(wallet) {
+  const K = CONFIG.staking; if (!chain.isAddr(K.address) || !wallet) return '';
+  const k = wallet.toLowerCase(), c = stakeCache[k];
+  if (!c || Date.now() - c.at > 600e3) { stakeCache[k] = { weight: c?.weight || 0, at: Date.now() };
+    call_(K.address, '0xdd4bc101' + addrWord(k)).then(w => { stakeCache[k] = { weight: Math.floor(escrow.weiToPls(BigInt(w || '0x0'))), at: Date.now() }; if (!live && view === 'leaders') render(); }).catch(() => {}); }
+  const t = tierFor(stakeCache[k].weight);
+  return t ? `<span class="sbadge" style="border-color:${t.colour};color:${t.colour}" title="${esc(t.name)}">◆ ${esc(t.name.split(' ')[0])}</span>` : '';
+}
+async function doStake(amt, lock) {
+  const K = CONFIG.staking, T = CONFIG.brawlNft.token, me = stakeMe();
+  if (!chain.isAddr(K.address) || !me) return toast('Staking is not open yet.');
+  if (!(amt > 0)) return toast('Enter an amount.');
+  if (amt > me.balance) return toast(`You have ${fmt(me.balance)} BRAWL.`);
+  const wei = escrow.plsToWei(amt);
+  try {
+    const al = BigInt(await call_(T, '0xdd62ed3e' + addrWord(S.wallet) + addrWord(K.address)) || '0x0');
+    if (al < wei) await sendTx('0x095ea7b3' + addrWord(K.address) + wei.toString(16).padStart(64, '0'), 0n, 'allowing the staking contract to take your BRAWL', T);
+    await sendTx('0x42ea02c1' + wei.toString(16).padStart(64, '0') + BigInt(lock).toString(16).padStart(64, '0'), 0n, `staking ${fmt(amt)} BRAWL for ${lock} days`, K.address);
+    toast('Staked! Your tier updates in a few seconds.', 6000); stakeMineAt = 0; render();
+  } catch (e) { toast(e.message || 'Staking cancelled.'); }
+}
+async function doUnstake() {
+  try { await sendTx('0x2def6620', 0n, 'unstaking your BRAWL', CONFIG.staking.address); toast('Unstaked. Your BRAWL is back in your wallet.', 6000); stakeMineAt = 0; render(); }
+  catch (e) { toast(e.message || 'Unstake cancelled.'); }
 }
 
 // ---------- Brawl Fighters (house NFTs) ----------
@@ -1493,6 +1588,7 @@ document.addEventListener('click', async e => {
   else if (a === 'hide-ios') { S.hideIosHint = true; persist(); render(); }
   else if (a === 'install') { const e = installEvt; installEvt = null; if (e) { e.prompt(); e.userChoice.finally(render); } }
   else if (a === 'skip') { if (!live.done) { live.i = live.res.events.length; step(); } else step(); }
+  else if (a === 'unstake') doUnstake();
   else if (a === 'music') { music.toggle(); live ? renderBattle() : render(); }
   else if (a === 'connect') { const old = b.textContent; b.disabled = true; b.textContent = 'Opening wallets…'; let addr = null; try { addr = await wallet.connect(); } catch (err) { toast(err.message || 'Wallet connection cancelled.'); } finally { b.disabled = false; b.textContent = old; } if (addr) { cloudLogin(wallet.lastProvider); await useWallet(addr); } }
   else if (a === 'cloud-in') { cloudLogin(); }
@@ -1502,6 +1598,8 @@ document.addEventListener('click', async e => {
   else if (a === 'forms') refreshPower();
 });
 document.addEventListener('submit', e => {
+  const sf = e.target.closest('[data-form=stake]');
+  if (sf) { e.preventDefault(); return doStake(Number(String(sf.amt.value).replace(/[, ]/g, '')), Number(sf.lock.value)); }
   const f = e.target.closest('[data-form=addr]'); if (!f) return;
   e.preventDefault();
   const v = document.getElementById('addr').value.trim();

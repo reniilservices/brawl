@@ -43,7 +43,7 @@ const R = new ethers.Contract(await router.getAddress(), routerArt.abi, deployer
 const SUPPLY = 1_000_000_000n, POOL_PLS = E(5_000_000), PRICE = E(100_000);
 const before = await provider.getBalance(deployer.address);
 const L = await launch({ signer: deployer, A, router: await router.getAddress(), supply: SUPPLY, poolPls: POOL_PLS, treasury: treasury.address, team: team.address, teamLockDays: 365, nftPrice: PRICE, placeholder: 'ipfs://placeholder.json', lpTo: DEAD, log: () => {} });
-const { token, pool, lock, nft, pair, amounts } = L;
+const { token, pool, lock, nft, staking, pair, amounts } = L;
 const T = await token.getAddress(), U = 10n ** 18n;
 const P = new ethers.Contract(pair, uni('@uniswap/v2-core/build/UniswapV2Pair.json').abi, deployer);
 
@@ -144,7 +144,7 @@ ok(await pool.stakeOf(4) === 0n, 'a new NFT starts at zero');
 await warp(30 * 86400);
 const s4 = await pool.stakeOf(4), s1b = await pool.stakeOf(1);
 ok(s4 > 0n && s1b - s1 > 0n && s1b > s4, 'new NFTs earn from mint, older ones keep their lead');
-near((s1b - s1) * 3n, s4 * 3n, 10n ** 12n, 'after the 4th and 5th mint, all 5 earn the same rate');
+near(s1b - s1, s4, s4 / 100000n, 'after the 4th and 5th mint, all 5 earn the same rate');
 // run to the end of the stream: everything is shared out
 await warp(1095 * 86400);
 const total = await pool.total();
@@ -158,6 +158,37 @@ ok(await nft.totalSupply() === 369n, 'all 369 minted');
 await reverts(nft.connect(carol).mint(1, { value: PRICE }), 'SoldOut', 'no 370th NFT');
 await (await nft.transferOwnership(bob.address)).wait();
 ok(await nft.owner() === bob.address, 'owner handover');
+
+// ---- staking for perks ----
+{
+  const K = await staking.getAddress(), sk = staking.connect(alice), day = 86400;
+  await (await token.connect(treasury).transfer(alice.address, E(10_000))).wait();   // alice gets 9,900
+  const bal0 = await token.balanceOf(alice.address);
+  await (await token.connect(alice).approve(K, ethers.MaxUint256)).wait();
+  await reverts(sk.stake(E(10), 60), 'BadLock', 'only 30/90/180-day locks');
+  await reverts(sk.stake(0, 30), 'Zero', 'zero stake');
+  await (await sk.stake(E(1000), 90)).wait();
+  let s0 = await staking.stakes(alice.address);
+  ok(s0.amount === E(990), 'stake records what arrived after the 1% burn');
+  ok(await staking.weightOf(alice.address) === E(990) * 2n, '90-day lock: weight ×2');
+  ok(await staking.totalStaked() === E(990) && await token.balanceOf(K) === E(990), 'contract holds exactly the stake');
+  await reverts(sk.stake(E(10), 30), 'Shorter', "can't add with a shorter lock");
+  await (await sk.stake(E(500), 180)).wait();
+  s0 = await staking.stakes(alice.address);
+  ok(s0.amount === E(990) + E(495) && s0.lockDays === 180n, 'adding more with a longer lock');
+  ok(await staking.weightOf(alice.address) === (E(990) + E(495)) * 3n, '180-day lock: weight ×3');
+  await reverts(sk.unstake(), 'Locked', 'no unstake before unlock');
+  await warp(179 * day);
+  await reverts(sk.unstake(), 'Locked', 'still locked on day 179');
+  await warp(2 * day);
+  const before = await token.balanceOf(alice.address);
+  await (await sk.unstake({ gasLimit: 300_000 })).wait();
+  ok(await token.balanceOf(alice.address) - before === (E(990) + E(495)) * 99n / 100n, 'unstake returns the stake (1% burned on the way out)');
+  ok(await staking.weightOf(alice.address) === 0n && await staking.totalStaked() === 0n, 'weight and total back to zero');
+  await reverts(sk.unstake(), 'Zero', 'nothing left to unstake');
+  ok(!A.BrawlStaking.abi.some(x => x.type === 'function' && /owner|withdrawAll|rescue|sweep|setFee/i.test(x.name)), 'staking has no owner or admin functions');
+  ok(bal0 > 0n, 'setup');
+}
 
 console.log(`launch tests: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

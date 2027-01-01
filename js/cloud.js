@@ -125,6 +125,15 @@ export async function playerBoard(since, limit = 50, me = null) {
   const c = await client();
   return must(await c.rpc('player_board', { since: new Date(since).toISOString(), lim: limit, me }));
 }
+// Season standings (season = 'YYYY-MM', UTC month) and the badges handed out when seasons end.
+export async function seasonBoard(season, limit = 50, me = null) {
+  const c = await client();
+  return must(await c.rpc('season_board', { p_season: season, lim: limit, me }));
+}
+export async function seasonAwards(limit = 500) {
+  const c = await client();
+  return must(await c.from('season_awards').select('season,wallet,name,place,wins,points').order('season', { ascending: false }).order('place').limit(limit));
+}
 export async function cupTop(week, limit = 30) {
   const c = await client();
   return must(await c.from('cup_wins').select('nft_key,contract,collection,token_id,name,image,wins,power').eq('week', week).order('wins', { ascending: false }).limit(limit));
