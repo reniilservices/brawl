@@ -438,6 +438,7 @@ ${m.positions.length ? `<div style="display:flex;flex-direction:column;gap:10px"
     return `${view === 'market' ? '<div hidden>' : ''}<section class="win" style="text-align:left;padding:18px 16px"><span class="tag">${live ? (info?.saleOpen ? 'Mint open' : 'Minting soon') : 'Coming soon'}</span><h1 style="font-size:40px;margin-top:6px">Brawl Fighters</h1>
 <p>369 limited NFTs from the Brawl team. They already live in the Brawl world as the Brawl House: they're who you fight in practice, who's always open in Versus, and who steps in when a free tournament pod has no rival.</p></section>${view === 'market' ? '</div>' : ''}
 ${live ? `<section class="card" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:20px">Mint</h2>
+${FT.rewardsOn() && info && info.minted < pubCap() && (earnedOf(info.minted + 1) || 0n) > 0n ? `<div class="kv"><span>🎁 Each new fighter comes with Fighter Rewards already waiting inside, ready to claim</span><b>${fmt(brawlWei(earnedOf(info.minted + 1)))} $BRAWL</b></div>` : ''}
 <div class="kv"><span>Price now</span><b>${fmt(nftStage(info?.minted || 0).price)} PLS each · stage ${nftStage(info?.minted || 0).n} of 3${info ? ` · ${nftStage(info.minted).left} left at this price` : ''}</b></div>
 <div class="stages">${N.prices.map((p, i) => `<div class="${nftStage(info?.minted || 0).n === i + 1 ? 'on' : ''}"><b>Stage ${i + 1}</b><span>NFTs ${i * N.stageSize + 1}-${Math.min((i + 1) * N.stageSize, pubCap())}</span><span>${fmt(p)} PLS</span></div>`).join('')}</div>
 ${info?.raised ? `<div class="kv"><span>Raised so far (all of it into $BRAWL)</span><b>${fmt(info.raised)} PLS</b></div>` : ''}
@@ -1197,6 +1198,17 @@ async function claimRewards(ids) {
   catch (e) { toast(e.message || 'Claim cancelled.'); }
 }
 const brawlWei = w => Math.floor(escrow.weiToPls(BigInt(w || 0)));
+// Fighter Rewards waiting inside one fighter (minted or not), cached 30 s.
+const earnedCache = {};
+function earnedOf(id) {
+  if (!FT.rewardsOn() || !(id >= 1 && id <= 369)) return null;
+  const c = earnedCache[id];
+  if (!c || Date.now() - c.at > 30e3) {
+    earnedCache[id] = { ...(c || {}), at: Date.now() };
+    call_(FX.rewards, '0x4d6ed8c4' + word(id)).then(h => { earnedCache[id] = { at: Date.now(), v: BigInt(h || '0x0') }; if (!live && ['fighter', 'bf', 'brawlnft', 'market'].includes(view)) render(); }).catch(() => {});
+  }
+  return earnedCache[id]?.v ?? null;
+}
 const tierChip = id => { const t = stakeTier(stakeAll[id] || 0); return `<span class="chip" style="border-color:${t.colour};color:${t.colour}">${t.name}${t.bonus ? ' +' + t.bonus + '%' : ''}</span>`; };
 function staminaBar(id) {
   const st = FT.stamina(id), pct = Math.round(st.left / st.max * 100), low = st.left < FX.stamina.cost;
@@ -1217,7 +1229,8 @@ ${owned ? staminaBar(id) : ''}
 <div class="kv"><span>Record in real fights</span><b>${fmt(r.wins || 0)} wins · ${fmt(r.losses || 0)} losses</b></div>
 <div class="kv"><span>Picked by guests</span><b>${fmt(r.guest_picks || 0)} times</b></div>
 ${owned && FT.rewardsOn() ? `<div class="kv"><span><b>Fighter Rewards</b><br><span class="muted">${rw ? fmt(brawlWei(rw.daily)) + ' $BRAWL a day per fighter right now' : 'Reading…'}</span></span><b>${rw ? fmt(brawlWei(rw.out[0])) + ' $BRAWL' : '…'}</b></div>
-<button class="btn y" data-act="bf-claim" data-ids="${id}" ${rw && rw.out[0] > 0n ? '' : 'disabled'}>Claim</button>` : ''}
+<button class="btn y" data-act="bf-claim" data-ids="${id}" ${rw && rw.out[0] > 0n ? '' : 'disabled'}>Claim</button>`
+  : FT.rewardsOn() && (earnedOf(id) || 0n) > 0n ? `<div class="kv"><span><b>Fighter Rewards waiting inside</b><br><span class="muted">${stakeAll[id] == null ? 'Kept for this fighter until it\'s minted: its first owner claims it all.' : 'Its owner can claim this any time; it goes with the fighter if sold.'}</span></span><b>${fmt(brawlWei(earnedOf(id)))} $BRAWL</b></div>` : ''}
 <p class="muted" style="margin:0"><a href="${esc(FX.meta + id + '.json')}" target="_blank" rel="noopener">Live metadata</a>${chain.isAddr(N.address) ? ` · <a href="${esc(CONFIG.info.item.replace('{contract}', N.address).replace('{id}', id))}" target="_blank" rel="noopener">${esc(CONFIG.info.name)}</a>` : ''}</p></section>`;
 }
 const bfCache = {};
