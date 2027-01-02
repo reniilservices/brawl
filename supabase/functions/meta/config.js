@@ -1,6 +1,6 @@
 // Brawl game settings. Change numbers here to tune the game.
 export const CONFIG = {
-  version: '1.31.2',
+  version: '1.31.3',
   formula: 'Power v2',
   // WalletConnect / Reown project ID (free at dashboard.reown.com). Add your site's
   // domain to the project's allowed domains. Leave empty to use browser wallets only.
@@ -11,6 +11,8 @@ export const CONFIG = {
   chainId: 369,
   chainHex: '0x171',
   rpc: 'https://rpc.pulsechain.com',
+  // Other public PulseChain RPCs, tried when the main one is busy or refuses a request (game reads only).
+  rpcFallbacks: ['https://pulsechain-rpc.publicnode.com', 'https://rpc-pulsechain.g4mm4.io'],
   api: 'https://api.scan.pulsechain.com/api/v2',
   explorer: 'https://scan.pulsechain.com',
   wpls: '0xa1077a294dde1b09bb078844df40758a5d0f9a27',

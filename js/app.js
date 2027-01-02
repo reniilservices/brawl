@@ -299,9 +299,10 @@ const ICONS = {
   cup: 'M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4M17 6h3v2a3 3 0 0 1-3 3M7 6H4v2a3 3 0 0 0 3 3',
   ranks: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
   mint: 'M12 3C8 3 5 9 5 14a7 7 0 0 0 14 0c0-5-3-11-7-11M12 11v6M9 14h6',
-  pools: 'M12 3s-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11M9 15a3 3 0 0 0 3 3'
+  pools: 'M12 3s-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11M9 15a3 3 0 0 0 3 3',
+  stake: 'M12 2 4 6v6c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6l-8-4M9 12l2 2 4-4'
 };
-const nav = () => `<nav class="nav" aria-label="Main">${[['home', 'Fight', 'home'], ['roster', 'Roster', 'roster'], ['tour', 'Tourneys', 'pod'], ['cup', 'Cup', 'cup'], ['leaders', 'Leaders', 'ranks'], ['brawlnft', 'Mint', 'mint'], ['pools', 'Pools', 'pools']].map(([v, l, ic]) =>
+const nav = () => `<nav class="nav" aria-label="Main">${[['home', 'Fight', 'home'], ['roster', 'Roster', 'roster'], ['tour', 'Tourneys', 'pod'], ['cup', 'Cup', 'cup'], ['leaders', 'Leaders', 'ranks'], ['brawlnft', 'Mint', 'mint'], ['pools', 'Pools', 'pools'], ['stake', 'Stake', 'stake']].map(([v, l, ic]) =>
   `<button data-act="go" data-v="${v}" ${view === v || (v === 'tour' && view === 'pod') || (v === 'home' && view === 'versus') || (v === 'brawlnft' && view === 'bf') ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[ic]}"/></svg>${l}</button>`).join('')}</nav>`;
 
 let walletMenu = false;
@@ -989,7 +990,7 @@ function stakeMe() {
       share: totalW > 0n ? Number(weightWei * 1000000n / (totalW > weightWei ? totalW : weightWei)) / 1e6 : 0 };
     stakeCache[S.wallet.toLowerCase()] = { weight: stakeMine.weight, at: Date.now() };
     if (view === 'stake' && !live) render();
-  })().catch(() => {}); }
+  })().catch(() => { stakeMineAt = Date.now() - 17e3; }); }   // failed: try again in 3 s
   return stakeMine;
 }
 // Pool + liquidity locker state (read every 20 s while the page is open).
@@ -1021,7 +1022,7 @@ function poolsInfo() {
     }
     poolsState = { rTok, rPls, price, lpSupply, totalStaked: big(ts), totalLocked: big(tl), totalWeight, totalPenalties: big(tp), perDay, finish, apr, staking: st, me };
     if (view === 'pools' && !live) render();
-  })().catch(e => console.warn('pools read failed', e)); }
+  })().catch(e => { console.warn('pools read failed', e); poolsAt = Date.now() - 17e3; }); }   // failed: try again in 3 s
   return poolsState;
 }
 const lpDays = d => [30, 90, 180].includes(Number(d)) ? Number(d) : 90;
@@ -1541,9 +1542,31 @@ const PENDING_KEY = 'brawl.pending.entries';
 const pendingAll = () => { try { return JSON.parse(localStorage.getItem(PENDING_KEY) || '[]'); } catch { return []; } };
 const pendingSet = l => { try { localStorage.setItem(PENDING_KEY, JSON.stringify(l.slice(-30))); } catch {} };
 const hex = n => '0x' + BigInt(n).toString(16);
-async function readRpc(method, params) {
-  const r = await fetch(FEES.escrow.rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }).then(r => r.json());
-  if (r.error) throw new Error(r.error.message); return r.result;
+// Chain reads. Calls made in the same moment go out together as one JSON-RPC batch (the Pools page makes
+// about 15 at once, which public RPCs may refuse one by one). A busy or failed RPC is retried, then the
+// next one in CONFIG.rpcFallbacks is tried. A call the chain itself rejects (a revert) fails straight away.
+const RPCS = [FEES.escrow.rpc, ...(CONFIG.rpcFallbacks || [])];
+let rpcQ = [], rpcT = 0, rpcAt = 0;
+function readRpc(method, params) {
+  return new Promise((res, rej) => { rpcQ.push({ method, params, res, rej }); if (!rpcT) rpcT = setTimeout(rpcFlush, 0); });
+}
+function rpcFlush() { rpcT = 0; while (rpcQ.length) rpcSend(rpcQ.splice(0, 40), 0); }
+async function rpcSend(batch, attempt) {
+  const url = RPCS[(rpcAt + attempt) % RPCS.length];
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(12000),
+      body: JSON.stringify(batch.map((q, id) => ({ jsonrpc: '2.0', id, method: q.method, params: q.params }))) });
+    if (!r.ok) throw new Error('RPC answered ' + r.status);
+    const j = await r.json(), got = new Map((Array.isArray(j) ? j : [j]).map(x => [x.id, x])), missing = [];
+    batch.forEach((q, i) => { const x = got.get(i); if (!x || (x.error && /rate|limit|busy|timeout|too many/i.test(x.error.message || ''))) missing.push(q); else if (x.error) q.rej(new Error(x.error.message || 'RPC error')); else q.res(x.result); });
+    if (missing.length) throw Object.assign(new Error('RPC left some calls unanswered'), { left: missing });
+    if (attempt) rpcAt = (rpcAt + attempt) % RPCS.length;   // stick with the RPC that answered
+  } catch (e) {
+    const left = e.left || batch;
+    if (attempt >= RPCS.length * 2) return left.forEach(q => q.rej(e));
+    await new Promise(r => setTimeout(r, 300 * (attempt + 1)));
+    return rpcSend(left, attempt + 1);
+  }
 }
 async function payProvider() {
   let prov = await wallet.signer(S.wallet);
