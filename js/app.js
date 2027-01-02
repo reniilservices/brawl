@@ -435,8 +435,13 @@ ${m.positions.length ? `<div style="display:flex;flex-direction:column;gap:10px"
   brawlnft() {
     const N = CONFIG.brawlNft, live = chain.isAddr(N.address), info = nftInfo(), mine = live ? fighters().filter(f => String(f.contract).toLowerCase() === N.address.toLowerCase()) : [];
     const sample = houseSample();
-    return `<section class="win" style="text-align:left;padding:18px 16px"><span class="tag">${live ? (info?.saleOpen ? 'Mint open' : 'Minting soon') : 'Coming soon'}</span><h1 style="font-size:40px;margin-top:6px">Brawl Fighters</h1>
-<p>369 limited NFTs from the Brawl team. They already live in the Brawl world as the Brawl House: they're who you fight in practice, who's always open in Versus, and who steps in when a free tournament pod has no rival.</p></section>
+    return `${view === 'market' ? '<div hidden>' : ''}<section class="win" style="text-align:left;padding:18px 16px"><span class="tag">${live ? (info?.saleOpen ? 'Mint open' : 'Minting soon') : 'Coming soon'}</span><h1 style="font-size:40px;margin-top:6px">Brawl Fighters</h1>
+<p>369 limited NFTs from the Brawl team. They already live in the Brawl world as the Brawl House: they're who you fight in practice, who's always open in Versus, and who steps in when a free tournament pod has no rival.</p></section>${view === 'market' ? '</div>' : ''}
+${live ? `<section class="card" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:20px">Mint</h2>
+<div class="kv"><span>Price now</span><b>${fmt(nftStage(info?.minted || 0).price)} PLS each · stage ${nftStage(info?.minted || 0).n} of 3${info ? ` · ${nftStage(info.minted).left} left at this price` : ''}</b></div>
+<div class="stages">${N.prices.map((p, i) => `<div class="${nftStage(info?.minted || 0).n === i + 1 ? 'on' : ''}"><b>Stage ${i + 1}</b><span>NFTs ${i * N.stageSize + 1}-${Math.min((i + 1) * N.stageSize, pubCap())}</span><span>${fmt(p)} PLS</span></div>`).join('')}</div>
+${info?.raised ? `<div class="kv"><span>Raised so far (all of it into $BRAWL)</span><b>${fmt(info.raised)} PLS</b></div>` : ''}
+${info && info.minted >= pubCap() ? '<p style="margin:0;font-weight:800">The public sale is sold out. The last 111 are kept for the treasury. Buy one from a holder on a marketplace.</p>' : info?.saleOpen ? `<div class="row">${[1, 3, 10].filter(n => !info || n <= pubCap() - info.minted || n === 1).map(n => `<button class="btn ${n === 1 ? 'y' : 'alt'}" data-act="nft-mint" data-n="${n}" ${S.wallet ? '' : 'disabled'}>Mint ${n}</button>`).join('')}</div>${S.wallet ? '' : '<p class="muted" style="margin:0">Connect a wallet to mint.</p>'}` : '<p class="muted" style="margin:0">The sale isn\'t open yet.</p>'}</section>` : `<p class="card dark" style="margin:0;font-weight:800">Minting isn't open yet. Follow <a href="https://x.com/BrawlonPulse" target="_blank" rel="noopener">@BrawlonPulse</a> for the date.</p>`}
 <section class="card"><h2 style="font-size:20px">A stake in $BRAWL inside every NFT</h2>
 <div class="kv"><span>30% of all $BRAWL is set aside for the 369 NFTs. It streams into them evenly over 3 years, starting at the first mint.</span></div>
 <div class="kv"><span>An NFT starts earning the moment it's minted, even before its art is out. Its stake moves with it when it's sold.</span></div>
@@ -454,11 +459,7 @@ ${live && info ? `<div class="kv"><span>Minted</span><b>${info.minted} / ${pubCa
 <div class="kv"><span>🏷️ Live metadata: marketplaces show each fighter's current tier, stats, stamina and record.</span><b class="tag">Live</b></div>
 <div class="kv"><span>🥚 A Brawl holder badge next to your name on the leaderboard.</span><b class="tag">Live</b></div>
 </section>
-${live ? `<section class="card" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:20px">Mint</h2>
-<div class="kv"><span>Price now</span><b>${fmt(nftStage(info?.minted || 0).price)} PLS each · stage ${nftStage(info?.minted || 0).n} of 3${info ? ` · ${nftStage(info.minted).left} left at this price` : ''}</b></div>
-<div class="stages">${N.prices.map((p, i) => `<div class="${nftStage(info?.minted || 0).n === i + 1 ? 'on' : ''}"><b>Stage ${i + 1}</b><span>NFTs ${i * N.stageSize + 1}-${Math.min((i + 1) * N.stageSize, pubCap())}</span><span>${fmt(p)} PLS</span></div>`).join('')}</div>
-${info?.raised ? `<div class="kv"><span>Raised so far (all of it into $BRAWL)</span><b>${fmt(info.raised)} PLS</b></div>` : ''}
-${info && info.minted >= pubCap() ? '<p style="margin:0;font-weight:800">The public sale is sold out. The last 111 are kept for the treasury. Buy one from a holder on a marketplace.</p>' : info?.saleOpen ? `<div class="row">${[1, 3, 10].filter(n => !info || n <= pubCap() - info.minted || n === 1).map(n => `<button class="btn ${n === 1 ? 'y' : 'alt'}" data-act="nft-mint" data-n="${n}" ${S.wallet ? '' : 'disabled'}>Mint ${n}</button>`).join('')}</div>${S.wallet ? '' : '<p class="muted" style="margin:0">Connect a wallet to mint.</p>'}` : '<p class="muted" style="margin:0">The sale isn\'t open yet.</p>'}</section>` : `<p class="card dark" style="margin:0;font-weight:800">Minting isn't open yet. Follow <a href="https://x.com/BrawlonPulse" target="_blank" rel="noopener">@BrawlonPulse</a> for the date.</p>`}
+
 ${mine.length ? (() => { const ids = mine.map(f => Number(f.tokenId)), rw = rewardsInfo(ids); FT.loadRows(ids).then(ok => ok && onMint() && !live && render()).catch(() => {});
   return `<section class="sec"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2>Yours</h2>${rw && rw.total > 0n ? `<button class="chip" data-act="bf-claim" data-ids="${ids.join(',')}">Claim all · ${fmt(brawlWei(rw.total))} $BRAWL</button>` : ''}</div><div class="list">${mine.map((f, k) => { const st = FT.stamina(Number(f.tokenId));
   return `<button class="item" data-act="fighter" data-k="${esc(f.key)}">${pic(f)}<span><span class="nm">${esc(f.name)}</span> ${tierChip(Number(f.tokenId))}<br><span style="font-size:12px;font-weight:800">${stakeAll[f.tokenId] != null ? fmt(stakeAll[f.tokenId]) + ' $BRAWL inside' : 'Reading stake…'} · stamina ${st.left}/${st.max}${rw ? ' · ' + fmt(brawlWei(rw.out[k])) + ' to claim' : ''}</span></span><span class="pw">${withStats(f).s.power}</span></button>`; }).join('')}</div></section>`; })() : ''}
@@ -555,7 +556,7 @@ ${f.traits?.length ? `<section class="card"><h2 style="font-size:22px">Traits</h
 
   market() {
     const N = CONFIG.brawlNft, m = mktLoad(), info = nftInfo();
-    const tabs = `<div class="seg" role="group" aria-label="Market">${[['buy', 'Buy'], ['sell', 'Sell'], ['mint', 'Mint new']].map(([k, l]) => `<button class="${mktTab === k ? 'on' : ''}" data-act="mkt-tab" data-t="${k}">${l}</button>`).join('')}</div>`;
+    const tabs = `<div class="seg" role="group" aria-label="Market">${[['mint', 'Mint'], ['buy', 'Buy'], ['sell', 'Sell']].map(([k, l]) => `<button class="${mktTab === k ? 'on' : ''}" data-act="mkt-tab" data-t="${k}">${l}</button>`).join('')}</div>`;
     const head = `<section class="win" style="text-align:left;padding:18px 16px"><span class="tag">${mktOn() ? 'Live' : 'Coming soon'}</span><h1 style="font-size:40px;margin-top:6px">Brawl Market</h1>
 <p>Buy and sell Brawl Fighters in PLS or $BRAWL. The $BRAWL locked inside each fighter, its tier, record and unclaimed Fighter Rewards all move with it. 5% of each sale goes to the Brawl treasury.</p></section>${tabs}`;
     if (mktTab === 'mint') return head + VIEWS.brawlnft();
@@ -1238,7 +1239,7 @@ function guestCard() {
 const MK = () => CONFIG.brawlNft.market;
 const onMint = () => view === 'brawlnft' || (view === 'market' && mktTab === 'mint');
 const mktOn = () => chain.isAddr(MK() || '');
-let mkt = { at: 0, items: [], sales: 0, volPls: 0n, volBrawl: 0n, ok: false }, mktTab = 'buy', mktCur = 'all', mktBusy = false;
+let mkt = { at: 0, items: [], sales: 0, volPls: 0n, volBrawl: 0n, ok: false }, mktTab = 'mint', mktCur = 'all', mktBusy = false;
 function decodeListings(hex) {
   const h = String(hex).replace(/^0x/, ''), w = i => BigInt('0x' + (h.slice(i * 64, i * 64 + 64) || '0'));
   const arr = k => { const off = Number(w(k)) / 32, n = Number(w(off)); return Array.from({ length: n }, (_, i) => w(off + 1 + i)); };
