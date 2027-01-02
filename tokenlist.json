@@ -1,0 +1,21 @@
+{
+  "name": "Brawl",
+  "logoURI": "https://brawlonpulse.xyz/brand/brawl-token-256.png",
+  "keywords": ["brawl", "pulsechain", "game"],
+  "timestamp": "2027-01-02T00:00:00.000Z",
+  "version": { "major": 1, "minor": 0, "patch": 0 },
+  "tokens": [
+    {
+      "chainId": 369,
+      "address": "0x19468c535270920C87fbCc4A9D3C5fD4bF8191E7",
+      "name": "Brawl",
+      "symbol": "BRAWL",
+      "decimals": 18,
+      "logoURI": "https://brawlonpulse.xyz/brand/brawl-token-256.png",
+      "tags": ["game"]
+    }
+  ],
+  "tags": {
+    "game": { "name": "Game", "description": "Token used inside the Brawl game on PulseChain" }
+  }
+}
