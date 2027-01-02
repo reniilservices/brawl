@@ -302,7 +302,7 @@ async function renderTreasury() {
 function renderResult() {
   const a = S.addr, box = $('resultBox');
   if (!a.token) { box.innerHTML = '<p class="muted">Addresses appear here as the steps finish.</p>'; return; }
-  const rows = [['$BRAWL token', a.token], ['PulseX pool', a.pair], ['NFT stake pool', a.pool], ['Team lock', a.lock], ['Staking', a.staking], ['liquidity locker', a.farm], ['Brawl Fighters NFT', a.nft], ['Game escrow', a.escrow], ['Fighter Rewards', a.fighterRewards]].filter(r => r[1]);
+  const rows = [['$BRAWL token', a.token], ['PulseX pool', a.pair], ['NFT stake pool', a.pool], ['Team lock', a.lock], ['Staking', a.staking], ['liquidity locker', a.farm], ['Brawl Fighters NFT', a.nft], ['Game escrow', a.escrow], ['Fighter Rewards', a.fighterRewards], ['Brawl Market', a.market]].filter(r => r[1]);
   const launched = { chainId: 369, token: a.token, pair: a.pair, stakePool: a.pool, teamLock: a.lock, staking: a.staking, farm: a.farm, lpRewardsTo: lpTo(), launchLockDays: launchDays(), nft: a.nft, escrow: a.escrow, treasury: S.cfg.treasury, operator: S.cfg.operator, deployer: S.deployer, router: S.cfg.router, wpls: a.wpls };
   const snippet = `// js/config.js
 brawlNft: { address: '${a.nft || ''}', stakePool: '${a.pool || ''}', token: '${a.token}', ... }
@@ -326,9 +326,9 @@ fees.paidLive: true   // only after legal advice`;
 
 // ---------- Brawl Fighters (v1.31): Fighter Rewards and live metadata ----------
 // Works from the launched addresses even in a browser that didn't run the launch.
-const LIVE = { nft: '0xdD873D3D206c021240c0B0b6544cF56a9A4E5b35', token: '0x19468c535270920C87fbCc4A9D3C5fD4bF8191E7', treasury: '0x9b7aeF02a01CabA9Db46E4a831196618b7C6B9d0', fighterRewards: '' };
+const LIVE = { nft: '0xdD873D3D206c021240c0B0b6544cF56a9A4E5b35', token: '0x19468c535270920C87fbCc4A9D3C5fD4bF8191E7', treasury: '0x9b7aeF02a01CabA9Db46E4a831196618b7C6B9d0', fighterRewards: '', market: '' };
 const META_URL = 'https://brawlonpulse.xyz/meta/';
-const fx = () => ({ nft: S.addr.nft || LIVE.nft, token: S.addr.token || LIVE.token, treasury: S.cfg.treasury || LIVE.treasury, rewards: S.addr.fighterRewards || LIVE.fighterRewards });
+const fx = () => ({ nft: S.addr.nft || LIVE.nft, token: S.addr.token || LIVE.token, treasury: S.cfg.treasury || LIVE.treasury, rewards: S.addr.fighterRewards || LIVE.fighterRewards, market: S.addr.market || LIVE.market });
 async function runFx(id, fn) {
   if (busy) return false; busy = true; renderSteps();
   let ok = false;
@@ -365,6 +365,9 @@ async function renderFighters() {
   if (isOwner) html += `<div class="row"><button class="btn ${open && minted >= CAP - 10 ? '' : 'ghost'}" id="fxSale" type="button">${open ? 'Close the sale' : 'Open the sale'}</button></div>`;
   else if (open && minted >= CAP - 10) html += `<p class="muted">Connect the NFT owner wallet (${owner ? short(owner) : 'the launch wallet'}) to close the sale.</p>`;
   html += '<hr>';
+  html += a.market ? `<div class="kv"><span>Brawl Market</span><b><a href="${SCAN}/address/${a.market}" target="_blank" rel="noopener">${short(a.market)}</a></b></div>${!LIVE.market ? `<p class="ok">Put this address in js/config.js as <code>brawlNft.market</code> to open the market in the game: <code>${a.market}</code></p>` : ''}`
+    : `<p>The Brawl Market is not deployed yet: fixed-price listings for Brawl Fighters in PLS or $BRAWL, 5% of each sale to the treasury (${short(a.treasury)}). It has no owner, never holds NFTs or tokens, and its fee can't be changed.</p><div class="row"><button class="btn" id="fxMarket" type="button">Deploy the Brawl Market</button></div>`;
+  html += '<hr>';
   if (!a.rewards) html += `<p>Fighter Rewards is not deployed yet. It splits the $BRAWL the treasury adds equally over all 369 fighters; whoever holds a fighter claims its share. It has no owner: only the treasury (${short(a.treasury)}) can add rewards, and nobody can take them back.</p><div class="row"><button class="btn" id="fxDeploy" type="button">Deploy Fighter Rewards</button></div>`;
   else {
     const R = C('BrawlFighterRewards', a.rewards);
@@ -380,6 +383,7 @@ ${!LIVE.fighterRewards ? `<p class="ok">Put this address in js/config.js as <cod
   box.innerHTML = html;
   const amt = () => { S.fxAmt = $('fxAmt').value.replace(/[, ]/g, ''); S.fxDays = $('fxDays').value; save(); return [E(S.fxAmt), Number(S.fxDays)]; };
   if ($('fxSale')) $('fxSale').onclick = () => { if (!open && !confirm('Open the sale again? Anyone can mint while it is open.')) return; runFx('fxSale', () => send('fxSale', call(nft, 'setSale', !open))).then(ok => { delete S.done.fxSale; save(); if (ok) log(open ? 'Sale closed' : 'Sale opened'); }); };
+  if ($('fxMarket')) $('fxMarket').onclick = () => runFx('market', () => deploy('market', 'BrawlMarket', 'market', [a.nft, a.token, a.treasury])).then(ok => { if (ok) log('Brawl Market deployed: send this address to be added to the game config'); });
   if ($('fxMeta')) $('fxMeta').onclick = () => runFx('fxMeta', () => send('fxMeta', call(nft, 'setBaseURI', META_URL))).then(ok => { delete S.done.fxMeta; save(); if (ok) log('Live metadata switched on'); });
   if ($('fxDeploy')) $('fxDeploy').onclick = () => runFx('fighterRewards', () => deploy('fighterRewards', 'BrawlFighterRewards', 'fighterRewards', [a.token, a.nft, a.treasury])).then(ok => { if (ok) log('Fighter Rewards deployed: send this address to be added to the game config'); });
   if ($('fxApprove')) $('fxApprove').onclick = () => runFx('fxApprove', () => send('fxApprove', call(C('BrawlToken', a.token), 'approve', a.rewards, amt()[0]))).then(ok => { delete S.done.fxApprove; save(); if (ok) log('Fighter Rewards may now take the $BRAWL'); });

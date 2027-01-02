@@ -1,6 +1,6 @@
 // Brawl game settings. Change numbers here to tune the game.
 export const CONFIG = {
-  version: '1.31.3',
+  version: '1.32.0',
   formula: 'Power v2',
   // WalletConnect / Reown project ID (free at dashboard.reown.com). Add your site's
   // domain to the project's allowed domains. Leave empty to use browser wallets only.
@@ -43,6 +43,9 @@ export const CONFIG = {
     // 30% kept for the treasury: the site sells NFTs up to publicCap; the launch wallet then closes the sale
     // (setSale(false) from /deploy). The other 111 stay unminted for the treasury to mint later at the going price.
     publicCap: 258,
+    // Brawl Fighters marketplace (contracts/BrawlMarket.sol): fixed-price listings in PLS or $BRAWL, 5% to the treasury.
+    // Set after it's deployed from /deploy section 6.
+    market: '',
     router: '0x165C3410fC91EF562C50559f7d2289fEbed552d9', wpls: '0xa1077a294dde1b09bb078844df40758a5d0f9a27' },
   // Brawl Fighters in the game (v1.31): anyone can play them as a guest; owners get power tiers, stamina,
   // a fight record, live metadata and Fighter Rewards. Tiers go by the $BRAWL locked inside the NFT

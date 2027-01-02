@@ -302,8 +302,8 @@ const ICONS = {
   pools: 'M12 3s-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11M9 15a3 3 0 0 0 3 3',
   stake: 'M12 2 4 6v6c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6l-8-4M9 12l2 2 4-4'
 };
-const nav = () => `<nav class="nav" aria-label="Main">${[['home', 'Fight', 'home'], ['roster', 'Roster', 'roster'], ['tour', 'Tourneys', 'pod'], ['cup', 'Cup', 'cup'], ['leaders', 'Leaders', 'ranks'], ['brawlnft', 'Mint', 'mint'], ['pools', 'Pools', 'pools'], ['stake', 'Stake', 'stake']].map(([v, l, ic]) =>
-  `<button data-act="go" data-v="${v}" ${view === v || (v === 'tour' && view === 'pod') || (v === 'home' && view === 'versus') || (v === 'brawlnft' && view === 'bf') ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[ic]}"/></svg>${l}</button>`).join('')}</nav>`;
+const nav = () => `<nav class="nav" aria-label="Main">${[['home', 'Fight', 'home'], ['roster', 'Roster', 'roster'], ['tour', 'Tourneys', 'pod'], ['cup', 'Cup', 'cup'], ['leaders', 'Leaders', 'ranks'], ['market', 'Market', 'mint'], ['pools', 'Pools', 'pools'], ['stake', 'Stake', 'stake']].map(([v, l, ic]) =>
+  `<button data-act="go" data-v="${v}" ${view === v || (v === 'tour' && view === 'pod') || (v === 'home' && view === 'versus') || (v === 'market' && (view === 'bf' || view === 'brawlnft')) ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[ic]}"/></svg>${l}</button>`).join('')}</nav>`;
 
 let walletMenu = false;
 const short = n => n >= 1e6 ? (Math.round(n / 1e5) / 10) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'K' : fmt(n);
@@ -459,7 +459,7 @@ ${live ? `<section class="card" style="display:flex;flex-direction:column;gap:10
 <div class="stages">${N.prices.map((p, i) => `<div class="${nftStage(info?.minted || 0).n === i + 1 ? 'on' : ''}"><b>Stage ${i + 1}</b><span>NFTs ${i * N.stageSize + 1}-${Math.min((i + 1) * N.stageSize, pubCap())}</span><span>${fmt(p)} PLS</span></div>`).join('')}</div>
 ${info?.raised ? `<div class="kv"><span>Raised so far (all of it into $BRAWL)</span><b>${fmt(info.raised)} PLS</b></div>` : ''}
 ${info && info.minted >= pubCap() ? '<p style="margin:0;font-weight:800">The public sale is sold out. The last 111 are kept for the treasury. Buy one from a holder on a marketplace.</p>' : info?.saleOpen ? `<div class="row">${[1, 3, 10].filter(n => !info || n <= pubCap() - info.minted || n === 1).map(n => `<button class="btn ${n === 1 ? 'y' : 'alt'}" data-act="nft-mint" data-n="${n}" ${S.wallet ? '' : 'disabled'}>Mint ${n}</button>`).join('')}</div>${S.wallet ? '' : '<p class="muted" style="margin:0">Connect a wallet to mint.</p>'}` : '<p class="muted" style="margin:0">The sale isn\'t open yet.</p>'}</section>` : `<p class="card dark" style="margin:0;font-weight:800">Minting isn't open yet. Follow <a href="https://x.com/BrawlonPulse" target="_blank" rel="noopener">@BrawlonPulse</a> for the date.</p>`}
-${mine.length ? (() => { const ids = mine.map(f => Number(f.tokenId)), rw = rewardsInfo(ids); FT.loadRows(ids).then(ok => ok && view === 'brawlnft' && !live && render()).catch(() => {});
+${mine.length ? (() => { const ids = mine.map(f => Number(f.tokenId)), rw = rewardsInfo(ids); FT.loadRows(ids).then(ok => ok && onMint() && !live && render()).catch(() => {});
   return `<section class="sec"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2>Yours</h2>${rw && rw.total > 0n ? `<button class="chip" data-act="bf-claim" data-ids="${ids.join(',')}">Claim all · ${fmt(brawlWei(rw.total))} $BRAWL</button>` : ''}</div><div class="list">${mine.map((f, k) => { const st = FT.stamina(Number(f.tokenId));
   return `<button class="item" data-act="fighter" data-k="${esc(f.key)}">${pic(f)}<span><span class="nm">${esc(f.name)}</span> ${tierChip(Number(f.tokenId))}<br><span style="font-size:12px;font-weight:800">${stakeAll[f.tokenId] != null ? fmt(stakeAll[f.tokenId]) + ' $BRAWL inside' : 'Reading stake…'} · stamina ${st.left}/${st.max}${rw ? ' · ' + fmt(brawlWei(rw.out[k])) + ' to claim' : ''}</span></span><span class="pw">${withStats(f).s.power}</span></button>`; }).join('')}</div></section>`; })() : ''}
 <section class="sec"><h2>Some of the House</h2><div class="strip">${sample.map(({ f, s }) => `<button class="sf" data-act="bf-open" data-id="${esc(f.tokenId)}">${pic(f)}<b>${esc(f.name)}</b><span>${f.cls} · ${s.power}</span></button>`).join('') || '<p class="muted">Loading…</p>'}</div>
@@ -553,6 +553,35 @@ ${f.traits?.length ? `<section class="card"><h2 style="font-size:22px">Traits</h
 <p class="muted" style="margin:0">DNA ${esc(f.dna.slice(0, 24))}… · formula ${CONFIG.formula}</p>`;
   },
 
+  market() {
+    const N = CONFIG.brawlNft, m = mktLoad(), info = nftInfo();
+    const tabs = `<div class="seg" role="group" aria-label="Market">${[['buy', 'Buy'], ['sell', 'Sell'], ['mint', 'Mint new']].map(([k, l]) => `<button class="${mktTab === k ? 'on' : ''}" data-act="mkt-tab" data-t="${k}">${l}</button>`).join('')}</div>`;
+    const head = `<section class="win" style="text-align:left;padding:18px 16px"><span class="tag">${mktOn() ? 'Live' : 'Coming soon'}</span><h1 style="font-size:40px;margin-top:6px">Brawl Market</h1>
+<p>Buy and sell Brawl Fighters in PLS or $BRAWL. The $BRAWL locked inside each fighter, its tier, record and unclaimed Fighter Rewards all move with it. 5% of each sale goes to the Brawl treasury.</p></section>${tabs}`;
+    if (mktTab === 'mint') return head + VIEWS.brawlnft();
+    if (!mktOn()) return head + `<p class="card dark" style="margin:0;font-weight:800">The market opens soon. Until then, mint a Brawl Fighter or trade on <a href="${esc(CONFIG.info.collection.replace('{contract}', N.address))}" target="_blank" rel="noopener">${esc(CONFIG.info.name)}</a>.</p>`;
+    if (mktTab === 'sell') {
+      if (!S.wallet) return head + '<p class="card dark" style="margin:0;font-weight:800">Connect the wallet that holds your Brawl Fighters to sell.</p>';
+      const ids = myBrawlIds();
+      return head + `<section class="card"><h2 style="font-size:20px">Sell a Brawl Fighter</h2><p class="muted" style="margin:0">Set a price in PLS or $BRAWL. Your fighter stays in your wallet until someone buys it, and you can change the price or cancel any time. You get 95% (for $BRAWL, less the token's 1% transfer burn). The first time, your wallet asks you to let the market move your Brawl Fighters when they sell.</p></section>
+${ids.length ? `<div class="list">${ids.map(id => { const x = listingFor(id);
+  return `<div class="item" style="grid-template-columns:56px minmax(0,1fr)"><button class="mpic" data-act="bf-open" data-id="${id}" style="width:56px">${bfCache[id] ? pic({ ...bfCache[id] }) : '<div class="pic"></div>'}</button><span><span class="nm">Brawl #${id}</span> ${tierChip(id)}<br>
+${x ? `<span style="font-size:12px;font-weight:800">Listed for ${priceText(x)}</span> <button class="chip" data-act="mkt-cancel" data-id="${id}">Cancel</button>` : ''}
+<form data-form="mkt-list" data-id="${id}" class="row" style="margin-top:6px"><input class="addr" name="amt" inputmode="numeric" placeholder="${x ? 'New price' : 'Price'}" aria-label="Price" style="min-width:0"><select name="cur" aria-label="Currency"><option value="PLS">PLS</option><option value="BRAWL">$BRAWL</option></select><button class="btn" type="submit" ${mktBusy ? 'disabled' : ''}>${x ? 'Update' : 'List'}</button></form></span></div>`; }).join('')}</div>`
+  : '<p class="card dark" style="margin:0">No Brawl Fighters found in this wallet. Mint one, or rescan your wallet from the menu at the top.</p>'}`;
+    }
+    const items = m.items.filter(x => mktCur === 'all' || x.cur === mktCur).sort((a, b) => a.cur === b.cur ? (a.price < b.price ? -1 : a.price > b.price ? 1 : 0) : a.cur === 'PLS' ? -1 : 1);
+    const floor = c => { const p = m.items.filter(x => x.cur === c).map(x => x.price); return p.length ? priceText({ price: p.reduce((a, b) => a < b ? a : b), cur: c }) : '–'; };
+    return head + `<section class="card"><div class="kv"><span>For sale now</span><b>${m.ok ? m.items.length : '…'}</b></div>
+<div class="kv"><span>Cheapest</span><b>${floor('PLS')} · ${floor('BRAWL')}</b></div>
+<div class="kv"><span>Sold so far</span><b>${fmt(m.sales)} · ${fmt(Math.round(escrow.weiToPls(m.volPls)))} PLS + ${fmt(Math.round(escrow.weiToPls(m.volBrawl)))} $BRAWL</b></div>
+${info ? `<div class="kv"><span>Minted</span><b>${info.minted} of ${pubCap()} public</b></div>` : ''}</section>
+<div class="seg" role="group" aria-label="Currency">${[['all', 'All'], ['PLS', 'PLS'], ['BRAWL', '$BRAWL']].map(([k, l]) => `<button class="${mktCur === k ? 'on' : ''}" data-act="mkt-cur" data-c="${k}">${l}</button>`).join('')}</div>
+${!m.ok ? '<section class="card dark"><b>Reading the market…</b></section>' : items.length ? `<div class="mgrid">${items.map(mktCard).join('')}</div>` : `<p class="card dark" style="margin:0">Nothing for sale${mktCur === 'all' ? '' : ' in ' + (mktCur === 'BRAWL' ? '$BRAWL' : 'PLS')} right now. ${S.wallet ? 'Own a Brawl Fighter? List it under Sell.' : ''}</p>`}
+${S.wallet ? '' : '<p class="muted" style="margin:0">Connect a wallet to buy.</p>'}
+<p class="muted" style="margin:0">Brawl Fighters are game items, not investments. Prices are set by sellers; check what a fighter holds before you buy.</p>`;
+  },
+
   bf() {
     const id = bfSel, f0 = bfCache[id];
     if (!f0) return '<p class="card" style="margin:0">Loading Brawl Fighter…</p>';
@@ -568,6 +597,7 @@ ${f.traits?.length ? `<section class="card"><h2 style="font-size:22px">Traits</h
     <p class="muted" style="margin:0">${esc(SKILL_TEXT[f.skill])}</p>
   </div>
 </section>
+${(() => { if (!mktOn()) return ''; mktLoad(); const x = listingFor(id); return x ? `<section class="card dark" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span><b>For sale</b><br><span class="big" style="font-size:24px">${priceText(x)}</span></span>${S.wallet && x.seller.toLowerCase() === S.wallet.toLowerCase() ? `<button class="btn alt" data-act="mkt-cancel" data-id="${id}">Cancel</button>` : `<button class="btn y" data-act="mkt-buy" data-id="${id}" ${S.wallet ? '' : 'disabled'}>Buy</button>`}</section>` : ''; })()}
 ${brawlCard(f)}
 <div class="row">${owned ? `<button class="btn" data-act="fighter" data-k="${esc(owned.key)}">Open in your roster</button>` : S.wallet ? `<button class="btn" data-act="go" data-v="brawlnft">Own a Brawl Fighter</button>` : `<button class="btn y" data-act="guest-with" data-id="${id}">Fight with #${id}</button><button class="btn alt" data-act="go" data-v="brawlnft">Own one</button>`}</div>
 <div class="row"><button class="btn alt" data-act="bf-open" data-id="${id > 1 ? id - 1 : 369}">‹ #${id > 1 ? id - 1 : 369}</button><button class="btn alt" data-act="bf-open" data-id="${id < 369 ? id + 1 : 1}">#${id < 369 ? id + 1 : 1} ›</button></div>
@@ -1079,7 +1109,7 @@ function holderBadge(wallet) {
   const N = CONFIG.brawlNft; if (!chain.isAddr(N.address) || !wallet) return '';
   const k = wallet.toLowerCase(), c = holdCache[k];
   if (!c || Date.now() - c.at > 600e3) { holdCache[k] = { n: c?.n || 0, at: Date.now() };
-    call_(N.address, '0x70a08231' + addrWord(k)).then(h => { holdCache[k] = { n: Number(BigInt(h || '0x0')), at: Date.now() }; if (!live && (view === 'leaders' || view === 'brawlnft')) render(); }).catch(() => {}); }
+    call_(N.address, '0x70a08231' + addrWord(k)).then(h => { holdCache[k] = { n: Number(BigInt(h || '0x0')), at: Date.now() }; if (!live && (view === 'leaders' || onMint())) render(); }).catch(() => {}); }
   const n = holdCache[k].n;
   return n ? `<span class="sbadge holder" title="Holds ${n} Brawl Fighter${n > 1 ? 's' : ''}">🥚 Brawl${n > 1 ? ' ×' + n : ''}</span>` : '';
 }
@@ -1139,7 +1169,7 @@ async function readStakes(ids) {
     let ch = false;
     fighters().forEach(f => { const id = FT.brawlId(f); if (id && stakeAll[id] != null) { const b = stakeTier(stakeAll[id]).bonus; if (f.stakeBonus !== b) { f.stakeBonus = b; ch = true; } } });
     if (ch) persist();
-    if (!live && ['practice', 'fighter', 'bf', 'brawlnft', 'home'].includes(view)) render();
+    if (!live && ['practice', 'fighter', 'bf', 'brawlnft', 'home', 'market'].includes(view)) render();
   } catch { /* try again next time */ } finally { stakeBusy = false; }
 }
 // Fighter Rewards owed to the fighters in `ids` (cached 30 s).
@@ -1152,7 +1182,7 @@ function rewardsInfo(ids) {
     Promise.all([call_(FX.rewards, FT.earnedManyData(ids)), call_(FX.rewards, FT.dailyData)]).then(([e, d]) => {
       const { out, total } = FT.decodeEarned(e, ids.length);
       rwState = { at: Date.now(), key, out, total, daily: BigInt(d || '0x0'), ok: true };
-      if (!live && ['fighter', 'brawlnft', 'bf'].includes(view)) render();
+      if (!live && ['fighter', 'brawlnft', 'bf', 'market'].includes(view)) render();
     }).catch(() => {});
   }
   return rwState.key === key && rwState.ok ? rwState : null;
@@ -1201,12 +1231,88 @@ function guestCard() {
   return `<section class="card dark house-card" style="border-color:var(--y)"><span><span class="tag">No wallet needed</span><br><b style="font-size:20px">${guestOn() ? 'Keep playing as a guest' : 'Play now as a guest'}</b><br><span class="muted">Pick Brawl Fighters, the game's own NFTs, and fight the Brawl House straight away. Free, no sign-up.</span></span><button class="btn y" data-act="guest">${guestOn() ? 'Fight' : 'Play now'}</button></section>`;
 }
 
+
+// ---------- Brawl Fighters marketplace (BrawlMarket) ----------
+// Fixed-price listings in PLS or $BRAWL; 5% of each sale goes to the treasury. The NFT stays in the
+// seller's wallet until it sells; a listing stops working by itself if the NFT moves.
+const MK = () => CONFIG.brawlNft.market;
+const onMint = () => view === 'brawlnft' || (view === 'market' && mktTab === 'mint');
+const mktOn = () => chain.isAddr(MK() || '');
+let mkt = { at: 0, items: [], sales: 0, volPls: 0n, volBrawl: 0n, ok: false }, mktTab = 'buy', mktCur = 'all', mktBusy = false;
+function decodeListings(hex) {
+  const h = String(hex).replace(/^0x/, ''), w = i => BigInt('0x' + (h.slice(i * 64, i * 64 + 64) || '0'));
+  const arr = k => { const off = Number(w(k)) / 32, n = Number(w(off)); return Array.from({ length: n }, (_, i) => w(off + 1 + i)); };
+  const ids = arr(0), sellers = arr(1), prices = arr(2), curs = arr(3);
+  return ids.map((id, i) => ({ id: Number(id), seller: '0x' + sellers[i].toString(16).padStart(40, '0'), price: prices[i], cur: Number(curs[i]) === 1 ? 'BRAWL' : 'PLS' }));
+}
+function mktLoad(force) {
+  if (!mktOn() || (!force && Date.now() - mkt.at < 15e3)) return mkt;
+  mkt.at = Date.now();
+  Promise.all([call_(MK(), '0xd3a17f29'), call_(MK(), '0xaace52fe'), call_(MK(), '0xb36ab4d9'), call_(MK(), '0xe3e408ac')]).then(([l, n, vp, vb]) => {
+    mkt = { at: Date.now(), items: decodeListings(l), sales: Number(BigInt(n || '0x0')), volPls: BigInt(vp || '0x0'), volBrawl: BigInt(vb || '0x0'), ok: true };
+    readStakes(mkt.items.map(x => x.id));
+    if (!live && ['market', 'bf'].includes(view)) render();
+  }).catch(() => { mkt.at = Date.now() - 12e3; });
+  return mkt;
+}
+const listingFor = id => mkt.items.find(x => x.id === Number(id)) || null;
+const priceText = x => `${fmt(Math.round(escrow.weiToPls(x.price) * 100) / 100)} ${x.cur === 'BRAWL' ? '$BRAWL' : 'PLS'}`;
+// Brawl Fighter ids in the connected wallet: registered fighters plus any found in the last wallet scan.
+function myBrawlIds() {
+  const N = CONFIG.brawlNft.address.toLowerCase();
+  return [...new Set([...myBrawl().map(f => Number(f.tokenId)), ...(S.found || []).filter(n => String(n.contract).toLowerCase() === N).map(n => Number(n.tokenId))])].sort((a, b) => a - b);
+}
+async function mktBuy(id) {
+  const x = listingFor(id); if (!x) return toast('That listing is gone. Refreshing…'), mktLoad(true);
+  if (!S.wallet) return toast('Connect a wallet to buy.');
+  if (x.seller.toLowerCase() === S.wallet.toLowerCase()) return toast('That\'s your own listing.');
+  if (mktBusy) return; mktBusy = true;
+  try {
+    const data = '0x8ce13f89' + word(id) + word(x.price) + word(x.cur === 'BRAWL' ? 1 : 0);
+    if (x.cur === 'BRAWL') {
+      const T = CONFIG.brawlNft.token, al = BigInt(await call_(T, '0xdd62ed3e' + addrWord(S.wallet) + addrWord(MK())) || '0x0');
+      if (al < x.price) await sendTx('0x095ea7b3' + addrWord(MK()) + word(x.price), 0n, `allowing the market to take ${priceText(x)}`, T);
+      await sendTx(data, 0n, `buying Brawl #${id} for ${priceText(x)}`, MK());
+    } else await sendTx(data, x.price, `buying Brawl #${id} for ${priceText(x)}`, MK());
+    toast(`Brawl #${id} is yours! It joins your roster after the next wallet scan.`, 7000);
+    mktLoad(true);
+  } catch (e) { toast(e.message || 'Cancelled.'); }
+  mktBusy = false; render();
+}
+async function mktList(id, amount, cur) {
+  if (!S.wallet) return toast('Connect the wallet that holds the fighter.');
+  if (!(amount >= 1)) return toast('Enter a price of at least 1.');
+  if (mktBusy) return; mktBusy = true;
+  try {
+    const N = CONFIG.brawlNft.address;
+    const ok = BigInt(await call_(N, '0xe985e9c5' + addrWord(S.wallet) + addrWord(MK())) || '0x0') === 1n;
+    if (!ok) await sendTx('0xa22cb465' + addrWord(MK()) + word(1), 0n, 'allowing the Brawl market to sell your Brawl Fighters when someone buys (your NFTs stay in your wallet)', N);
+    await sendTx('0x26b3a954' + word(id) + word(escrow.plsToWei(amount)) + word(cur === 'BRAWL' ? 1 : 0), 0n, `listing Brawl #${id} for ${fmt(amount)} ${cur === 'BRAWL' ? '$BRAWL' : 'PLS'}`, MK());
+    toast(`Brawl #${id} is listed. You get 95% when it sells.`, 6000); mktLoad(true);
+  } catch (e) { toast(e.message || 'Cancelled.'); }
+  mktBusy = false; render();
+}
+async function mktCancel(id) {
+  if (mktBusy) return; mktBusy = true;
+  try { await sendTx('0x40e58ee5' + word(id), 0n, `taking Brawl #${id} off the market`, MK()); toast('Listing cancelled.'); mktLoad(true); }
+  catch (e) { toast(e.message || 'Cancelled.'); }
+  mktBusy = false; render();
+}
+function mktCard(x) {
+  const f = bfCache[x.id]; if (!f && bfCache[x.id] !== null) { bfCache[x.id] = null; houseFighter(x.id, 1).then(h => { bfCache[x.id] = h; if (view === 'market' && !live) render(); }); }
+  const g = f ? { ...f, stakeBonus: stakeTier(stakeAll[x.id] || 0).bonus } : null, mine = S.wallet && x.seller.toLowerCase() === S.wallet.toLowerCase();
+  return `<div class="mcard"><button class="mpic" data-act="bf-open" data-id="${x.id}" aria-label="Brawl Fighter #${x.id}">${g ? pic(g) : '<div class="pic"></div>'}</button>
+<div class="mbody"><b>Brawl #${x.id}</b> ${tierChip(x.id)}<br><span class="muted" style="font-size:12px">${g ? `${g.cls} · power ${finalStats(g).power}` : '…'}${stakeAll[x.id] != null ? ` · ${FT.fmtK(stakeAll[x.id])} $BRAWL inside` : ''}</span>
+<div class="mprice">${priceText(x)}</div>
+${mine ? `<button class="btn alt" data-act="mkt-cancel" data-id="${x.id}" ${mktBusy ? 'disabled' : ''}>Yours · cancel</button>` : `<button class="btn y" data-act="mkt-buy" data-id="${x.id}" ${mktBusy || !S.wallet ? 'disabled' : ''}>Buy</button>`}</div></div>`;
+}
+
 // ---------- Brawl Fighters (house NFTs) ----------
 const pubCap = () => Math.min(CONFIG.brawlNft.supply, CONFIG.brawlNft.publicCap || CONFIG.brawlNft.supply);
 const nftStage = minted => { const N = CONFIG.brawlNft, i = Math.min(2, Math.floor(minted / N.stageSize)); return { n: i + 1, price: N.prices[i], left: Math.max(0, Math.min((i + 1) * N.stageSize, pubCap()) - minted) }; };
 let houseSet = null, nftData = null, nftAt = 0; const nftStakes = {};
 function houseSample() {
-  if (!houseSet) { houseSet = []; Promise.all([7, 42, 69, 101, 222, 369].map(id => houseFighter(id, 1))).then(fs => { houseSet = fs.map(withStats); if (view === 'brawlnft' && !live) render(); }); }
+  if (!houseSet) { houseSet = []; Promise.all([7, 42, 69, 101, 222, 369].map(id => houseFighter(id, 1))).then(fs => { houseSet = fs.map(withStats); if (onMint() && !live) render(); }); }
   return houseSet;
 }
 const word = n => BigInt(n).toString(16).padStart(64, '0');
@@ -1218,7 +1324,7 @@ function nftInfo() {
     nftData = { minted: Number(big(mi)), saleOpen: big(op) === 1n, streamed: Math.floor(escrow.weiToPls(big(st))), raised: Math.floor(escrow.weiToPls(big(rs))) };
     if (chain.isAddr(N.stakePool)) for (const f of fighters().filter(f => String(f.contract).toLowerCase() === N.address.toLowerCase()))
       stakeAll[f.tokenId] = nftStakes[f.tokenId] = Math.floor(escrow.weiToPls(big(await call(N.stakePool, '0x24a66539' + word(f.tokenId)))));
-    if (view === 'brawlnft' && !live) render();
+    if (onMint() && !live) render();
   })().catch(() => {}); }
   return nftData;
 }
@@ -1905,7 +2011,7 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
   const a = b.dataset.act;
   if (a !== 'wallet-menu' && walletMenu) { walletMenu = false; if (a !== 'wallet-copy' && a !== 'wallet-off' && a !== 'scan') render(); }
-  if (a === 'go') { if (live) return; view = b.dataset.v; render(); window.scrollTo(0, 0); }
+  if (a === 'go') { if (live) return; view = b.dataset.v; if (view === 'brawlnft') { view = 'market'; mktTab = 'mint'; } render(); window.scrollTo(0, 0); }
   else if (a === 'hero-toggle') {
     const k = b.dataset.k, f = S.fighters[k], on = inHero(f);
     S.heroHide = (S.heroHide || []).filter(x => x !== k); S.heroShow = (S.heroShow || []).filter(x => x !== k);
@@ -1928,6 +2034,10 @@ document.addEventListener('click', async e => {
   else if (a === 'guest-shuffle') guestLoad(FT.pickIds(FX.guestRoster, (vsPick || []).map(k => S.fighters[k]?.tokenId).filter(Boolean)));
   else if (a === 'guest-with') { const id = Number(b.dataset.id); if (S.wallet) return toast('Guest fighters are for players without a wallet. Mint a Brawl Fighter to fight with one.'); await guestLoad(FT.pickIds(FX.guestRoster, [id, ...(S.guestIds || [])])); vsPick = [`bot:brawl:${id}`]; render(); }
   else if (a === 'bf-open') openBf(b.dataset.id);
+  else if (a === 'mkt-tab') { mktTab = b.dataset.t; render(); }
+  else if (a === 'mkt-cur') { mktCur = b.dataset.c; render(); }
+  else if (a === 'mkt-buy') mktBuy(Number(b.dataset.id));
+  else if (a === 'mkt-cancel') mktCancel(Number(b.dataset.id));
   else if (a === 'bf-claim') claimRewards(String(b.dataset.ids).split(',').map(Number).filter(Boolean));
   else if (a === 'house') quickFight('house');
   else if (a === 'nft-mint') mintBrawl(Number(b.dataset.n) || 1);
@@ -2001,6 +2111,8 @@ document.addEventListener('submit', e => {
   if (la) { e.preventDefault(); return doLpAdd(Number(String(la.pls.value).replace(/[, ]/g, '')), la.days.value); }
   const ld = e.target.closest('[data-form=lp-deposit]');
   if (ld) { e.preventDefault(); return doLpDeposit(ld.days.value); }
+  const ml = e.target.closest('[data-form=mkt-list]');
+  if (ml) { e.preventDefault(); return mktList(Number(ml.dataset.id), Number(String(ml.amt.value).replace(/[, ]/g, '')), ml.cur.value); }
   const bfF = e.target.closest('[data-form=bf-find]');
   if (bfF) { e.preventDefault(); const n = Number(String(bfF.n.value).replace(/[^0-9]/g, '')); if (!(n >= 1 && n <= 369)) return toast('Brawl Fighters are numbered 1 to 369.'); return openBf(n); }
   const ga = e.target.closest('[data-form=guest-add]');

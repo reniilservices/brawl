@@ -1,7 +1,7 @@
 // Compiles the $BRAWL launch contracts into Launch.json (abi + bytecode for each).
 import solc from 'solc';
 import fs from 'fs';
-const files = ['BrawlToken.sol', 'TokenLock.sol', 'BrawlStakePool.sol', 'BrawlNFT.sol', 'BrawlStaking.sol', 'BrawlLPRewards.sol', 'BrawlFighterRewards.sol'];
+const files = ['BrawlToken.sol', 'TokenLock.sol', 'BrawlStakePool.sol', 'BrawlNFT.sol', 'BrawlStaking.sol', 'BrawlLPRewards.sol', 'BrawlFighterRewards.sol', 'BrawlMarket.sol'];
 const sources = Object.fromEntries(files.map(f => [f, { content: fs.readFileSync('../' + f, 'utf8') }]));
 const input = { language: 'Solidity', sources, settings: { optimizer: { enabled: true, runs: 200 }, evmVersion: 'paris', outputSelection: { '*': { '*': ['abi', 'evm.bytecode.object'] } } } };
 const out = JSON.parse(solc.compile(JSON.stringify(input)));

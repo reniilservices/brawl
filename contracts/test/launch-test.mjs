@@ -418,5 +418,63 @@ const f = x => Number(ethers.formatEther(x)).toLocaleString('en-US');
   ok(await FR.earned(77) > 0n, 'an unminted fighter still earns its share');
   await reverts(FR.connect(bob).claim.staticCall([77]), 'NoToken', 'nobody can claim an unminted fighter; its share waits for its first owner');
 }
+
+// ---- Marketplace: fixed-price listings in PLS or $BRAWL, 5% to the treasury, NFT stays with the seller until sold ----
+{
+  const MK = await dep(A.BrawlMarket, await nft.getAddress(), T, treasury.address), MA = await MK.getAddress(), G3 = { gasLimit: 1_500_000 };
+  const own = async id => nft.ownerOf(id);
+  const all = [...Array(369).keys()].map(i => i + 1), owners = await Promise.all(all.map(own));
+  const sellerOf = s => all.find((_, i) => owners[i] === s.address);
+  const cid = sellerOf(carol), aid = sellerOf(alice);
+  await reverts(MK.connect(carol).list.staticCall(cid, E(1000), 0), 'NotApproved', 'listing needs the market approved first');
+  await (await nft.connect(carol).setApprovalForAll(MA, true)).wait();
+  await reverts(MK.connect(bob).list.staticCall(cid, E(1000), 0), 'NotOwner', "you can't list a fighter you don't own");
+  await reverts(MK.connect(carol).list.staticCall(cid, 0, 0), 'BadPrice', 'price must be above zero');
+  await reverts(MK.connect(carol).list.staticCall(cid, E(1), 2), 'BadCurrency', 'only PLS (0) or $BRAWL (1)');
+  await (await MK.connect(carol).list(cid, E(1000), 0)).wait();
+  let [sl, pr, cu, ok_] = await MK.listingOf(cid);
+  ok(sl === carol.address && pr === E(1000) && cu === 0n && ok_, 'carol lists a fighter for 1,000 PLS');
+  ok(await nft.ownerOf(cid) === carol.address, 'the NFT stays in the seller\'s wallet while listed');
+  await reverts(MK.connect(bob).buy.staticCall(cid, E(900), 0, { value: E(900) }), 'WrongPrice', 'buying at another price is refused');
+  await reverts(MK.connect(bob).buy.staticCall(cid, E(1000), 0, { value: E(999) }), 'WrongPrice', 'sending the wrong amount of PLS is refused');
+  await reverts(MK.connect(carol).buy.staticCall(cid, E(1000), 0, { value: E(1000) }), 'OwnPurchase', "a seller can't buy their own listing");
+  const c0 = await provider.getBalance(carol.address), t0b = await provider.getBalance(treasury.address);
+  await (await MK.connect(bob).buy(cid, E(1000), 0, { value: E(1000), ...G3 })).wait();
+  ok(await nft.ownerOf(cid) === bob.address, 'bob bought it: the NFT moved to bob');
+  ok(await provider.getBalance(carol.address) - c0 === E(950) && await provider.getBalance(treasury.address) - t0b === E(50), 'PLS sale: seller gets 95%, treasury 5%');
+  [sl] = await MK.listingOf(cid); ok(sl === '0x0000000000000000000000000000000000000000', 'the listing is gone after the sale');
+  await reverts(MK.connect(alice).buy.staticCall(cid, E(1000), 0, { value: E(1000) }), 'NotListed', "a sold fighter can't be bought twice");
+  // $BRAWL listing
+  await (await nft.connect(alice).approve(MA, aid)).wait();
+  await (await MK.connect(alice).list(aid, E(5000), 1)).wait();
+  await (await token.connect(treasury).transfer(bob.address, E(10000))).wait();
+  await reverts(MK.connect(bob).buy.staticCall(aid, E(5000), 1), null, 'a $BRAWL buy needs the market approved for the price');
+  await (await token.connect(bob).approve(MA, E(5000))).wait();
+  const a0 = await token.balanceOf(alice.address), tr0 = await token.balanceOf(treasury.address);
+  await (await MK.connect(bob).buy(aid, E(5000), 1, G3)).wait();
+  ok(await nft.ownerOf(aid) === bob.address, 'bob bought a fighter with $BRAWL');
+  ok(await token.balanceOf(alice.address) - a0 === E(4750) * 99n / 100n && await token.balanceOf(treasury.address) - tr0 === E(250) * 99n / 100n, '$BRAWL sale: seller 95% and treasury 5%, each less the 1% burn');
+  // stale listings: moved NFT or removed approval
+  const c2 = all.filter((_, i) => owners[i] === carol.address)[1], c3 = all.filter((_, i) => owners[i] === carol.address)[2];
+  await (await MK.connect(carol).list(c2, E(10), 0)).wait();
+  await (await MK.connect(carol).list(c3, E(20), 1)).wait();
+  let act = await MK.activeListings();
+  ok(act[0].map(Number).join() === [c2, c3].join() && act[2][1] === E(20) && act[3][1] === 1n, 'activeListings returns every live listing in one call');
+  await (await nft.connect(carol).transferFrom(carol.address, alice.address, c2)).wait();
+  [, , , ok_] = await MK.listingOf(c2); ok(!ok_, 'a listing stops working when the NFT moves to another wallet');
+  await reverts(MK.connect(bob).buy.staticCall(c2, E(10), 0, { value: E(10) }), 'Stale', 'a stale listing cannot be bought');
+  await (await MK.connect(bob).cancel(c2)).wait();
+  ok((await MK.listingOf(c2))[0] === '0x0000000000000000000000000000000000000000', 'anyone can clear a listing that no longer works');
+  await reverts(MK.connect(bob).cancel.staticCall(c3), 'NotOwner', "nobody else can cancel a working listing");
+  await (await MK.connect(carol).list(c3, E(30), 0)).wait();
+  ok((await MK.listingOf(c3))[1] === E(30), 'the seller can change the price by listing again');
+  await (await nft.connect(carol).setApprovalForAll(MA, false)).wait();
+  ok((await MK.activeListings())[0].length === 0, 'removing the approval takes the listings down');
+  await (await nft.connect(carol).setApprovalForAll(MA, true)).wait();
+  await (await MK.connect(carol).cancel(c3)).wait();
+  ok((await MK.listingOf(c3))[0] === '0x0000000000000000000000000000000000000000', 'the seller cancels');
+  ok(await MK.sales() === 2n && await MK.volumePls() === E(1000) && await MK.volumeBrawl() === E(5000), 'sales and volume counted');
+  ok(await provider.getBalance(MA) === 0n && await token.balanceOf(MA) === 0n, 'the market never holds PLS or $BRAWL');
+}
 console.log(`launch tests: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
