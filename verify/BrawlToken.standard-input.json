@@ -1,0 +1,25 @@
+{
+ "language": "Solidity",
+ "sources": {
+  "BrawlToken.sol": {
+   "content": "// SPDX-License-Identifier: MIT\npragma solidity 0.8.24;\n\n/// @title $BRAWL, the Brawl game token on PulseChain\n/// @notice Fixed supply, created once at deployment and split between the launch pool,\n/// the Brawl NFT stake pool, the treasury and the team lock. No owner, no admin, no\n/// minting after deployment, no blacklist, no way to pause.\n/// Every transfer burns 1% of the amount sent: the receiver gets 99% and the total\n/// supply shrinks. That includes PulseX buys and sells, wallet-to-wallet sends and payouts.\n/// Selling on PulseX needs the router's \"SupportingFeeOnTransferTokens\" functions.\ncontract BrawlToken {\n    string public constant name = \"Brawl\";\n    string public constant symbol = \"BRAWL\";\n    uint8 public constant decimals = 18;\n    uint256 public constant BURN_BPS = 100; // 1%\n\n    uint256 public totalSupply;\n    uint256 public totalBurned;\n    mapping(address => uint256) public balanceOf;\n    mapping(address => mapping(address => uint256)) public allowance;\n\n    event Transfer(address indexed from, address indexed to, uint256 value);\n    event Approval(address indexed owner, address indexed spender, uint256 value);\n\n    error BadSplit();\n    error ZeroAddress();\n    error Balance();\n    error Allowance();\n\n    /// @param to who receives the starting supply, @param amounts how much each gets (no burn on creation)\n    constructor(address[] memory to, uint256[] memory amounts) {\n        if (to.length != amounts.length || to.length == 0) revert BadSplit();\n        for (uint256 i; i < to.length; i++) {\n            if (to[i] == address(0)) revert ZeroAddress();\n            balanceOf[to[i]] += amounts[i];\n            totalSupply += amounts[i];\n            emit Transfer(address(0), to[i], amounts[i]);\n        }\n    }\n\n    function transfer(address to, uint256 amount) external returns (bool) {\n        _move(msg.sender, to, amount);\n        return true;\n    }\n\n    function approve(address spender, uint256 amount) external returns (bool) {\n        allowance[msg.sender][spender] = amount;\n        emit Approval(msg.sender, spender, amount);\n        return true;\n    }\n\n    function transferFrom(address from, address to, uint256 amount) external returns (bool) {\n        uint256 a = allowance[from][msg.sender];\n        if (a != type(uint256).max) {\n            if (a < amount) revert Allowance();\n            unchecked { allowance[from][msg.sender] = a - amount; }\n        }\n        _move(from, to, amount);\n        return true;\n    }\n\n    /// @notice Burn your own tokens.\n    function burn(uint256 amount) external {\n        uint256 b = balanceOf[msg.sender];\n        if (b < amount) revert Balance();\n        unchecked { balanceOf[msg.sender] = b - amount; totalSupply -= amount; totalBurned += amount; }\n        emit Transfer(msg.sender, address(0), amount);\n    }\n\n    function _move(address from, address to, uint256 amount) private {\n        if (to == address(0)) revert ZeroAddress();\n        uint256 b = balanceOf[from];\n        if (b < amount) revert Balance();\n        uint256 burned = amount * BURN_BPS / 10_000;\n        unchecked {\n            balanceOf[from] = b - amount;\n            balanceOf[to] += amount - burned;\n            totalSupply -= burned;\n            totalBurned += burned;\n        }\n        emit Transfer(from, to, amount - burned);\n        if (burned != 0) emit Transfer(from, address(0), burned);\n    }\n}\n"
+  }
+ },
+ "settings": {
+  "optimizer": {
+   "enabled": true,
+   "runs": 200
+  },
+  "evmVersion": "paris",
+  "outputSelection": {
+   "*": {
+    "*": [
+     "abi",
+     "evm.bytecode",
+     "evm.deployedBytecode",
+     "metadata"
+    ]
+   }
+  }
+ }
+}

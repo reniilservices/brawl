@@ -1,0 +1,47 @@
+[
+ {
+  "name": "BrawlToken",
+  "addr": "0x19468c535270920C87fbCc4A9D3C5fD4bF8191E7",
+  "ok": true
+ },
+ {
+  "name": "TokenLock",
+  "addr": "0x5C47D6DCF7df015102eE673fDd2ecE2316c897Ed",
+  "ok": true
+ },
+ {
+  "name": "BrawlStakePool",
+  "addr": "0x2a854c968395Bafa43A0F77441FA39098911323C",
+  "ok": true
+ },
+ {
+  "name": "BrawlNFT",
+  "addr": "0xdD873D3D206c021240c0B0b6544cF56a9A4E5b35",
+  "ok": true
+ },
+ {
+  "name": "BrawlStaking",
+  "addr": "0x2d1ea5A262e9351552E857505A4aEa3FA8bFF8a4",
+  "ok": true
+ },
+ {
+  "name": "BrawlLPRewards",
+  "addr": "0x3b6254770C8d5C15834cFaaC1c222dFD59A81AA8",
+  "ok": true
+ },
+ {
+  "name": "BrawlEscrow",
+  "addr": "0x1E9919793373c2bAcEbB6c8F975738f89e2591db",
+  "ok": true
+ },
+ {
+  "name": "BrawlMarket",
+  "addr": "0x515A40e1A7B9036D61387E78016a0976A800e395",
+  "ok": true
+ },
+ {
+  "name": "BrawlFighterRewards",
+  "addr": "0x5a4A3385DBE57c3ff2F0429588FAfeefB730f1a1",
+  "ok": true
+ }
+]

@@ -1,0 +1,25 @@
+{
+ "language": "Solidity",
+ "sources": {
+  "TokenLock.sol": {
+   "content": "// SPDX-License-Identifier: MIT\npragma solidity 0.8.24;\n\ninterface IERC20Lock {\n    function balanceOf(address) external view returns (uint256);\n    function transfer(address, uint256) external returns (bool);\n}\n\n/// @title Team allocation lock\n/// @notice Holds the team's $BRAWL until `releaseTime`. After that anyone can call\n/// release(), which sends everything to the beneficiary (the token's 1% burn applies).\n/// Nobody can take the tokens out earlier, and the dates can't be changed.\n/// The lock is deployed before the token (the token mints the team share straight into it), so the\n/// deployer tells it the token's address once afterwards with setToken; it can never change again.\ncontract TokenLock {\n    address public token;\n    address public immutable deployer;\n    address public immutable beneficiary;\n    uint256 public immutable releaseTime;\n\n    error TooEarly();\n    error Empty();\n    error TokenSet();\n    error NotDeployer();\n\n    constructor(address beneficiary_, uint256 releaseTime_) {\n        require(beneficiary_ != address(0), \"zero address\");\n        require(releaseTime_ > block.timestamp, \"release in the past\");\n        deployer = msg.sender;\n        beneficiary = beneficiary_;\n        releaseTime = releaseTime_;\n    }\n\n    /// @notice Set once by the deployer, right after the token is created.\n    function setToken(address token_) external {\n        if (msg.sender != deployer) revert NotDeployer();\n        if (token != address(0)) revert TokenSet();\n        require(token_ != address(0), \"zero address\");\n        token = token_;\n    }\n\n    function release() external {\n        if (block.timestamp < releaseTime) revert TooEarly();\n        if (token == address(0)) revert Empty();\n        uint256 amount = IERC20Lock(token).balanceOf(address(this));\n        if (amount == 0) revert Empty();\n        require(IERC20Lock(token).transfer(beneficiary, amount), \"transfer failed\");\n    }\n}\n"
+  }
+ },
+ "settings": {
+  "optimizer": {
+   "enabled": true,
+   "runs": 200
+  },
+  "evmVersion": "paris",
+  "outputSelection": {
+   "*": {
+    "*": [
+     "abi",
+     "evm.bytecode",
+     "evm.deployedBytecode",
+     "metadata"
+    ]
+   }
+  }
+ }
+}
