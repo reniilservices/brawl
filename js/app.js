@@ -444,9 +444,13 @@ ${!S.wallet ? '<p class="card dark" style="margin:0;font-weight:800">Connect you
   : !m ? '<section class="card dark"><b>Reading your wallet…</b></section>'
   : `<section class="card" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:20px">Add liquidity and lock it</h2>
 <div class="kv"><span>Your wallet</span><b>${fmt(Math.floor(Number(m.pls) / 1e18))} PLS · ${fmt(Math.floor(Number(m.tok) / 1e18))} BRAWL</b></div>
-<form data-form="lp-add" class="stake-form"><input name="pls" inputmode="decimal" placeholder="PLS to add" aria-label="PLS to add" required>
+<div class="seg" role="group" aria-label="Add with">${[['both', 'PLS + BRAWL'], ['pls', 'PLS only'], ['brawl', 'BRAWL only']].map(([k, l]) => `<button class="${lpMode === k ? 'on' : ''}" data-act="lp-mode" data-k="${k}">${l}</button>`).join('')}</div>
+${lpMode === 'both' ? `<form data-form="lp-add" class="stake-form"><input name="pls" inputmode="decimal" placeholder="PLS to add" aria-label="PLS to add" required>
 ${lockSel('days')}<button class="btn y">Add and lock</button></form>
-<p class="muted" style="margin:0" id="lpNeed">Enter an amount of PLS: the matching $BRAWL is worked out from the pool's price (${i.price ? fmt(Math.ceil(1 / i.price)) : '–'} BRAWL per PLS). Anything not used comes back.</p>
+<p class="muted" style="margin:0" id="lpNeed">Enter an amount of PLS: the matching $BRAWL is worked out from the pool's price (${i.price ? fmt(Math.ceil(1 / i.price)) : '–'} BRAWL per PLS). Anything not used comes back.</p>`
+  : `<form data-form="lp-zap" class="stake-form" data-cur="${lpMode}"><input name="amt" inputmode="decimal" placeholder="${lpMode === 'pls' ? 'PLS' : 'BRAWL'} to add" aria-label="Amount to add" required>
+${lockSel('days')}<button class="btn y">Add and lock</button></form>
+<p class="muted" style="margin:0" id="lpZapNote">Only have ${lpMode === 'pls' ? 'PLS' : '$BRAWL'}? About half is swapped on PulseX for ${lpMode === 'pls' ? '$BRAWL' : 'PLS'}, then both halves go into the pool and are locked. Two confirmations in your wallet${lpMode === 'brawl' ? ', plus one-time allows' : ''}. The swap pays PulseX's 0.29% fee and the 1% $BRAWL burn${lpMode === 'brawl' ? ' (the burn applies twice, as the $BRAWL moves twice)' : ''}; anything the pool doesn't use comes back.</p>`}
 ${m.wallet > 0n ? `<form data-form="lp-deposit" class="stake-form"><span style="align-self:center;font-weight:800">Lock the LP in your wallet (${worth(m.wallet)})</span>${lockSel('days')}<button class="btn">Lock it</button></form>` : ''}</section>
 <section class="sec"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2>Your positions</h2>${m.positions.filter(q => q.earned > 0n || q.bonus > 0n).length > 1 ? '<button class="chip" data-act="lp-claim-all">Claim all</button>' : ''}</div>
 ${m.positions.length ? `<div style="display:flex;flex-direction:column;gap:10px">${m.positions.map(posCard).join('')}</div>` : '<p class="card dark" style="margin:0">No positions yet. Add liquidity above to start earning.</p>'}</section>`}
@@ -1081,7 +1085,7 @@ function stakeMe() {
   return stakeMine;
 }
 // Pool + liquidity locker state (read every 20 s while the page is open).
-let poolsState = null, poolsAt = 0;
+let poolsState = null, poolsAt = 0, lpMode = 'both';
 const w64 = x => BigInt(x).toString(16).padStart(64, '0');
 function poolsInfo() {
   const P = CONFIG.pools, T = CONFIG.brawlNft.token, K = CONFIG.staking; if (!chain.isAddr(P.pair) || !chain.isAddr(P.farm)) return null;
@@ -1126,6 +1130,56 @@ async function doLpAdd(plsAmt, d) {
     await sendTx('0xaebf3e41' + w64(send) + w64(minTok) + w64(minPls) + w64(lpDays(d)), plsWei, `adding ${fmt(plsAmt)} PLS + ${fmt(Math.ceil(Number(need) / 1e18))} BRAWL, locked ${lpDays(d)} days`, P.farm);
     toast(`Added and locked for ${lpDays(d)} days. You're earning from now on.`, 6000); poolsAt = 0; render();
   } catch (e) { toast(e.message || 'Cancelled.'); }
+}
+// Single-token add ("zap"): swap about half on PulseX, then add both halves with addLiquidity and lock.
+// PulseX v2 swap fee 0.29%; $BRAWL burns 1% on every transfer (hence the FeeOnTransfer router calls).
+function zapQuote(cur, amt, i) {
+  const rT = Number(i.rTok) / 1e18, rP = Number(i.rPls) / 1e18, swap = amt / 2, keep = amt - swap;
+  const out = cur === 'pls' ? swap * 0.9971 * rT / (rP + swap * 0.9971) * 0.99 : (swap * 0.99) * 0.9971 * rP / (rT + swap * 0.99 * 0.9971);
+  return { swap, keep, out };
+}
+async function doLpZap(cur, amt, d) {
+  const P = CONFIG.pools, T = CONFIG.brawlNft.token, R = CONFIG.brawlNft.router, WP = CONFIG.wpls, i = poolsInfo(), m = i?.me;
+  if (!m || !i.rTok) return toast('Reading the pool, try again in a moment.');
+  if (!(amt > 0)) return toast('Enter an amount.');
+  const me = addrWord(S.wallet), days = lpDays(d), big = x => BigInt(x && x !== '0x' ? x : '0x0');
+  const blk = await readRpc('eth_getBlockByNumber', ['latest', false]).catch(() => null), now = blk?.timestamp ? Number(BigInt(blk.timestamp)) : Math.floor(Date.now() / 1000);
+  const dl = w64(Math.max(now, Math.floor(Date.now() / 1000)) + 1200);   // chain time: a phone's clock can be off
+  const path = (a, b) => w64(2) + addrWord(a) + addrWord(b);
+  const reserves = async () => { const h = String(await call_(P.pair, '0x0902f1ac')).replace(/^0x/, ''), r0 = BigInt('0x' + h.slice(0, 64)), r1 = BigInt('0x' + h.slice(64, 128)); return String(T).toLowerCase() < String(WP).toLowerCase() ? [r0, r1] : [r1, r0]; };
+  try {
+    if (cur === 'pls') {
+      const inWei = escrow.plsToWei(amt); if (inWei + escrow.plsToWei(100) > m.pls) return toast(`You have ${fmt(Math.floor(Number(m.pls) / 1e18))} PLS (keep a little for gas).`);
+      const swap = inWei / 2n, keep = inWei - swap, [rT, rP] = await reserves();
+      const out = swap * 9971n * rT / (rP * 10000n + swap * 9971n) * 99n / 100n, minOut = out * 96n / 100n;
+      const b0 = big(await call_(T, '0x70a08231' + me));
+      await sendTx('0xb6f9de95' + w64(minOut) + w64(128) + me + dl + path(WP, T), swap, `swapping ${fmt(Math.round(Number(swap) / 1e18))} PLS for $BRAWL (step 1 of 2)`, R);
+      const got = big(await call_(T, '0x70a08231' + me)) - b0; if (got <= 0n) throw new Error('The swap brought no $BRAWL back. Nothing was added.');
+      const al = big(await call_(T, '0xdd62ed3e' + me + addrWord(P.farm)));
+      if (al < got) await sendTx('0x095ea7b3' + addrWord(P.farm) + w64(got), 0n, 'allowing the pool to take your BRAWL', T);
+      const [r2T, r2P] = await reserves(), inFarm = got * 99n / 100n, tokFit = keep * r2T / r2P;
+      const minTok = (inFarm < tokFit ? inFarm : tokFit) * 95n / 100n, plsFit = inFarm * r2P / r2T, minPls = (keep < plsFit ? keep : plsFit) * 95n / 100n;
+      await sendTx('0xaebf3e41' + w64(got) + w64(minTok) + w64(minPls) + w64(days), keep, `adding to the pool, locked ${days} days (step 2 of 2)`, P.farm);
+    } else {
+      const inWei = escrow.plsToWei(amt); if (inWei > m.tok) return toast(`You have ${fmt(Math.floor(Number(m.tok) / 1e18))} BRAWL.`);
+      if (m.pls < escrow.plsToWei(100)) return toast('Keep a little PLS in your wallet for gas.');
+      const swap = inWei / 2n, keep = inWei - swap, [rT, rP] = await reserves(), inPair = swap * 99n / 100n;
+      const out = inPair * 9971n * rP / (rT * 10000n + inPair * 9971n), minOut = out * 96n / 100n;
+      const alR = big(await call_(T, '0xdd62ed3e' + me + addrWord(R)));
+      if (alR < swap) await sendTx('0x095ea7b3' + addrWord(R) + w64(swap), 0n, 'allowing PulseX to swap your BRAWL', T);
+      const p0 = big(await readRpc('eth_getBalance', [S.wallet, 'latest']));
+      await sendTx('0x791ac947' + w64(swap) + w64(minOut) + w64(160) + me + dl + path(T, WP), 0n, `swapping ${fmt(Math.round(Number(swap) / 1e18))} BRAWL for PLS (step 1 of 2)`, R);
+      let got = big(await readRpc('eth_getBalance', [S.wallet, 'latest'])) - p0;     // PLS back, less the swap's gas
+      if (got > out) got = out;
+      if (got <= 0n) throw new Error('The swap brought back less PLS than its gas cost. Nothing was added.');
+      const al = big(await call_(T, '0xdd62ed3e' + me + addrWord(P.farm)));
+      if (al < keep) await sendTx('0x095ea7b3' + addrWord(P.farm) + w64(keep), 0n, 'allowing the pool to take your BRAWL', T);
+      const [r2T, r2P] = await reserves(), inFarm = keep * 99n / 100n, tokFit = got * r2T / r2P;
+      const minTok = (inFarm < tokFit ? inFarm : tokFit) * 95n / 100n, plsFit = inFarm * r2P / r2T, minPls = (got < plsFit ? got : plsFit) * 95n / 100n;
+      await sendTx('0xaebf3e41' + w64(keep) + w64(minTok) + w64(minPls) + w64(days), got, `adding to the pool, locked ${days} days (step 2 of 2)`, P.farm);
+    }
+    toast(`Added and locked for ${days} days. You're earning from now on.`, 6000); poolsAt = 0; render();
+  } catch (e) { toast(e.message || 'Cancelled.', 6000); poolsAt = 0; render(); }
 }
 async function doLpDeposit(d) {
   const P = CONFIG.pools, m = poolsInfo()?.me; if (!m || m.wallet === 0n) return toast('No LP tokens in this wallet.');
@@ -2117,6 +2171,7 @@ document.addEventListener('click', async e => {
   else if (a === 'claim') { claimNow(); }
   else if (a === 'board-period') { board.period = b.dataset.k; render(); }
   else if (a === 'board-mode') { board.mode = b.dataset.k; render(); }
+  else if (a === 'lp-mode') { lpMode = b.dataset.k; render(); }
   else if (a === 'refund') { refundNow(Number(b.dataset.s), b.dataset.t); }
   else if (a === 'vs-size') { vsSize = Number(b.dataset.n); vsPick = (vsPick || []).slice(0, vsSize); render(); }
   else if (a === 'vs-stake') { vsStake = b.dataset.n; render(); }
@@ -2172,11 +2227,15 @@ document.addEventListener('click', async e => {
   else if (a === 'forms') refreshPower();
 });
 document.addEventListener('input', e => {
+  const z = e.target.name === 'amt' && e.target.closest('[data-form=lp-zap]');
+  if (z) { const i = poolsState, n = Number(String(e.target.value).replace(/[, ]/g, '')), el = document.getElementById('lpZapNote'); if (el && i?.price && n > 0) { const q = zapQuote(z.dataset.cur, n, i); el.textContent = z.dataset.cur === 'pls' ? `Swaps about ${fmt(Math.round(q.swap))} PLS for about ${fmt(Math.round(q.out))} BRAWL, then adds about ${fmt(Math.round(q.keep))} PLS + that BRAWL to the pool and locks it. Two confirmations; anything not used comes back.` : `Swaps about ${fmt(Math.round(q.swap))} BRAWL for about ${fmt(Math.round(q.out))} PLS, then adds about ${fmt(Math.round(q.keep))} BRAWL + that PLS to the pool and locks it. Two confirmations plus one-time allows; anything not used comes back.`; } return; }
   if (e.target.name !== 'pls' || !e.target.closest('[data-form=lp-add]')) return;
   const i = poolsState, n = Number(String(e.target.value).replace(/[, ]/g, '')), el = document.getElementById('lpNeed');
   if (el && i && i.price && n > 0) el.textContent = `Adds ${fmt(n)} PLS + about ${fmt(Math.ceil(n / i.price))} BRAWL. A little extra BRAWL is sent to cover the 1% burn; anything not used comes back.`;
 });
 document.addEventListener('submit', e => {
+  const lz = e.target.closest('[data-form=lp-zap]');
+  if (lz) { e.preventDefault(); return doLpZap(lz.dataset.cur, Number(String(lz.amt.value).replace(/[, ]/g, '')), lz.days.value); }
   const la = e.target.closest('[data-form=lp-add]');
   if (la) { e.preventDefault(); return doLpAdd(Number(String(la.pls.value).replace(/[, ]/g, '')), la.days.value); }
   const ld = e.target.closest('[data-form=lp-deposit]');
