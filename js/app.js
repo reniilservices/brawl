@@ -297,10 +297,12 @@ const ICONS = {
   roster: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
   pod: 'M3 4h6v4H3zM3 16h6v4H3zM15 10h6v4h-6zM9 6h3v12H9M12 12h3',
   cup: 'M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4M17 6h3v2a3 3 0 0 1-3 3M7 6H4v2a3 3 0 0 0 3 3',
-  ranks: 'M4 20V10M10 20V4M16 20v-7M22 20H2'
+  ranks: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+  mint: 'M12 3C8 3 5 9 5 14a7 7 0 0 0 14 0c0-5-3-11-7-11M12 11v6M9 14h6',
+  pools: 'M12 3s-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11M9 15a3 3 0 0 0 3 3'
 };
-const nav = () => `<nav class="nav" aria-label="Main">${[['home', 'Fight', 'home'], ['roster', 'Roster', 'roster'], ['tour', 'Tourneys', 'pod'], ['cup', 'Cup', 'cup'], ['leaders', 'Leaders', 'ranks']].map(([v, l, ic]) =>
-  `<button data-act="go" data-v="${v}" ${view === v || (v === 'tour' && view === 'pod') || (v === 'home' && view === 'versus') ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[ic]}"/></svg>${l}</button>`).join('')}</nav>`;
+const nav = () => `<nav class="nav" aria-label="Main">${[['home', 'Fight', 'home'], ['roster', 'Roster', 'roster'], ['tour', 'Tourneys', 'pod'], ['cup', 'Cup', 'cup'], ['leaders', 'Leaders', 'ranks'], ['brawlnft', 'Mint', 'mint'], ['pools', 'Pools', 'pools']].map(([v, l, ic]) =>
+  `<button data-act="go" data-v="${v}" ${view === v || (v === 'tour' && view === 'pod') || (v === 'home' && view === 'versus') || (v === 'brawlnft' && view === 'bf') ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[ic]}"/></svg>${l}</button>`).join('')}</nav>`;
 
 let walletMenu = false;
 const short = n => n >= 1e6 ? (Math.round(n / 1e5) / 10) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'K' : fmt(n);
@@ -528,7 +530,7 @@ ${S.wallet ? `<section class="sec"><h2>In your wallet</h2>
     const xpNeed = CONFIG.xpPerLevel;
     return `
 <section class="card dark" style="padding:0;border-color:var(--k)">
-  ${viewer3d?.key === f.key ? (viewer3d.v ? '<div id="v3d-slot"></div>' : '<div class="v3d-wait">Building the fighter in 3D…</div>') : `<div style="aspect-ratio:1;max-height:320px;width:100%;overflow:hidden">${pic(f)}</div>`}
+  ${viewer3d?.key === f.key ? (viewer3d.v ? '<div id="v3d-slot"></div>' : '<div class="v3d-wait">Building the fighter in 3D…</div>') : `<div class="fpic-big">${pic(f)}</div>`}
   ${webglOK() ? `<button class="btn alt" data-act="fighter3d" data-k="${esc(f.key)}" style="margin:10px 14px 0;width:calc(100% - 28px)">${viewer3d?.key === f.key ? 'Show the NFT picture' : 'View in 3D'}</button>` : ''}
   <div style="padding:14px;display:flex;flex-direction:column;gap:6px">
     <div><span class="tag">${f.cls} · Lv ${f.level}</span>${f.p2?.rank && col.supply ? ` <span class="chip" style="border-color:var(--y);color:var(--y)">Rarity #${fmt(f.p2.rank)} of ${fmt(col.supply)}</span>` : f.rarityPct !== null ? ` <span class="chip" style="border-color:var(--y);color:var(--y)">Rarer than ${f.rarityPct}%</span>` : ''}</div>
@@ -556,7 +558,7 @@ ${f.traits?.length ? `<section class="card"><h2 style="font-size:22px">Traits</h
     const owned = myBrawl().find(x => Number(x.tokenId) === id);
     const f = { ...f0, guest: !owned, stakeBonus: stakeTier(stakeAll[id] || 0).bonus }, s = finalStats(f);
     return `<section class="card dark" style="padding:0;border-color:var(--k)">
-  <div style="aspect-ratio:1;max-height:320px;width:100%;overflow:hidden">${pic(f)}</div>
+  <div class="fpic-big">${pic(f)}</div>
   <div style="padding:14px;display:flex;flex-direction:column;gap:6px">
     <div><span class="tag">${f.cls}</span> ${tierChip(id)}</div>
     <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-end"><div><h1 style="font-size:34px;color:var(--y)">Brawl Fighter #${id}</h1><div class="muted">Brawl Fighters · ${stakeAll[id] == null ? 'not minted yet' : 'minted'}${owned ? ' · yours' : ''}</div></div><div style="text-align:right"><div class="big" style="font-size:40px">${s.power}</div><small style="font-weight:800">power</small></div></div>
