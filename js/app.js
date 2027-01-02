@@ -442,7 +442,10 @@ ${i.staking ? `<div class="kv"><span>$BRAWL staking pot</span><b>${i.staking.per
 <div class="row" style="margin-top:8px"><a class="btn alt" href="${link(P.swapLink)}" target="_blank" rel="noopener">Swap $BRAWL ↗</a><a class="btn alt" href="https://dexscreener.com/pulsechain/${esc(P.pair)}" target="_blank" rel="noopener">Chart ↗</a></div></section>
 ${!S.wallet ? '<p class="card dark" style="margin:0;font-weight:800">Connect your wallet to add liquidity.</p>'
   : !m ? '<section class="card dark"><b>Reading your wallet…</b></section>'
-  : `<section class="card" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:20px">Add liquidity and lock it</h2>
+  : `${(() => { const z = zapPending(); return z ? `<section class="card" style="border-color:var(--y);display:flex;flex-direction:column;gap:8px"><h2 style="font-size:20px">Finish adding to the pool</h2>
+<p style="margin:0">Your swap went through, but adding to the pool was interrupted. Finish it now: <b>${fmt(Math.floor(Number(BigInt(z.pls)) / 1e18))} PLS + ${fmt(Math.floor(Number(BigInt(z.tok)) / 1e18))} BRAWL</b>, locked for ${lpDays(z.days)} days. One confirmation (plus an allow if needed); anything not used comes back.</p>
+<div class="row"><button class="btn y" data-act="zap-finish">Finish adding</button><button class="btn alt" data-act="zap-dismiss">Not now</button></div></section>` : ''; })()}
+<section class="card" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:20px">Add liquidity and lock it</h2>
 <div class="kv"><span>Your wallet</span><b>${fmt(Math.floor(Number(m.pls) / 1e18))} PLS · ${fmt(Math.floor(Number(m.tok) / 1e18))} BRAWL</b></div>
 <div class="seg" role="group" aria-label="Add with">${[['both', 'PLS + BRAWL'], ['pls', 'PLS only'], ['brawl', 'BRAWL only']].map(([k, l]) => `<button class="${lpMode === k ? 'on' : ''}" data-act="lp-mode" data-k="${k}">${l}</button>`).join('')}</div>
 ${lpMode === 'both' ? `<form data-form="lp-add" class="stake-form"><input name="pls" inputmode="decimal" placeholder="PLS to add" aria-label="PLS to add" required>
@@ -1138,6 +1141,32 @@ function zapQuote(cur, amt, i) {
   const out = cur === 'pls' ? swap * 0.9971 * rT / (rP + swap * 0.9971) * 0.99 : (swap * 0.99) * 0.9971 * rP / (rT + swap * 0.99 * 0.9971);
   return { swap, keep, out };
 }
+// An interrupted single-token add (wallet closed after step 1) is remembered per wallet for 24 h.
+const ZAP_KEY = 'brawl.zapPending';
+const zapPending = () => { try { const z = JSON.parse(localStorage.getItem(ZAP_KEY) || 'null'); return z && S.wallet && z.wallet === S.wallet.toLowerCase() && Date.now() - z.at < 864e5 ? z : null; } catch { return null; } };
+const zapSave = z => { try { z ? localStorage.setItem(ZAP_KEY, JSON.stringify(z)) : localStorage.removeItem(ZAP_KEY); } catch { /* private mode */ } };
+// Step 2: add `tok` $BRAWL + `pls` PLS (wei) to the pool and lock for `days`.
+async function zapAdd(tok, pls, days) {
+  const P = CONFIG.pools, T = CONFIG.brawlNft.token, WP = CONFIG.wpls, me = addrWord(S.wallet), big = x => BigInt(x && x !== '0x' ? x : '0x0');
+  const al = big(await call_(T, '0xdd62ed3e' + me + addrWord(P.farm)));
+  if (al < tok) await sendTx('0x095ea7b3' + addrWord(P.farm) + w64(tok), 0n, 'allowing the pool to take your BRAWL', T);
+  const h = String(await call_(P.pair, '0x0902f1ac')).replace(/^0x/, ''), r0 = BigInt('0x' + h.slice(0, 64)), r1 = BigInt('0x' + h.slice(64, 128));
+  const [rT, rP] = String(T).toLowerCase() < String(WP).toLowerCase() ? [r0, r1] : [r1, r0];
+  const inFarm = tok * 99n / 100n, tokFit = pls * rT / rP, plsFit = inFarm * rP / rT;
+  const minTok = (inFarm < tokFit ? inFarm : tokFit) * 95n / 100n, minPls = (pls < plsFit ? pls : plsFit) * 95n / 100n;
+  await sendTx('0xaebf3e41' + w64(tok) + w64(minTok) + w64(minPls) + w64(days), pls, `adding to the pool, locked ${days} days`, P.farm);
+}
+async function doZapFinish() {
+  const z = zapPending(), m = poolsInfo()?.me; if (!z || !m) return toast('Reading your wallet, try again in a moment.');
+  const gas = escrow.plsToWei(100);
+  let tok = BigInt(z.tok), pls = BigInt(z.pls);
+  if (tok > m.tok) tok = m.tok;
+  if (pls > m.pls - gas) pls = m.pls > gas ? m.pls - gas : 0n;
+  if (tok <= 0n || pls <= 0n) { zapSave(null); render(); return toast('Those tokens are no longer in this wallet, so there is nothing to finish.', 6000); }
+  try { await zapAdd(tok, pls, lpDays(z.days)); zapSave(null); toast(`Added and locked for ${lpDays(z.days)} days. You're earning from now on.`, 6000); }
+  catch (e) { toast(e.message || 'Cancelled.', 6000); }
+  poolsAt = 0; render();
+}
 async function doLpZap(cur, amt, d) {
   const P = CONFIG.pools, T = CONFIG.brawlNft.token, R = CONFIG.brawlNft.router, WP = CONFIG.wpls, i = poolsInfo(), m = i?.me;
   if (!m || !i.rTok) return toast('Reading the pool, try again in a moment.');
@@ -1155,11 +1184,8 @@ async function doLpZap(cur, amt, d) {
       const b0 = big(await call_(T, '0x70a08231' + me));
       await sendTx('0xb6f9de95' + w64(minOut) + w64(128) + me + dl + path(WP, T), swap, `swapping ${fmt(Math.round(Number(swap) / 1e18))} PLS for $BRAWL (step 1 of 2)`, R);
       const got = big(await call_(T, '0x70a08231' + me)) - b0; if (got <= 0n) throw new Error('The swap brought no $BRAWL back. Nothing was added.');
-      const al = big(await call_(T, '0xdd62ed3e' + me + addrWord(P.farm)));
-      if (al < got) await sendTx('0x095ea7b3' + addrWord(P.farm) + w64(got), 0n, 'allowing the pool to take your BRAWL', T);
-      const [r2T, r2P] = await reserves(), inFarm = got * 99n / 100n, tokFit = keep * r2T / r2P;
-      const minTok = (inFarm < tokFit ? inFarm : tokFit) * 95n / 100n, plsFit = inFarm * r2P / r2T, minPls = (keep < plsFit ? keep : plsFit) * 95n / 100n;
-      await sendTx('0xaebf3e41' + w64(got) + w64(minTok) + w64(minPls) + w64(days), keep, `adding to the pool, locked ${days} days (step 2 of 2)`, P.farm);
+      zapSave({ wallet: S.wallet.toLowerCase(), tok: String(got), pls: String(keep), days, at: Date.now() });
+      await zapAdd(got, keep, days);
     } else {
       const inWei = escrow.plsToWei(amt); if (inWei > m.tok) return toast(`You have ${fmt(Math.floor(Number(m.tok) / 1e18))} BRAWL.`);
       if (m.pls < escrow.plsToWei(100)) return toast('Keep a little PLS in your wallet for gas.');
@@ -1172,14 +1198,11 @@ async function doLpZap(cur, amt, d) {
       let got = big(await readRpc('eth_getBalance', [S.wallet, 'latest'])) - p0;     // PLS back, less the swap's gas
       if (got > out) got = out;
       if (got <= 0n) throw new Error('The swap brought back less PLS than its gas cost. Nothing was added.');
-      const al = big(await call_(T, '0xdd62ed3e' + me + addrWord(P.farm)));
-      if (al < keep) await sendTx('0x095ea7b3' + addrWord(P.farm) + w64(keep), 0n, 'allowing the pool to take your BRAWL', T);
-      const [r2T, r2P] = await reserves(), inFarm = keep * 99n / 100n, tokFit = got * r2T / r2P;
-      const minTok = (inFarm < tokFit ? inFarm : tokFit) * 95n / 100n, plsFit = inFarm * r2P / r2T, minPls = (got < plsFit ? got : plsFit) * 95n / 100n;
-      await sendTx('0xaebf3e41' + w64(keep) + w64(minTok) + w64(minPls) + w64(days), got, `adding to the pool, locked ${days} days (step 2 of 2)`, P.farm);
+      zapSave({ wallet: S.wallet.toLowerCase(), tok: String(keep), pls: String(got), days, at: Date.now() });
+      await zapAdd(keep, got, days);
     }
-    toast(`Added and locked for ${days} days. You're earning from now on.`, 6000); poolsAt = 0; render();
-  } catch (e) { toast(e.message || 'Cancelled.', 6000); poolsAt = 0; render(); }
+    zapSave(null); toast(`Added and locked for ${days} days. You're earning from now on.`, 6000); poolsAt = 0; render();
+  } catch (e) { toast((e.message || 'Cancelled.') + (zapPending() ? ' Your swap went through: tap "Finish adding" on the Pools page to complete it.' : ''), 8000); poolsAt = 0; render(); }
 }
 async function doLpDeposit(d) {
   const P = CONFIG.pools, m = poolsInfo()?.me; if (!m || m.wallet === 0n) return toast('No LP tokens in this wallet.');
@@ -2172,6 +2195,8 @@ document.addEventListener('click', async e => {
   else if (a === 'board-period') { board.period = b.dataset.k; render(); }
   else if (a === 'board-mode') { board.mode = b.dataset.k; render(); }
   else if (a === 'lp-mode') { lpMode = b.dataset.k; render(); }
+  else if (a === 'zap-finish') doZapFinish();
+  else if (a === 'zap-dismiss') { zapSave(null); render(); }
   else if (a === 'refund') { refundNow(Number(b.dataset.s), b.dataset.t); }
   else if (a === 'vs-size') { vsSize = Number(b.dataset.n); vsPick = (vsPick || []).slice(0, vsSize); render(); }
   else if (a === 'vs-stake') { vsStake = b.dataset.n; render(); }
