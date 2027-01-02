@@ -64,9 +64,9 @@ function toast(t, ms = 2600) { const el = document.getElementById('toast'); el.t
 // ---------- online save ----------
 function signInCard(what) {
   const btn = !S.wallet ? '<button class="btn" data-act="connect">Connect wallet</button>'
-    : cloud.enabled() ? '<button class="btn" data-act="cloud-in">Sign in to play online (free signature)</button>' : '';
+    : cloud.enabled() ? '<button class="btn" data-act="cloud-in">Sign the free message</button>' : '';
   return `<section class="card" style="display:flex;flex-direction:column;gap:8px"><h2 style="font-size:22px">Play real players</h2>
-<p style="margin:0">${what} are played online against real players. Connect your wallet and sign a free message (no gas, nothing moves) to join.</p>${btn}
+<p style="margin:0">${S.wallet ? `Your wallet ${shortAddr(S.wallet)} is connected. ${what} also need one free signature to link it to the online game: no gas, nothing moves, and it's remembered on this device. Each wallet signs once.` : `${what} are played online against real players. Connect your wallet and sign a free message (no gas, nothing moves) to join.`}</p>${btn}
 <p class="muted" style="margin:0">Want to try first? Practice fights against the computer work without signing in.</p></section>`;
 }
 let cloudTimer = 0, cloudLive = { counts: {}, countsAt: 0, cup: [], cupAt: 0 };
@@ -2106,6 +2106,13 @@ async function useWallet(addr) {
   if (st) { Object.assign(S.fighters, st.fighters); S.team = [...new Set([...st.team, ...S.team])].filter(k => S.fighters[k]).slice(0, 3); S.pods = st.pods || []; delete S.stash[S.wallet]; }
   persist();
   view = 'roster'; await scan();
+  // One flow: resume this wallet's saved online sign-in, else ask for the free signature now (no gas),
+  // so Versus and Tourneys don't ask again later. Cancelling is fine: they'll offer it when needed.
+  if (cloud.enabled() && !cloud.signedIn()) {
+    const ok = await cloud.resume(S.wallet).catch(() => false);
+    if (ok) { await cloudMerge().catch(() => {}); await onlineRefresh().catch(() => {}); render(); }
+    else setTimeout(() => { if (S.wallet && !cloud.signedIn()) { toast('One free signature (no gas) to play real players online…', 4000); cloudLogin(wallet.lastProvider); } }, 900);
+  }
 }
 async function scan() {
   busy = 'Reading your NFTs from PulseScan…'; render();
