@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verify the Brawl contracts · Brawl</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="../icons/icon-192.png">
+<link rel="stylesheet" href="../css/landing.css">
+<style>
+  .vwrap{max-width:980px;margin:0 auto;padding:28px 20px 60px}
+  .vsteps{display:block;margin:14px 0 22px;padding-left:22px;line-height:1.7;list-style:decimal}
+  .vsteps li{display:list-item;margin:2px 0}
+  .vsteps code,.vt code{font-size:13px;background:#15101f;padding:2px 6px;border:1px solid #2a2140}
+  .vt{width:100%;border-collapse:collapse;margin-top:10px}
+  .vt th,.vt td{padding:12px 10px;border-bottom:1px solid #2a2140;text-align:left;vertical-align:middle}
+  .vt td.addr{font:600 13px Inter,sans-serif;word-break:break-all;color:var(--m)}
+  .vt .row{display:flex;gap:8px;flex-wrap:wrap}
+  .vt a.btn{padding:10px 14px;font-size:14px;min-height:0}
+  .copy{cursor:pointer;background:none;border:1px solid #2a2140;color:var(--p);font:700 12px Inter,sans-serif;padding:4px 8px;margin-left:6px}
+  .state{font:800 13px Inter,sans-serif}
+  .ok{color:#2bd67b}.no{color:var(--m)}
+  @media (max-width:720px){ .vt thead{display:none} .vt tr{display:block;border-bottom:1px solid #2a2140;padding:10px 0} .vt td{display:block;border:0;padding:4px 0} }
+</style>
+</head>
+<body>
+<header class="nav">
+  <a class="logo" href="../" aria-label="Brawl home">BRAWL<b>.</b></a>
+  <nav aria-label="Pages"><a href="../">Home</a><a href="../play">Play</a><a href="../stats">Stats</a><a href="../deploy">Deploy</a></nav>
+</header>
+<main class="vwrap">
+  <span class="kicker">For the Brawl team</span>
+  <h1>Verify the Brawl contracts</h1>
+  <p class="lead">Verifying publishes each contract's source on the PulseChain Explorer, marks it "verified" and lets anyone read it. It changes nothing in the contracts, and needs no wallet or sign-in. Every file below rebuilds exactly the code that is on PulseChain.</p>
+  <ol class="vsteps">
+    <li>Press <b>Download file</b> for a contract (on a computer is easiest).</li>
+    <li>Press <b>Open verify form</b>. The explorer takes about 10 seconds to load it.</li>
+    <li>Verification method: <b>Solidity (Standard JSON input)</b>.</li>
+    <li>Compiler: type <code>0.8.24</code> and pick <code>v0.8.24+commit.e11b9ed9</code>.</li>
+    <li>Upload the file you downloaded, then press <b>Verify &amp; publish</b>. If it asks for a contract name, use the name in the table. Constructor arguments are found by the explorer itself.</li>
+  </ol>
+  <p class="muted">Start with BrawlToken and BrawlNFT: buyers and marketplaces look at those first. The status column shows what the explorer says right now.</p>
+  <table class="vt"><thead><tr><th>Contract</th><th>Address</th><th>Status</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+</main>
+<script>
+  const EXPLORER = 'https://scan.mypinata.cloud/ipfs/bafybeienxyoyrhn5tswclvd3gdjy5mtkkwmu37aqtml6onbf7xnb3o22pe/#/address/';
+  const API = 'https://api.scan.pulsechain.com/api/v2/addresses/';
+  const C = [
+    ['BrawlToken', '$BRAWL token', '0x19468c535270920C87fbCc4A9D3C5fD4bF8191E7'],
+    ['BrawlNFT', 'Brawl Fighters NFT', '0xdD873D3D206c021240c0B0b6544cF56a9A4E5b35'],
+    ['BrawlStakePool', 'NFT stake pool (30%)', '0x2a854c968395Bafa43A0F77441FA39098911323C'],
+    ['BrawlStaking', 'Staking', '0x2d1ea5A262e9351552E857505A4aEa3FA8bFF8a4'],
+    ['BrawlLPRewards', 'Liquidity locker', '0x3b6254770C8d5C15834cFaaC1c222dFD59A81AA8'],
+    ['BrawlMarket', 'Brawl Market', '0x515A40e1A7B9036D61387E78016a0976A800e395'],
+    ['BrawlFighterRewards', 'Fighter Rewards', '0x5a4A3385DBE57c3ff2F0429588FAfeefB730f1a1'],
+    ['TokenLock', 'Team lock (5%)', '0x5C47D6DCF7df015102eE673fDd2ecE2316c897Ed'],
+    ['BrawlEscrow', 'Game escrow', '0x1E9919793373c2bAcEbB6c8F975738f89e2591db']
+  ];
+  document.getElementById('rows').innerHTML = C.map(([name, what, addr]) => `<tr>
+    <td><b>${what}</b><br><code>${name}</code><button class="copy" data-c="${name}" title="Copy the contract name">copy</button></td>
+    <td class="addr">${addr}</td>
+    <td class="state" id="s-${addr}">…</td>
+    <td><div class="row"><a class="btn ghost" href="${name}.standard-input.json" download="${name}.standard-input.json">Download file</a><a class="btn" href="${EXPLORER}${addr}/contract-verification" target="_blank" rel="noopener">Open verify form</a></div></td></tr>`).join('');
+  document.addEventListener('click', e => { const b = e.target.closest('.copy'); if (!b) return; navigator.clipboard?.writeText(b.dataset.c).then(() => { b.textContent = 'copied'; setTimeout(() => (b.textContent = 'copy'), 1200); }); });
+  C.forEach(([, , addr]) => fetch(API + addr).then(r => r.json()).then(j => { const el = document.getElementById('s-' + addr); el.textContent = j.is_verified ? '✓ Verified' : 'Not verified yet'; el.className = 'state ' + (j.is_verified ? 'ok' : 'no'); }).catch(() => { document.getElementById('s-' + addr).textContent = '–'; }));
+</script>
+</body>
+</html>

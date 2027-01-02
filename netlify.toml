@@ -96,3 +96,13 @@
   [headers.values]
     Cache-Control = "public, max-age=86400"
     Access-Control-Allow-Origin = "*"
+
+# Contract verification helper (files + links to the explorer's verify form); not indexed.
+[[headers]]
+  for = "/verify/*"
+  [headers.values]
+    X-Robots-Tag = "noindex"
+[[headers]]
+  for = "/verify/*.json"
+  [headers.values]
+    Content-Disposition = "attachment"
