@@ -18,6 +18,7 @@ import * as escrow from './escrow.js';
 import { imageCandidates } from './images.js';
 import { logVisit } from './visit.js';
 import * as WORTH from './worth.js';
+import { shareResult } from './share.js';
 logVisit('play');
 setTimeout(() => { try { if (S.wallet) WORTH.seen(S.wallet); } catch { /* not loaded yet */ } }, 3000);
 import { tourneyAt, tourneyById, today, field, isUnmatched, playPod } from './tourney.js';
@@ -646,6 +647,7 @@ ${brawlCard(f)}
 </div>
 ${r.mvp ? `<section class="card dark"><b style="color:var(--y);font-size:12px">${won ? 'MVP' : 'Best on your side'}</b><div class="big" style="font-size:24px">${esc(r.mvp.name)}</div><div class="muted">${r.mvp.kos} knockouts · ${fmt(r.mvp.dmg)} damage</div></section>` : ''}
 ${r.levelUps?.length ? `<p class="card" style="margin:0;font-weight:800">Level up: ${r.levelUps.map(esc).join(', ')}</p>` : ''}
+<section class="card" style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>${won ? 'Show off the win' : 'Call for a rematch'}</b><br><span class="muted" style="font-size:13px">Posts a result card on X, tagging @BrawlonPulse</span></span><button class="btn" data-act="share-x">Share on X</button></section>
 <p class="muted" style="margin:0">${won ? 'This win counts for your collections in the Collection Cup.' : ''} ${r.tour ? (FEES.paidLive ? 'XP is added and PLS prizes are paid out when the tournament finishes.' : 'XP is added when the tournament finishes.') : r.online ? `XP is added by the server${r.tour ? '' : ' straight away'}.` + (r.vs?.paid ? ` Winner takes ${B(r.vs.payout)}.` : '') : r.vs ? (r.vs.paid ? `Winner takes ${B(r.vs.payout)}.` : 'Free versus fights earn XP.') : 'Practice fights are just for fun: XP comes from real fights.'}</p>
 ${guestOn() && !r.tour && !r.online ? `<section class="card dark" style="display:flex;flex-direction:column;gap:8px"><b style="font-size:18px">Ready for real fights?</b><span class="muted">Connect a wallet and every NFT you hold becomes a fighter: Versus against real players, tournaments every 3 hours, levels that stay. Or own a Brawl Fighter: it gets stronger as its $BRAWL stake grows.</span><div class="row"><button class="btn" data-act="connect">Connect wallet</button><button class="btn alt" data-act="go" data-v="brawlnft">Brawl Fighters</button></div></section>` : ''}
 <div class="row">${r.tour ? `<button class="btn" data-act="go" data-v="tour">Back to tournament</button>` : r.vs ? `<button class="btn alt" data-act="go" data-v="home">Home</button><button class="btn" data-act="go" data-v="versus">Versus again</button>` : `<button class="btn alt" data-act="go" data-v="home">Home</button><button class="btn" data-act="go" data-v="practice">Practice again</button>`}</div>`;
@@ -2195,6 +2197,8 @@ document.addEventListener('click', async e => {
   else if (a === 'board-period') { board.period = b.dataset.k; render(); }
   else if (a === 'board-mode') { board.mode = b.dataset.k; render(); }
   else if (a === 'lp-mode') { lpMode = b.dataset.k; render(); }
+  else if (a === 'share-x') { const pics = S.team.map(k => S.fighters[k]).filter(f => f && isBrawlNft(f.contract)).map(f => pixelUrl(f.tokenId));
+    toast('Making your result card…'); shareResult(S.last, pics).then(w => { if (w === 'saved') toast('Result card saved: attach it to your post on X.', 6000); }).catch(() => toast('Couldn\'t share this time.')); }
   else if (a === 'zap-finish') doZapFinish();
   else if (a === 'zap-dismiss') { zapSave(null); render(); }
   else if (a === 'refund') { refundNow(Number(b.dataset.s), b.dataset.t); }
