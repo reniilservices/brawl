@@ -141,13 +141,93 @@ function verify() {
   const c = [
     ['Open source', `All of Brawl's code is public: the game, the server and the contract. <a href="${REPO}" target="_blank" rel="noopener">github.com/reniilservices/brawl</a>`],
     ['Replayable fights', `Every fight is decided by a fixed seed and the same battle code in the game and on the server, so anyone can replay it and get the same result. <a href="${REPO}/blob/main/js/battle.js" target="_blank" rel="noopener">Battle code</a> · <a href="${REPO}/blob/main/js/stats.js" target="_blank" rel="noopener">Stat formula</a>`],
-    ['The escrow contract', `${FEES.escrow.address ? `Live at <a href="${esc(CONFIG.explorer)}/address/${esc(FEES.escrow.address)}" target="_blank" rel="noopener">${esc(FEES.escrow.address)}</a>. ` : 'Not deployed yet. '}Read the rules it enforces in its <a href="${REPO}/blob/main/contracts/BrawlEscrow.sol" target="_blank" rel="noopener">source</a> and its <a href="${REPO}/tree/main/contracts/test" target="_blank" rel="noopener">tests</a>.`]
+    ['The contracts', `Every contract's source and tests are in the repository: <a href="${REPO}/tree/main/contracts" target="_blank" rel="noopener">contracts</a>. None of the reward contracts has an owner. The escrow: ${FEES.escrow.address ? `live at <a href="${esc(CONFIG.explorer)}/address/${esc(FEES.escrow.address)}" target="_blank" rel="noopener">${esc(FEES.escrow.address)}</a>. ` : 'Not deployed yet. '}Read the rules it enforces in its <a href="${REPO}/blob/main/contracts/BrawlEscrow.sol" target="_blank" rel="noopener">source</a> and its <a href="${REPO}/tree/main/contracts/test" target="_blank" rel="noopener">tests</a>.`]
   ];
   $('verify-cards').innerHTML = c.map(([h, p]) => `<article class="card"><h3>${h}</h3><p>${p}</p></article>`).join('');
 }
 
+
+// ---------- on-chain: $BRAWL, pool, Brawl Fighters, market, reward pots ----------
+const N = CONFIG.brawlNft, K = CONFIG.staking, P = CONFIG.pools, FX = CONFIG.fighters, RPCS = [FEES.escrow.rpc, ...(CONFIG.rpcFallbacks || [])];
+const TEAM_LOCK = '0x5C47D6DCF7df015102eE673fDd2ecE2316c897Ed';
+const isA = a => /^0x[0-9a-fA-F]{40}$/.test(a || '');
+const w = a => String(a).toLowerCase().replace(/^0x/, '').padStart(64, '0');
+async function batch(calls) {
+  const body = JSON.stringify(calls.map(([m, p], id) => ({ jsonrpc: '2.0', id, method: m, params: p })));
+  for (let i = 0; i < RPCS.length * 2; i++) {
+    try {
+      const r = await fetch(RPCS[i % RPCS.length], { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(12000) });
+      if (!r.ok) throw new Error('RPC ' + r.status);
+      const j = await r.json(), by = new Map((Array.isArray(j) ? j : [j]).map(x => [x.id, x]));
+      return calls.map((_, id) => { const x = by.get(id); return x && !x.error && x.result && x.result !== '0x' ? x.result : null; });
+    } catch { await new Promise(r => setTimeout(r, 400 * (i + 1))); }
+  }
+  return calls.map(() => null);
+}
+const call = (to, data) => ['eth_call', [{ to, data }, 'latest']];
+const big = h => h ? BigInt(h) : 0n, tok = h => weiToPls(big(h));
+const fmtM = v => v >= 1e6 ? (v / 1e6).toLocaleString('en-US', { maximumFractionDigits: 2 }) + 'M' : fmt(v);
+const dateOf = sec => new Date(Number(sec) * 1000).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+function listingsOf(hex) {
+  if (!hex) return [];
+  const h = hex.slice(2), wd = i => BigInt('0x' + (h.slice(i * 64, i * 64 + 64) || '0'));
+  const arr = k => { const off = Number(wd(k)) / 32, n = Number(wd(off)); return Array.from({ length: n }, (_, i) => wd(off + 1 + i)); };
+  const prices = arr(2), curs = arr(3);
+  return prices.map((p, i) => ({ price: weiToPls(p), cur: Number(curs[i]) === 1 ? 'BRAWL' : 'PLS' }));
+}
+async function onchain() {
+  const T = N.token, TR = FEES.wallets.treasury, MK = N.market, RW = FX.rewards;
+  const q = [
+    call(T, '0x18160ddd'), call(T, '0xd89135cd'), call(P.pair, '0x0902f1ac'), call(P.pair, '0x0dfe1681'), call(P.pair, '0x18160ddd'), call(P.pair, '0x70a08231' + w(P.farm)),
+    call(T, '0x70a08231' + w(TR)), ['eth_getBalance', [TR, 'latest']], call(T, '0x70a08231' + w(TEAM_LOCK)),
+    call(N.address, '0x18160ddd'), call(N.address, '0x99288dbb'), call(N.stakePool, '0x6dabd330'),
+    isA(MK) ? call(MK, '0xaace52fe') : null, isA(MK) ? call(MK, '0xb36ab4d9') : null, isA(MK) ? call(MK, '0xe3e408ac') : null, isA(MK) ? call(MK, '0xd3a17f29') : null,
+    call(K.address, '0x817b1cd2'), call(K.address, '0x2c4e722e'), call(K.address, '0xd56b2889'),
+    call(P.farm, '0x2c4e722e'), call(P.farm, '0xd56b2889'),
+    isA(RW) ? call(RW, '0x2c4e722e') : null, isA(RW) ? call(RW, '0xd56b2889') : null, isA(RW) ? call(RW, '0xdae1820d') : null, isA(RW) ? call(RW, '0xd54ad2a1') : null
+  ];
+  const idx = q.map((x, i) => x ? i : -1).filter(i => i >= 0), got = await batch(idx.map(i => q[i])), R = [];
+  idx.forEach((i, k) => (R[i] = got[k]));
+  if (R.every(x => x == null)) { $('token-tiles').innerHTML = '<div class="tile"><b>–</b><span>PulseChain didn\'t answer just now</span></div>'; return; }
+  const [supply, burned, res, t0, lpSup, lpFarm, trTok, trPls, teamTok, minted, saleOpen, streamed, sales, volP, volB, listH, stStaked, stRate, stFin, fRate, fFin, rRate, rFin, rAdded, rClaimed] = R;
+  const words = (res || '').slice(2).match(/.{64}/g) || ['0', '0'], tokIs0 = ('0x' + String(t0 || '').slice(-40)).toLowerCase() === T.toLowerCase();
+  const rTok = weiToPls(BigInt('0x' + (tokIs0 ? words[0] : words[1]))), rPls = weiToPls(BigInt('0x' + (tokIs0 ? words[1] : words[0]))), price = rTok ? rPls / rTok : 0;
+  const locked = big(lpSup) ? Number(big(lpFarm) * 10000n / big(lpSup)) / 100 : 0;
+  const tile = ([b, l, sm]) => `<div class="tile"><b>${b}</b><span>${l}</span><small>${esc(sm)}</small></div>`;
+  $('token-tiles').innerHTML = [
+    [fmtM(tok(supply)), '$BRAWL supply', `${fmtM(tok(burned))} burned so far by the 1% transfer burn`],
+    [price ? price.toLocaleString('en-US', { maximumSignificantDigits: 4 }) : '–', 'PLS per $BRAWL', `PulseX pool: ${fmtM(rPls)} PLS + ${fmtM(rTok)} $BRAWL`],
+    [locked.toFixed(1) + '%', 'Of the pool locked', 'held by the Brawl liquidity locker'],
+    [fmtM(tok(trTok)), 'Treasury $BRAWL', `${fmt(tok(trPls))} PLS · team lock holds ${fmtM(tok(teamTok))} $BRAWL`]
+  ].map(tile).join('');
+  const L = listingsOf(listH), floor = c => { const p = L.filter(x => x.cur === c).map(x => x.price); return p.length ? fmt(Math.min(...p)) + (c === 'PLS' ? ' PLS' : ' $BRAWL') : null; };
+  let guests = null;
+  try { const r = await fetch(`${CONFIG.supabase.url}/rest/v1/bf_fighters?select=guest_picks,wins,losses`, { headers: { apikey: CONFIG.supabase.key, authorization: 'Bearer ' + CONFIG.supabase.key } }); if (r.ok) guests = (await r.json()).reduce((a, x) => ({ picks: a.picks + x.guest_picks, fights: a.fights + x.wins + x.losses }), { picks: 0, fights: 0 }); } catch {}
+  $('fighter-tiles').innerHTML = [
+    [`${fmt(Number(big(minted)))} / ${fmt(N.publicCap || N.supply)}`, 'Minted (public sale)', `${big(saleOpen) === 1n ? 'sale open' : 'sale closed'} · ${fmt(N.supply - (N.publicCap || N.supply))} kept for the treasury`],
+    [fmtM(tok(streamed)), '$BRAWL streamed into fighters', 'their locked 30% share, shared by minted fighters'],
+    [isA(MK) ? fmt(L.length) : '–', 'For sale in the Brawl Market', isA(MK) ? ([floor('PLS'), floor('BRAWL')].filter(Boolean).join(' · ') || 'nothing listed yet') : 'market not open yet'],
+    [isA(MK) ? fmt(Number(big(sales))) : '–', 'Market sales', isA(MK) ? `${fmt(tok(volP))} PLS + ${fmtM(tok(volB))} $BRAWL traded` : ''],
+    [guests ? fmt(guests.picks) : '–', 'Guest picks', guests ? `guests played Brawl Fighters · ${fmt(guests.fights)} owner fights recorded` : '']
+  ].map(tile).join('');
+  const now = Date.now() / 1000;
+  const pot = (h, rate, fin, note, link, scaled) => { const f = Number(big(fin)), run = f > now, perDay = run ? Number(big(rate) * 86400n / (scaled ? 10n ** 18n : 1n)) / 1e18 : 0;
+    return `<article class="card"><h3>${h}</h3><b class="big">${run ? fmtM(perDay) : '0'}</b><p class="muted" style="margin:0 0 8px">$BRAWL a day${run ? ` until ${dateOf(f)}` : f ? ` · ended ${dateOf(f)}` : ' · not started'}</p><p>${note}</p><p class="muted" style="margin-top:8px"><a href="${esc(link)}">${link.includes('#') ? 'Open in the game' : 'Details'}</a></p></article>`; };
+  $('reward-cards').innerHTML = [
+    pot('Staking', stRate, stFin, `Shared by everyone who locks $BRAWL, by weight (×1, ×2 or ×3 for 30, 90 or 180 days). ${fmtM(tok(stStaked))} $BRAWL staked.`, 'play#earn'),
+    pot('Liquidity locker', fRate, fFin, 'Shared by everyone who locks PLS + $BRAWL liquidity, the launch liquidity included. Leaving early pays a penalty to those still locked.', 'play#pools'),
+    isA(RW) ? pot('Fighter Rewards', rRate, rFin, `Split equally over all 369 Brawl Fighters, minted or not; whoever holds a fighter claims its share. ${fmtM(tok(rAdded))} added · ${fmtM(tok(rClaimed))} claimed.`, 'play#market', true) : ''
+  ].join('');
+}
+
+function contracts() {
+  const rows = [['$BRAWL token', N.token], ['PulseX pool ($BRAWL/PLS)', P.pair], ['Liquidity locker', P.farm], ['Staking', K.address], ['Brawl Fighters NFT', N.address],
+    ['NFT stake pool (30%)', N.stakePool], ['Brawl Market', N.market], ['Fighter Rewards', FX.rewards], ['Team lock (5%)', TEAM_LOCK], ['Game escrow', FEES.escrow.address], ['Treasury wallet', FEES.wallets.treasury]].filter(r => isA(r[1]));
+  $('contractTable').innerHTML = `<caption class="sr">Brawl contracts</caption><thead><tr><th>What</th><th>Address</th></tr></thead><tbody>${rows.map(([n, a]) => `<tr><td>${esc(n)}</td><td><a href="${esc(CONFIG.explorer)}/address/${esc(a)}" target="_blank" rel="noopener"><code>${esc(a)}</code></a></td></tr>`).join('')}</tbody>`;
+}
+
 async function load() {
-  verify();
+  verify(); contracts(); onchain().catch(() => {});
   if (!cloud.enabled()) { $('updated').textContent = 'The online game is not connected.'; return; }
   try {
     const s = await cloud.publicStats();

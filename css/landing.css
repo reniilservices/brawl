@@ -90,3 +90,12 @@ main{max-width:1180px;margin:0 auto;padding:0 20px}
 @keyframes bobr{50%{transform:translateY(calc(-50% - 6px)) rotate(6deg)}}
 @media (prefers-reduced-motion:reduce){.collage .face{animation:none}}
 .faq details a,details p a{color:var(--c);font-weight:700}
+
+/* v1.33: the page menu stays on phones as a scrollable row under the logo */
+.nav nav a[aria-current=page]{color:var(--p)}
+@media (max-width:960px){
+  .nav{flex-wrap:wrap;row-gap:8px}
+  .nav nav{display:flex;order:3;width:100%;margin:0;gap:18px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+  .nav nav::-webkit-scrollbar{display:none}
+  .nav nav a{white-space:nowrap;font-size:14px}
+}

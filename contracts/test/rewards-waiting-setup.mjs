@@ -11,4 +11,4 @@ const T = new ethers.Contract(a.token, A.BrawlToken.abi, treasury);
 await (await T.approve(await FR.getAddress(), ethers.parseEther('3690000'))).wait();
 await (await FR.addRewards(ethers.parseEther('3690000'), 30, { gasLimit: 500000 })).wait();
 await prov.send('evm_increaseTime', [86400]); await prov.send('evm_mine', []);
-console.log(await FR.getAddress(), ethers.formatEther(await FR.earned(200)));
+fs.writeFileSync('/home/claude/deploytest/fr.txt', await FR.getAddress()); console.log(await FR.getAddress(), ethers.formatEther(await FR.earned(200)));

@@ -300,10 +300,28 @@ const ICONS = {
   ranks: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
   mint: 'M12 3C8 3 5 9 5 14a7 7 0 0 0 14 0c0-5-3-11-7-11M12 11v6M9 14h6',
   pools: 'M12 3s-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11M9 15a3 3 0 0 0 3 3',
-  stake: 'M12 2 4 6v6c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6l-8-4M9 12l2 2 4-4'
+  stake: 'M12 2 4 6v6c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6l-8-4M9 12l2 2 4-4',
+  stats: 'M3 3v18h18M7 15l4-4 3 3 5-6'
 };
-const nav = () => `<nav class="nav" aria-label="Main">${[['home', 'Fight', 'home'], ['roster', 'Roster', 'roster'], ['tour', 'Tourneys', 'pod'], ['cup', 'Cup', 'cup'], ['leaders', 'Leaders', 'ranks'], ['market', 'Market', 'mint'], ['pools', 'Pools', 'pools'], ['stake', 'Stake', 'stake']].map(([v, l, ic]) =>
-  `<button data-act="go" data-v="${v}" ${view === v || (v === 'tour' && view === 'pod') || (v === 'home' && view === 'versus') || (v === 'market' && (view === 'bf' || view === 'brawlnft')) ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[ic]}"/></svg>${l}</button>`).join('')}</nav>`;
+// Main menu: six groups. Grouped pages get a row of sub-tabs at the top (subnav).
+const NAV = [
+  { v: 'home', l: 'Fight', ic: 'home', views: ['home', 'practice', 'versus', 'tour', 'pod', 'results'], tabs: [['home', 'Fight'], ['practice', 'Practice'], ['versus', 'Versus'], ['tour', 'Tourneys']] },
+  { v: 'roster', l: 'Roster', ic: 'roster', views: ['roster', 'fighter'] },
+  { v: 'market', l: 'Market', ic: 'mint', views: ['market', 'brawlnft', 'bf'] },
+  { v: 'stake', l: 'Earn', ic: 'pools', views: ['stake', 'pools'], tabs: [['stake', 'Stake $BRAWL'], ['pools', 'Pools']] },
+  { v: 'leaders', l: 'Ranks', ic: 'ranks', views: ['leaders', 'cup'], tabs: [['leaders', 'Leaders'], ['cup', 'Cup']] },
+  { href: 'stats', l: 'Stats', ic: 'stats' }
+];
+const navGroup = () => NAV.find(g => g.views?.includes(view));
+const icon = ic => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[ic]}"/></svg>`;
+const nav = () => `<nav class="nav" aria-label="Main">${NAV.map(g => g.href
+  ? `<a href="${g.href}" class="navlink">${icon(g.ic)}${g.l}</a>`
+  : `<button data-act="go" data-v="${g.v}" ${navGroup() === g ? 'aria-current="page"' : ''}>${icon(g.ic)}${g.l}</button>`).join('')}</nav>`;
+function subnav() {
+  const g = navGroup(); if (!g?.tabs || view === 'results' || view === 'pod') return '';
+  const cur = view === 'pod' ? 'tour' : view;
+  return `<div class="subnav" role="tablist" aria-label="${g.l}">${g.tabs.map(([v, l]) => `<button role="tab" data-act="go" data-v="${v}" aria-selected="${cur === v}" class="${cur === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+}
 
 let walletMenu = false;
 const short = n => n >= 1e6 ? (Math.round(n / 1e5) / 10) + 'M' : n >= 1e4 ? Math.round(n / 1e3) + 'K' : fmt(n);
@@ -330,7 +348,7 @@ function render() {
   if (viewer3d && (live || view !== 'fighter' || selKey !== viewer3d.key)) { viewer3d.v?.destroy(); viewer3d = null; }
   if (live) return renderBattle();
   const body = (VIEWS[view] || VIEWS.home)();
-  app.innerHTML = header() + nav() + `<main class="screen">${body}</main>`;
+  app.innerHTML = header() + nav() + `<main class="screen">${subnav()}${body}</main>`;
   const slot = document.getElementById('v3d-slot'); if (slot && viewer3d?.v) slot.replaceWith(viewer3d.v.el);
 }
 // 3D view of one fighter on its page (see arena3d.js makeViewer)
@@ -438,7 +456,7 @@ ${m.positions.length ? `<div style="display:flex;flex-direction:column;gap:10px"
     return `${view === 'market' ? '<div hidden>' : ''}<section class="win" style="text-align:left;padding:18px 16px"><span class="tag">${live ? (info?.saleOpen ? 'Mint open' : 'Minting soon') : 'Coming soon'}</span><h1 style="font-size:40px;margin-top:6px">Brawl Fighters</h1>
 <p>369 limited NFTs from the Brawl team. They already live in the Brawl world as the Brawl House: they're who you fight in practice, who's always open in Versus, and who steps in when a free tournament pod has no rival.</p></section>${view === 'market' ? '</div>' : ''}
 ${live ? `<section class="card" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:20px">Mint</h2>
-${FT.rewardsOn() && info && info.minted < pubCap() && (earnedOf(info.minted + 1) || 0n) > 0n ? `<div class="kv"><span>🎁 Each new fighter comes with Fighter Rewards already waiting inside, ready to claim</span><b>${fmt(brawlWei(earnedOf(info.minted + 1)))} $BRAWL</b></div>` : ''}
+${FT.rewardsOn() && info && info.minted < pubCap() && (earnedOf(info.minted + 1) || 0n) >= 10n ** 18n ? `<div class="kv"><span>🎁 Each new fighter comes with Fighter Rewards already waiting inside, ready to claim</span><b>${fmt(brawlWei(earnedOf(info.minted + 1)))} $BRAWL</b></div>` : ''}
 <div class="kv"><span>Price now</span><b>${fmt(nftStage(info?.minted || 0).price)} PLS each · stage ${nftStage(info?.minted || 0).n} of 3${info ? ` · ${nftStage(info.minted).left} left at this price` : ''}</b></div>
 <div class="stages">${N.prices.map((p, i) => `<div class="${nftStage(info?.minted || 0).n === i + 1 ? 'on' : ''}"><b>Stage ${i + 1}</b><span>NFTs ${i * N.stageSize + 1}-${Math.min((i + 1) * N.stageSize, pubCap())}</span><span>${fmt(p)} PLS</span></div>`).join('')}</div>
 ${info?.raised ? `<div class="kv"><span>Raised so far (all of it into $BRAWL)</span><b>${fmt(info.raised)} PLS</b></div>` : ''}
@@ -1230,7 +1248,7 @@ ${owned ? staminaBar(id) : ''}
 <div class="kv"><span>Picked by guests</span><b>${fmt(r.guest_picks || 0)} times</b></div>
 ${owned && FT.rewardsOn() ? `<div class="kv"><span><b>Fighter Rewards</b><br><span class="muted">${rw ? fmt(brawlWei(rw.daily)) + ' $BRAWL a day per fighter right now' : 'Reading…'}</span></span><b>${rw ? fmt(brawlWei(rw.out[0])) + ' $BRAWL' : '…'}</b></div>
 <button class="btn y" data-act="bf-claim" data-ids="${id}" ${rw && rw.out[0] > 0n ? '' : 'disabled'}>Claim</button>`
-  : FT.rewardsOn() && (earnedOf(id) || 0n) > 0n ? `<div class="kv"><span><b>Fighter Rewards waiting inside</b><br><span class="muted">${stakeAll[id] == null ? 'Kept for this fighter until it\'s minted: its first owner claims it all.' : 'Its owner can claim this any time; it goes with the fighter if sold.'}</span></span><b>${fmt(brawlWei(earnedOf(id)))} $BRAWL</b></div>` : ''}
+  : FT.rewardsOn() && (earnedOf(id) || 0n) >= 10n ** 18n ? `<div class="kv"><span><b>Fighter Rewards waiting inside</b><br><span class="muted">${stakeAll[id] == null ? 'Kept for this fighter until it\'s minted: its first owner claims it all.' : 'Its owner can claim this any time; it goes with the fighter if sold.'}</span></span><b>${fmt(brawlWei(earnedOf(id)))} $BRAWL</b></div>` : ''}
 <p class="muted" style="margin:0"><a href="${esc(FX.meta + id + '.json')}" target="_blank" rel="noopener">Live metadata</a>${chain.isAddr(N.address) ? ` · <a href="${esc(CONFIG.info.item.replace('{contract}', N.address).replace('{id}', id))}" target="_blank" rel="noopener">${esc(CONFIG.info.name)}</a>` : ''}</p></section>`;
 }
 const bfCache = {};
@@ -2144,7 +2162,7 @@ document.addEventListener('submit', e => {
 (async () => {
   if (S.cup.week !== weekId()) S.cup = { week: weekId(), collections: {} };
   const deep = location.hash.match(/^#fighter-(\d{1,3})$/);
-  if (deep) openBf(deep[1]);
+  if (deep) openBf(deep[1]); else hashView();
   if (!S.wallet && S.guestIds?.length) guestLoad(S.guestIds, false); else if (S.wallet) delete S.guestIds;
   if (S.wallet && myBrawl().length) { readStakes(myBrawl().map(FT.brawlId)); FT.loadRows(myBrawl().map(FT.brawlId)).catch(() => {}); }
   render();
@@ -2187,4 +2205,6 @@ document.addEventListener('touchstart', e => { if (e.target.closest && e.target.
 
 document.addEventListener('click', e => { if (walletMenu && !e.target.closest('.wmenu')) { walletMenu = false; render(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && walletMenu) { walletMenu = false; render(); } });
-window.addEventListener('hashchange', () => { const m = location.hash.match(/^#fighter-(\d{1,3})$/); if (m && !live) openBf(m[1]); });
+// Links from the website: play#market, play#earn (or #stake), play#pools, play#ranks, play#cup, play#practice…
+function hashView() { const v = ({ market: 'market', mint: 'market', earn: 'stake', stake: 'stake', pools: 'pools', ranks: 'leaders', leaders: 'leaders', cup: 'cup', practice: 'practice', versus: 'versus', tourneys: 'tour', roster: 'roster' })[location.hash.slice(1)]; if (v) { view = v; if (location.hash === '#mint') mktTab = 'mint'; } }
+window.addEventListener('hashchange', () => { if (live) return; const m = location.hash.match(/^#fighter-(\d{1,3})$/); if (m) return openBf(m[1]); const before = view; hashView(); if (view !== before) { render(); window.scrollTo(0, 0); } });

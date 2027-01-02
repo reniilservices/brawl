@@ -49,3 +49,7 @@
 .wal .card h3{font-size:22px}
 .wal b.big{font:400 30px/1.1 Anton,Impact,sans-serif;color:var(--p);display:block;margin:4px 0}
 @media (max-width:760px){.wal{grid-template-columns:1fr}}
+
+.subh{font:400 22px Anton,Impact,sans-serif;margin:22px 0 10px;letter-spacing:.3px}
+#chain .tiles{margin-bottom:4px}
+.tt code{font-size:12px;word-break:break-all}
