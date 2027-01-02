@@ -275,29 +275,46 @@ ${S.pending?.step === s.id ? '<p class="wait">Waiting for PulseChain…</p>' : '
 ${isNext ? `<button class="btn" data-run="${s.id}" type="button" ${busy ? 'disabled' : ''}>${busy ? 'Working…' : s.id === 'check' ? 'Check' : 'Run'}</button>` : ''}</li>`; }).join('') + '<li class="msg"><p id="stepMsg" class="err" hidden></p></li>';
   $('runNext').disabled = busy || !nx; $('runAll').disabled = busy || !nx;
 }
+// Reward top-ups show what is already running, so nobody adds twice by mistake. A top-up can always be
+// repeated on purpose: the contract adds the new $BRAWL to what's left and spreads it all over the new period.
+async function rewardStatus(name, at, amount, scaled = false) {
+  const R = C(name, at), T = C('BrawlToken', S.addr.token || LIVE.token);
+  const [rate, finish, allow] = await Promise.all([R.rate().catch(() => 0n), R.finish().catch(() => 0n), T.allowance(me, at).catch(() => 0n)]);
+  const now = BigInt(Math.floor(Date.now() / 1000)), running = finish > now;
+  const perDay = running ? Number(ethers.formatEther(rate * 86400n / (scaled ? 10n ** 18n : 1n))) : 0;
+  return { running, perDay, finish: Number(finish), allow, need: E(amount), left: running ? Number(ethers.formatEther((finish - now) * rate / (scaled ? 10n ** 18n : 1n))) : 0 };
+}
+function topUpHtml(id, st, what, amountText) {
+  const until = st.finish ? new Date(st.finish * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  const allowed = st.allow >= st.need;
+  return `<p class="${st.running ? 'ok' : 'muted'}">${st.running ? `Running: ${fmt(Math.round(st.perDay))} $BRAWL a day until ${until} (about ${fmt(Math.round(st.left))} $BRAWL still to stream). You don't need to add more until then.` : st.finish ? `Not running: the last top-up ended ${until}.` : 'Not started yet.'}</p>
+<div class="row"><button class="btn ${allowed ? 'ghost' : ''}" id="${id}Approve" type="button" ${allowed ? 'disabled' : ''}>${allowed ? '✓ 1. Allowed' : '1. Allow ' + what + ' to take it'}</button><button class="btn ${st.running ? 'ghost' : ''}" id="${id}Add" type="button" ${allowed ? '' : 'disabled'}>${st.running ? '2. Add more anyway' : '2. Add ' + amountText}</button></div>`;
+}
+const confirmMore = (st, amount, days) => !st.running || confirm(`Rewards are already running (${fmt(Math.round(st.perDay))} $BRAWL a day, about ${fmt(Math.round(st.left))} still to stream). Adding ${fmt(amount)} more spreads everything left plus the new amount over ${days} days from now. Add it anyway?`);
 async function renderTreasury() {
   const box = $('treasuryBox');
   if (!S.addr.staking || !S.addr.token) { box.innerHTML = '<p class="muted">Available after $BRAWL and staking are deployed.</p>'; return; }
-  if (!signer || !same(me, S.cfg.treasury)) { box.innerHTML = `<p>Connect the treasury wallet (${short(S.cfg.treasury)}) to top up staking rewards: ${fmt(S.cfg.rewardAmount)} $BRAWL over ${S.cfg.rewardDays} days.</p>`; return; }
+  if (!signer || !same(me, S.cfg.treasury)) { box.innerHTML = `<p>Connect the treasury wallet (${short(S.cfg.treasury)}) to top up staking and liquidity locker rewards.</p>`; return; }
   await bundle();
   const bal = await C('BrawlToken', S.addr.token).balanceOf(me).catch(() => 0n);
+  const sSt = await rewardStatus('BrawlStaking', S.addr.staking, S.cfg.rewardAmount);
   box.innerHTML = `<div class="kv"><span>Treasury $BRAWL</span><b>${fmt(ethers.formatEther(bal))}</b></div>
-<p>Top up staking rewards: <b>${fmt(S.cfg.rewardAmount)} $BRAWL</b> over <b>${S.cfg.rewardDays} days</b> (about ${fmt(Number(S.cfg.rewardAmount) * 0.99 / Number(S.cfg.rewardDays))} a day after the burn). Run it again any time to add more.</p>
-<div class="row"><button class="btn" id="tApprove" type="button">1. Allow staking to take it</button><button class="btn" id="tAdd" type="button">2. Add the rewards</button></div>`;
+<p><b>Staking rewards</b>: top up ${fmt(S.cfg.rewardAmount)} $BRAWL over ${S.cfg.rewardDays} days (about ${fmt(Number(S.cfg.rewardAmount) * 0.99 / Number(S.cfg.rewardDays))} a day after the burn).</p>
+${topUpHtml('t', sSt, 'staking', 'staking rewards')}`;
   if (S.addr.farm) {
-    box.insertAdjacentHTML('beforeend', `<hr><p>Top up <b>liquidity locker</b> rewards: <b>${fmt(S.cfg.farmAmount)} $BRAWL</b> over <b>${S.cfg.farmDays} days</b> (about ${fmt(Number(S.cfg.farmAmount) * 0.99 / Number(S.cfg.farmDays))} a day after the burn), shared by everyone staking LP, the locked launch liquidity included.</p>
-<div class="row"><button class="btn" id="fApprove" type="button">1. Allow the farm to take it</button><button class="btn" id="fAdd" type="button">2. Add farm rewards</button></div>
-<p id="fClaimRow"></p>`);
-    $('fApprove').onclick = () => runStep({ id: 'farmApprove', run: () => send('farmApprove', call(C('BrawlToken', S.addr.token), 'approve', S.addr.farm, E(S.cfg.farmAmount))) }, true).then(ok => { delete S.done.farmApprove; save(); if (ok) log('The farm may now take the rewards'); });
-    $('fAdd').onclick = () => runStep({ id: 'farmAdd', run: () => send('farmAdd', call(C('BrawlLPRewards', S.addr.farm), 'addRewards', E(S.cfg.farmAmount), Number(S.cfg.farmDays))) }, true).then(ok => { delete S.done.farmAdd; save(); if (ok) log('liquidity locker rewards added'); });
+    const fSt = await rewardStatus('BrawlLPRewards', S.addr.farm, S.cfg.farmAmount);
+    box.insertAdjacentHTML('beforeend', `<hr><p><b>Liquidity locker rewards</b>: top up ${fmt(S.cfg.farmAmount)} $BRAWL over ${S.cfg.farmDays} days (about ${fmt(Number(S.cfg.farmAmount) * 0.99 / Number(S.cfg.farmDays))} a day after the burn), shared by everyone locking LP, the launch liquidity included.</p>
+${topUpHtml('f', fSt, 'the locker', 'locker rewards')}<p id="fClaimRow"></p>`);
+    $('fApprove').onclick = () => runStep({ id: 'farmApprove', run: () => send('farmApprove', call(C('BrawlToken', S.addr.token), 'approve', S.addr.farm, E(S.cfg.farmAmount))) }, true).then(ok => { delete S.done.farmApprove; save(); if (ok) log('The locker may now take the rewards'); });
+    $('fAdd').onclick = () => { if (!confirmMore(fSt, S.cfg.farmAmount, S.cfg.farmDays)) return; runStep({ id: 'farmAdd', run: () => send('farmAdd', call(C('BrawlLPRewards', S.addr.farm), 'addRewards', E(S.cfg.farmAmount), Number(S.cfg.farmDays))) }, true).then(ok => { delete S.done.farmAdd; save(); if (ok) log('Liquidity locker rewards added'); }); };
     if (same(lpTo(), me)) {
       const F = C('BrawlLPRewards', S.addr.farm), pid = (await F.positionsOf(me).catch(() => []))[0], e = pid ? await F.earned(pid).catch(() => 0n) : 0n;
-      $('fClaimRow').innerHTML = `${launchDays() ? 'To remove the launch liquidity (early, for the penalty), open the Pools page in the game with this wallet. ' : ''}Launch liquidity has earned <b>${fmt(ethers.formatEther(e))} $BRAWL</b>. <button class="btn ghost" id="fClaim" type="button">Claim</button>`;
+      $('fClaimRow').innerHTML = `${launchDays() ? 'To remove the launch liquidity (early, for the penalty), open the Pools page in the game with this wallet. ' : ''}Launch liquidity has earned <b>${fmt(ethers.formatEther(e))} $BRAWL</b>. <button class="btn ghost" id="fClaim" type="button" ${e > 0n ? '' : 'disabled'}>Claim</button>`;
       $('fClaim').onclick = () => runStep({ id: 'farmClaim', run: () => send('farmClaim', call(C('BrawlLPRewards', S.addr.farm), 'claimAll')) }, true).then(ok => { delete S.done.farmClaim; save(); if (ok) log('Launch liquidity rewards claimed'); renderTreasury(); });
     }
   }
   $('tApprove').onclick = () => runStep({ id: 'treasuryApprove', run: () => send('treasuryApprove', call(C('BrawlToken', S.addr.token), 'approve', S.addr.staking, E(S.cfg.rewardAmount))) }, true).then(ok => { delete S.done.treasuryApprove; save(); if (ok) log('Staking may now take the rewards'); });
-  $('tAdd').onclick = () => runStep({ id: 'treasuryAdd', run: () => send('treasuryAdd', call(C('BrawlStaking', S.addr.staking), 'addRewards', E(S.cfg.rewardAmount), Number(S.cfg.rewardDays))) }, true).then(ok => { delete S.done.treasuryAdd; save(); if (ok) log('Staking rewards added'); });
+  $('tAdd').onclick = () => { if (!confirmMore(sSt, S.cfg.rewardAmount, S.cfg.rewardDays)) return; runStep({ id: 'treasuryAdd', run: () => send('treasuryAdd', call(C('BrawlStaking', S.addr.staking), 'addRewards', E(S.cfg.rewardAmount), Number(S.cfg.rewardDays))) }, true).then(ok => { delete S.done.treasuryAdd; save(); if (ok) log('Staking rewards added'); }); };
 }
 function renderResult() {
   const a = S.addr, box = $('resultBox');
@@ -326,7 +343,7 @@ fees.paidLive: true   // only after legal advice`;
 
 // ---------- Brawl Fighters (v1.31): Fighter Rewards and live metadata ----------
 // Works from the launched addresses even in a browser that didn't run the launch.
-const LIVE = { nft: '0xdD873D3D206c021240c0B0b6544cF56a9A4E5b35', token: '0x19468c535270920C87fbCc4A9D3C5fD4bF8191E7', treasury: '0x9b7aeF02a01CabA9Db46E4a831196618b7C6B9d0', fighterRewards: '', market: '' };
+const LIVE = { nft: '0xdD873D3D206c021240c0B0b6544cF56a9A4E5b35', token: '0x19468c535270920C87fbCc4A9D3C5fD4bF8191E7', treasury: '0x9b7aeF02a01CabA9Db46E4a831196618b7C6B9d0', fighterRewards: '0x5a4A3385DBE57c3ff2F0429588FAfeefB730f1a1', market: '0x515A40e1A7B9036D61387E78016a0976A800e395' };
 const META_URL = 'https://brawlonpulse.xyz/meta/';
 const fx = () => ({ nft: S.addr.nft || LIVE.nft, token: S.addr.token || LIVE.token, treasury: S.cfg.treasury || LIVE.treasury, rewards: S.addr.fighterRewards || LIVE.fighterRewards, market: S.addr.market || LIVE.market });
 async function runFx(id, fn) {
@@ -368,6 +385,7 @@ async function renderFighters() {
   html += a.market ? `<div class="kv"><span>Brawl Market</span><b><a href="${SCAN}/address/${a.market}" target="_blank" rel="noopener">${short(a.market)}</a></b></div>${!LIVE.market ? `<p class="ok">Put this address in js/config.js as <code>brawlNft.market</code> to open the market in the game: <code>${a.market}</code></p>` : ''}`
     : `<p>The Brawl Market is not deployed yet: fixed-price listings for Brawl Fighters in PLS or $BRAWL, 5% of each sale to the treasury (${short(a.treasury)}). It has no owner, never holds NFTs or tokens, and its fee can't be changed.</p><div class="row"><button class="btn" id="fxMarket" type="button">Deploy the Brawl Market</button></div>`;
   html += '<hr>';
+  let fxSt = null;
   if (!a.rewards) html += `<p>Fighter Rewards is not deployed yet. It splits the $BRAWL the treasury adds equally over all 369 fighters; whoever holds a fighter claims its share. It has no owner: only the treasury (${short(a.treasury)}) can add rewards, and nobody can take them back.</p><div class="row"><button class="btn" id="fxDeploy" type="button">Deploy Fighter Rewards</button></div>`;
   else {
     const R = C('BrawlFighterRewards', a.rewards);
@@ -376,8 +394,9 @@ async function renderFighters() {
 <div class="kv"><span>Each fighter earns now</span><b>${fmt(ethers.formatEther(daily))} $BRAWL a day${finish > 0n ? ' until ' + new Date(Number(finish) * 1000).toLocaleDateString() : ''}</b></div>
 <div class="kv"><span>Added · claimed</span><b>${fmt(ethers.formatEther(added))} · ${fmt(ethers.formatEther(claimed))} $BRAWL</b></div>
 ${!LIVE.fighterRewards ? `<p class="ok">Put this address in js/config.js as <code>fighters.rewards</code> so the game shows claims: <code>${a.rewards}</code></p>` : ''}`;
+    fxSt = isTreasury ? await rewardStatus('BrawlFighterRewards', a.rewards, (S.fxAmt || '3690000'), true) : null;
     html += isTreasury ? `<p>Top up: <input id="fxAmt" value="${esc(S.fxAmt || '3690000')}" inputmode="numeric" size="12"> $BRAWL over <input id="fxDays" value="${esc(S.fxDays || '30')}" inputmode="numeric" size="4"> days (7 to 365), shared equally by all 369 fighters.</p>
-<div class="row"><button class="btn" id="fxApprove" type="button">1. Allow Fighter Rewards to take it</button><button class="btn" id="fxAdd" type="button">2. Add Fighter Rewards</button></div>`
+${topUpHtml('fx', fxSt, 'Fighter Rewards', 'Fighter Rewards')}`
       : `<p class="muted">Connect the treasury wallet (${short(a.treasury)}) to add Fighter Rewards.</p>`;
   }
   box.innerHTML = html;
@@ -387,7 +406,8 @@ ${!LIVE.fighterRewards ? `<p class="ok">Put this address in js/config.js as <cod
   if ($('fxMeta')) $('fxMeta').onclick = () => runFx('fxMeta', () => send('fxMeta', call(nft, 'setBaseURI', META_URL))).then(ok => { delete S.done.fxMeta; save(); if (ok) log('Live metadata switched on'); });
   if ($('fxDeploy')) $('fxDeploy').onclick = () => runFx('fighterRewards', () => deploy('fighterRewards', 'BrawlFighterRewards', 'fighterRewards', [a.token, a.nft, a.treasury])).then(ok => { if (ok) log('Fighter Rewards deployed: send this address to be added to the game config'); });
   if ($('fxApprove')) $('fxApprove').onclick = () => runFx('fxApprove', () => send('fxApprove', call(C('BrawlToken', a.token), 'approve', a.rewards, amt()[0]))).then(ok => { delete S.done.fxApprove; save(); if (ok) log('Fighter Rewards may now take the $BRAWL'); });
-  if ($('fxAdd')) $('fxAdd').onclick = () => runFx('fxAdd', () => { const [v, d] = amt(); if (d < 7 || d > 365) throw new Error('Pick 7 to 365 days.'); return send('fxAdd', call(C('BrawlFighterRewards', a.rewards), 'addRewards', v, d)); }).then(ok => { delete S.done.fxAdd; save(); if (ok) log('Fighter Rewards added'); });
+  if ($('fxAmt')) $('fxAmt').onchange = () => { S.fxAmt = $('fxAmt').value.replace(/[, ]/g, ''); save(); renderFighters(); };
+  if ($('fxAdd')) $('fxAdd').onclick = () => { if (fxSt && !confirmMore(fxSt, S.fxAmt || '3690000', S.fxDays || '30')) return; runFx('fxAdd', () => { const [v, d] = amt(); if (d < 7 || d > 365) throw new Error('Pick 7 to 365 days.'); return send('fxAdd', call(C('BrawlFighterRewards', a.rewards), 'addRewards', v, d)); }).then(ok => { delete S.done.fxAdd; save(); if (ok) log('Fighter Rewards added'); }); };
 }
 function renderAll() { renderWallet(); renderSettings(); renderSteps(); renderTreasury(); renderFighters().catch(e => log('fighters: ' + (e.shortMessage || e.message))); renderResult(); }
 
