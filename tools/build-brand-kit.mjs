@@ -72,4 +72,12 @@ fs.writeFileSync(out + 'share-1200.html', `<!doctype html><meta charset="utf-8">
 .t h1{font:400 150px/1 Anton,Impact,sans-serif;letter-spacing:3px}.t p{font:800 44px Inter,sans-serif;color:#f3f0ff;text-shadow:0 2px 12px #000}.t p b{color:#00def9}
 </style><div class="b">${await wall(1200, 1200, 200, 240)}
 <div class="t"><img src="data:image/png;base64,${coin}" alt=""><h1 class="grad">BRAWL</h1><p>Every PulseChain NFT is a fighter.<br><b>brawlonpulse.xyz</b></p></div><div class="bar"></div></div>`);
+// 5. Link preview (og:image) 1200x630
+fs.writeFileSync(out + 'og-1200x630.html', `<!doctype html><meta charset="utf-8"><style>${base}${wallCss}
+.b{width:1200px;height:630px;position:relative;overflow:hidden}
+.t{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:10px}
+.t h1{font:400 170px/1 Anton,Impact,sans-serif;letter-spacing:4px;filter:drop-shadow(0 6px 24px rgba(0,0,0,.8))}
+.t p{font:800 40px Inter,sans-serif;color:#f3f0ff;text-shadow:0 2px 12px #000}.t p b{color:#00def9}
+</style><div class="b">${await wall(1200, 630, 190, 60)}
+<div class="t"><h1 class="grad">BRAWL</h1><p>Every PulseChain NFT is a fighter.</p><p style="font-size:30px"><b>369 pixel Brawl Fighters</b> · play free</p></div><div class="bar"></div></div>`);
 console.log('kit pages written to', out);

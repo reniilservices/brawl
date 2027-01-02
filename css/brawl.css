@@ -454,3 +454,14 @@ button,.btn,.chip{touch-action:manipulation;-webkit-tap-highlight-color:transpar
 .subnav::-webkit-scrollbar{display:none}
 .subnav button{flex:1 0 auto;min-height:40px;padding:0 14px;font:800 14px Inter,sans-serif;background:var(--c);color:var(--m);border:2px solid var(--line);cursor:pointer;white-space:nowrap}
 .subnav button.on{color:var(--y);border-color:transparent;background-image:linear-gradient(#211a36,#211a36),var(--pc);background-origin:border-box;background-clip:padding-box,border-box}
+/* v1.37: explanations live in a pop-up */
+.info-fab{align-self:flex-end;display:inline-flex;align-items:center;gap:8px;border:2px solid transparent;background:linear-gradient(#150d26,#150d26) padding-box,var(--pc) border-box;color:var(--p);font:800 13px Inter,sans-serif;padding:7px 14px 7px 8px;border-radius:999px;cursor:pointer;margin-bottom:-4px}
+.info-fab span{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--pc);color:#fff;font:800 14px Georgia,serif;font-style:italic}
+.info-fab:hover{filter:brightness(1.15)}
+.explain-modal{position:fixed;inset:0;z-index:80;background:rgba(5,3,12,.72);backdrop-filter:blur(6px);display:grid;place-items:center;padding:16px;animation:exIn .18s ease-out}
+.explain-box{position:relative;width:min(560px,100%);max-height:86vh;display:flex;flex-direction:column;gap:12px;background:#120b22;border:2px solid transparent;background-image:linear-gradient(#120b22,#120b22),var(--pc);background-origin:border-box;background-clip:padding-box,border-box;border-radius:20px;padding:20px 18px 16px;box-shadow:0 20px 80px rgba(172,13,237,.35)}
+.explain-body{overflow:auto;display:flex;flex-direction:column;gap:10px;padding-right:4px}
+.explain-body .card{margin:0;background:transparent;border:0;padding:0;box-shadow:none}
+.explain-body p{margin:0}
+.explain-x{position:absolute;top:8px;right:10px;background:none;border:0;color:var(--p);font-size:28px;line-height:1;cursor:pointer}
+@keyframes exIn{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:none}}

@@ -19,6 +19,7 @@ import { imageCandidates } from './images.js';
 import { logVisit } from './visit.js';
 import * as WORTH from './worth.js';
 import { shareResult } from './share.js';
+import { arenaBanner, startArena } from './arena-banner.js';
 logVisit('play');
 setTimeout(() => { try { if (S.wallet) WORTH.seen(S.wallet); } catch { /* not loaded yet */ } }, 3000);
 import { tourneyAt, tourneyById, today, field, isUnmatched, playPod } from './tourney.js';
@@ -352,8 +353,33 @@ function render() {
   if (live) return renderBattle();
   const body = (VIEWS[view] || VIEWS.home)();
   app.innerHTML = header() + nav() + `<main class="screen">${subnav()}${body}</main>`;
+  explainify();
   const slot = document.getElementById('v3d-slot'); if (slot && viewer3d?.v) slot.replaceWith(viewer3d.v.el);
 }
+// Less reading on the page: "How it works" sections, long intros and long footnotes move into a pop-up,
+// opened with the ⓘ button and shown by itself the first time a page is opened on this device.
+const explainStore = {};
+function explainify() {
+  const main = app.querySelector('main.screen'); if (!main) return;
+  const parts = [];
+  main.querySelectorAll('.win > p').forEach(p => { const t = p.textContent.trim(); if (t.length > 110 && !p.querySelector('.cd')) { parts.push(`<p>${p.innerHTML}</p>`); const first = (t.match(/^.+?[.!?](\s|$)/) || [t.slice(0, 100) + '…'])[0].trim(); p.textContent = first; } });
+  main.querySelectorAll('[data-explain]').forEach(el => { el.removeAttribute('data-explain'); parts.push(el.outerHTML); el.remove(); });
+  main.querySelectorAll(':scope > p.muted').forEach(p => { if (p.textContent.trim().length > 220) { parts.push(`<p class="muted">${p.innerHTML}</p>`); p.remove(); } });
+  if (!parts.length) return;
+  explainStore[view] = parts.join('');
+  const btn = document.createElement('button'); btn.className = 'info-fab'; btn.dataset.act = 'explain'; btn.setAttribute('aria-label', 'How this page works'); btn.innerHTML = '<span>i</span> How it works';
+  main.prepend(btn);
+  let seen = {}; try { seen = JSON.parse(localStorage.getItem('brawl.explained') || '{}'); } catch { /* private mode */ }
+  if (!seen[view] && !document.querySelector('.explain-modal')) { seen[view] = 1; try { localStorage.setItem('brawl.explained', JSON.stringify(seen)); } catch { /* ignore */ } setTimeout(() => openExplain(), 350); }
+}
+function openExplain() {
+  const html = explainStore[view]; if (!html || document.querySelector('.explain-modal')) return;
+  const m = document.createElement('div'); m.className = 'explain-modal'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true');
+  m.innerHTML = `<div class="explain-box"><button class="explain-x" data-act="explain-close" aria-label="Close">×</button><div class="explain-body">${html}</div><button class="btn" data-act="explain-close">Got it</button></div>`;
+  m.addEventListener('click', e => { if (e.target === m) m.remove(); });
+  document.body.appendChild(m);
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelector('.explain-modal')?.remove(); });
 // 3D view of one fighter on its page (see arena3d.js makeViewer)
 function openViewer(key) {
   const f = S.fighters[key]; if (!f) return;
@@ -374,13 +400,13 @@ const VIEWS = {
     const cur = me && tierFor(me.weight);
     return `<section class="win" style="text-align:left;padding:18px 16px"><span class="tag">${live_ ? 'Live' : 'Coming with $BRAWL'}</span><h1 style="font-size:40px;margin-top:6px">Stake $BRAWL</h1>
 <p>Lock $BRAWL for a staker tier in Brawl and a share of the staking rewards the treasury adds. Lock longer to earn a bigger share.</p></section>
-<section class="card"><h2 style="font-size:20px">How it works</h2>
+<section class="card" data-explain><h2 style="font-size:20px">How it works</h2>
 <div class="kv"><span>Lock for 30, 90 or 180 days. While locked, your weight is what you staked × 1, × 2 or × 3.</span></div>
 <div class="kv"><span>Rewards: the Brawl treasury adds $BRAWL to a reward pot that streams out every second, shared by weight. Claim any time, even while locked.</span></div>
 <div class="kv"><span>Rewards come only from what the treasury adds. Nothing is minted, and when the pot runs dry rewards pause until the next top-up.</span></div>
 <div class="kv"><span>After the unlock date you can take your stake back, or lock again. An unlocked stake counts × 1 until you relock.</span></div>
 <div class="kv"><span>The token's 1% burn applies to staking, unstaking and each claim. The contract has no owner and no fees of its own.</span></div></section>
-<section class="card"><h2 style="font-size:20px">Tiers and perks</h2>${tierRows}
+<section class="card" data-explain><h2 style="font-size:20px">Tiers and perks</h2>${tierRows}
 <div class="kv"><span>Every tier: a staker badge next to your name on the leaderboard. Tiers use your weight, so longer locks reach them sooner.</span></div>
 <div class="kv"><span>Planned: cheaper paid tournament entries by tier, once paid tiers open. Not live yet.</span></div></section>
 ${!live_ ? '<p class="card dark" style="margin:0;font-weight:800">Staking opens when $BRAWL launches.</p>'
@@ -408,7 +434,7 @@ ${me.amount ? `<button class="btn alt" data-act="unstake" ${Date.now() / 1000 >=
     const link = u => esc(String(u).replace('{token}', T || ''));
     const head = `<section class="win" style="text-align:left;padding:18px 16px"><span class="tag">${live_ ? 'Live' : 'Coming with $BRAWL'}</span><h1 style="font-size:40px;margin-top:6px">Pools</h1>
 <p>Add PLS and $BRAWL to the PulseX pool, lock it for 30, 90 or 180 days, and earn $BRAWL the treasury adds.</p></section>
-<section class="card"><h2 style="font-size:20px">How it works</h2>
+<section class="card" data-explain><h2 style="font-size:20px">How it works</h2>
 <div class="kv"><span>1. Add PLS and $BRAWL here. They go into the PulseX pool and your share is locked for 30, 90 or 180 days.</span></div>
 <div class="kv"><span>2. Longer locks earn more: ×1, ×2 or ×3. The treasury tops up a $BRAWL reward pot that streams out every second, shared by that weight. Claim any time, even while locked.</span></div>
 <div class="kv"><span>3. Leaving early costs part of your liquidity: 20% at the start, shrinking day by day to nothing at your unlock date. That goes straight to everyone still locked, as a bonus you can claim.</span></div>
@@ -471,7 +497,7 @@ ${FT.rewardsOn() && info && info.minted < pubCap() && (earnedOf(info.minted + 1)
 <div class="stages">${N.prices.map((p, i) => `<div class="${nftStage(info?.minted || 0).n === i + 1 ? 'on' : ''}"><b>Stage ${i + 1}</b><span>NFTs ${i * N.stageSize + 1}-${Math.min((i + 1) * N.stageSize, pubCap())}</span><span>${fmt(p)} PLS</span></div>`).join('')}</div>
 ${info?.raised ? `<div class="kv"><span>Raised so far (all of it into $BRAWL)</span><b>${fmt(info.raised)} PLS</b></div>` : ''}
 ${info && info.minted >= pubCap() ? '<p style="margin:0;font-weight:800">The public sale is sold out. The last 111 are kept for the treasury. Buy one from a holder on a marketplace.</p>' : !info ? '<p class="muted" style="margin:0"><span class="pulse-dot"></span> Checking the sale on PulseChain…</p>' : info.saleOpen ? `<div class="row">${[1, 3, 10].filter(n => !info || n <= pubCap() - info.minted || n === 1).map(n => `<button class="btn ${n === 1 ? 'y' : 'alt'}" data-act="nft-mint" data-n="${n}" ${S.wallet ? '' : 'disabled'}>Mint ${n}</button>`).join('')}</div>${S.wallet ? '' : '<p class="muted" style="margin:0">Connect a wallet to mint.</p>'}` : '<p class="muted" style="margin:0">The sale isn\'t open yet.</p>'}</section>` : `<p class="card dark" style="margin:0;font-weight:800">Minting isn't open yet. Follow <a href="https://x.com/BrawlonPulse" target="_blank" rel="noopener">@BrawlonPulse</a> for the date.</p>`}
-<section class="card"><h2 style="font-size:20px">A stake in $BRAWL inside every NFT</h2>
+<section class="card" data-explain><h2 style="font-size:20px">A stake in $BRAWL inside every NFT</h2>
 <div class="kv"><span>30% of all $BRAWL is set aside for the 369 NFTs. It streams into them evenly over 3 years, starting at the first mint.</span></div>
 <div class="kv"><span>An NFT starts earning the moment it's minted. Its stake moves with it when it's sold.</span></div>
 <div class="kv"><span>A stake can't be withdrawn: the tokens stay locked in the stake contract for good. Holding the NFT means holding that share of Brawl.</span></div>
@@ -479,7 +505,7 @@ ${info && info.minted >= pubCap() ? '<p style="margin:0;font-weight:800">The pub
 <div class="kv"><span>Every $BRAWL transfer burns 1%.</span></div>
 <div class="kv"><span>${fmt(pubCap())} for the public · ${fmt(N.supply - pubCap())} kept for the treasury (30%). The treasury's fighters are minted later, at the going price, like anyone's.</span></div>
 ${live && info ? `<div class="kv"><span>Minted</span><b>${info.minted} / ${pubCap()} public</b></div><div class="kv"><span>Streamed so far</span><b>${fmt(info.streamed)} BRAWL</b></div>` : ''}</section>
-<section class="card"><h2 style="font-size:20px">Holder perks</h2>
+<section class="card" data-explain><h2 style="font-size:20px">Holder perks</h2>
 <div class="kv"><span>⚔️ Your Brawl Fighters join your roster and fight for you in Versus and tournaments.</span><b class="tag">Live</b></div>
 <div class="kv"><span>📈 A power tier from the $BRAWL inside: Bronze at 1M up to Diamond at 50M, +2% to +10% to every stat. The stake only grows, so your fighter only gets stronger.</span><b class="tag">Live</b></div>
 <div class="kv"><span>⚡ Stamina: each Versus or tournament entry uses ${FX.stamina.cost} of ${FX.stamina.max}, and it refills in ${FX.stamina.refillHours} hours. Fighting never drains the NFT's value.</span><b class="tag">Live</b></div>
@@ -505,7 +531,7 @@ ${mine.length ? (() => { const ids = mine.map(f => Number(f.tokenId)), rw = rewa
   <div class="art">${heroArt()}</div>
   <div class="body">
     <h1>${tn.phase === 'entry' ? 'Entries open' : 'Next tournament'} · ${clock(nx.start)}</h1>
-    <p style="margin:0">${tn.phase === 'entry' ? `Entries close in <b class="cd" data-to="${tn.entryEnds}">${left(tn.entryEnds)}</b>.` : `Entries open in <b class="cd" data-to="${nx.start}">${left(nx.start)}</b>.`} A tournament every 3 hours. Build pods of 3 NFTs and enter each one: your pod faces 3 other players' pods, one per round.</p>
+    <p style="margin:0">${tn.phase === 'entry' ? `Entries close in <b class="cd" data-to="${tn.entryEnds}">${left(tn.entryEnds)}</b>.` : `Entries open in <b class="cd" data-to="${nx.start}">${left(nx.start)}</b>.`} A tournament every 3 hours.</p>
     <button class="btn y" data-act="go" data-v="tour">${tn.phase === 'entry' ? `Enter a pod · ${priceOf(FEES.tiers[0])}` : 'See tournaments'}</button>
   </div>
 </section>
@@ -687,7 +713,7 @@ ${mine.length ? `<section class="sec"><h2>Your entries (${mine.length})</h2><div
   const n = S.tour[t.id]?.entries?.length || 0;
   return `<div class="kv"><span><b>${clock(t.start)}</b> · entries ${clock(t.start)}–${clock(t.entryEnds)}, play to ${clock(t.playEnds)}${n ? ` · you: ${n}` : ''}</span><b style="${t.id === tn.id ? 'color:var(--r)' : ''}">${st}</b></div>`; }).join('')}</section>
 ${online ? tourHistOnline(tn) : ''}${!online && S.tourHist.length ? `<section class="card"><h2 style="font-size:20px">Your results</h2>${S.tourHist.slice(0, 8).map(h => `<div class="kv"><span>${esc(h.when)} · ${esc(h.team)}</span><b>${h.refund ? 'Refunded' : ['1st', '2nd', '3rd', '4th'][h.place] + ' · +' + fmt(h.payout)}</b></div>`).join('')}</section>` : ''}
-<section class="card"><h2 style="font-size:20px">How it works</h2>
+<section class="card" data-explain><h2 style="font-size:20px">How it works</h2>
 <div class="kv"><span>Every 3 hours: 1 hour to enter, 1 hour of play (a round every 20 minutes), then 1 hour cooldown.</span></div>
 <div class="kv"><span>A pod is 3 of your NFTs. Build as many pods as you have NFTs for (10 NFTs = 3 pods), then enter each pod yourself${FEES.paidLive ? ` in one tier: ${FEES.tiers.map(t => `${t.name} ${priceOf(t)}`).join(', ')}. Paid entries go from your wallet into the Brawl escrow contract` : '. Entry is free for now'}.</span></div>
 <div class="kv"><span>Every pod entered plays in one table, however many there are. Each round pairs pods on similar points, never two pods from the same wallet and never the same two pods twice: 3 points for a win, 1 for a loss. After 3 rounds the table is ranked by points, then wins, then power.</span></div>
@@ -757,7 +783,7 @@ ${mine && mine.rank > 50 ? `<div class="tr lb gap"><span></span><span class="mut
 ${S.wallet && rows && !mine ? '<p class="muted" style="margin:0">You\'re not on the board yet: win a fight in a tournament or Versus.</p>' : ''}
 ${!S.wallet ? '<p class="muted" style="margin:0">Connect your wallet to see where you rank.</p>' : ''}
 ${past.length ? `<section class="sec"><h2>Past seasons</h2><div class="list">${past.map(id => { const top = awards.rows.filter(a => a.season === id).slice(0, 3); return `<div class="item" style="grid-template-columns:minmax(0,1fr)"><span><span class="nm">${esc(seasonName(id).label)} · ${esc(seasonName(id).month)}</span><br><span style="font-size:13px;font-weight:700">${top.map(a => `${medal(a.place)} ${playerName(a)} (${fmt(a.wins)} wins)`).join(' &nbsp; ')}</span></span></div>`; }).join('')}</div></section>` : ''}
-<section class="card"><h2 style="font-size:20px">How it's ranked</h2>
+<section class="card" data-explain><h2 style="font-size:20px">How it's ranked</h2>
 <div class="kv"><span>Wins counts every fight your pods win, once the fight has been shown.</span></div>
 <div class="kv"><span>Points are tournament points: 3 for a win, 1 for a loss.</span></div>
 ${FEES.paidLive ? '<div class="kv"><span>PLS won is paid-tier winnings from finished tournaments.</span></div>' : ''}
@@ -787,7 +813,7 @@ ${rows.slice(0, 12).map((r, k) => {
   <div class="nftrank">${colLink ? `<div class="links" style="margin-bottom:4px">${colLink}</div>` : ''}
   ${list.length ? list.map((n, i) => `<div class="nr"><b class="rk">${i + 1}</b>${pic(n)}<span><b>${esc(n.name)}</b><br><span class="muted"><b style="color:var(--y)">${fmt(cupScore(n))} pts</b> · ${n.wins} wins · power ${n.power || '–'} · ${n.cls}${n.mine ? ' · yours' : ''}</span>${buyLinks(n) || `<br><span class="muted">Not for sale</span>`}</span></div>`).join('') : '<p class="muted" style="margin:0">No wins recorded for single NFTs yet.</p>'}
   </div></details>`; }).join('')}</div>
-<section class="card"><h2 style="font-size:20px">How prizes work</h2>
+<section class="card" data-explain><h2 style="font-size:20px">How prizes work</h2>
 <div class="kv"><span>Every win by an NFT fighter counts for its collection.</span></div>
 <div class="kv"><span>The Cup ranks collections by their NFTs' wins each week${FEES.paidLive ? '. Any Cup prize comes from the treasury share of paid pots' : ''}.</span></div>
 <div class="kv"><span>NFTs inside a collection are ranked by Cup points: ${CONFIG.cup.perWin} per win plus power ÷ ${CONFIG.cup.powerDiv}.</span></div>
@@ -829,18 +855,11 @@ function walletCard() {
 // off in front. Falls back to the drawn poster until a wallet has 2+ NFTs to show.
 const inHero = f => !f.demo && !(S.heroShow || []).includes(f.key) ? !((S.heroHide || []).includes(f.key) || CONFIG.heroHideCollections.some(c => c.toLowerCase() === String(f.collection).toLowerCase())) : !f.demo;
 function heroArt() {
-  const seen = new Set(), list = fighters().filter(inHero).filter(f => { const k = (f.images || [])[0] || f.image || f.key; if (seen.has(k)) return false; seen.add(k); return true; });
-  if (list.length < 2) {
-    // No wallet NFTs yet: this device's last wallet (if disconnected), else the showcase collections.
-    const stashed = Object.values(S.stash || {}).flatMap(st => Object.values(st.fighters || {})).filter(inHero);
-    const show = stashed.length >= 2 ? stashed : showcaseList;
-    if (show.length < 2) return posterSVG();
-    return collageHTML(show, show[0], show.find(f => f.collection !== show[0].collection) || show[1]);
-  }
-  const team = [];
-  const byPower = [...list].sort((a, b) => withStats(b).s.power - withStats(a).s.power);
-  const [a, b] = [...new Set([...team, ...byPower])].slice(0, 2);
-  return collageHTML(list, a, b);
+  // Challenger: the player's strongest NFT that isn't a Brawl Fighter (else their best Brawl Fighter, else a showcase NFT).
+  startArena();
+  const mine = fighters().filter(inHero).map(withStats).sort((x, y) => y.s.power - x.s.power).map(x => x.f);
+  const f = mine.find(x => !isBrawlNft(x.contract)) || mine[0] || Object.values(S.stash || {}).flatMap(st => Object.values(st.fighters || {})).filter(inHero)[0] || showcaseList[0];
+  return arenaBanner(f ? { html: pic(f), name: f.name } : null);
 }
 let showcaseList = [];
 function collageHTML(list, a, b) {
@@ -912,7 +931,7 @@ ${!rows.length ? '<section class="card dark"><b>Nothing counted yet.</b></sectio
 ${top.map(row).join('')}
 ${mine && mine.rank > 100 ? `<div class="tr lb worth gap"><span></span><span class="muted">…</span></div>${row(mine)}` : ''}</div>`}`}
 ${!S.wallet ? '<p class="muted" style="margin:0">Connect your wallet to join the board.</p>' : ''}
-<section class="card"><h2 style="font-size:20px">How worth is counted</h2>
+<section class="card" data-explain><h2 style="font-size:20px">How worth is counted</h2>
 <div class="kv"><span>PLS in the wallet, plus $BRAWL in the wallet, staked $BRAWL and unclaimed staking rewards.</span></div>
 <div class="kv"><span>Pool liquidity, loose or locked in the Brawl pools, at its share of the PulseX pool, plus unclaimed pool rewards.</span></div>
 <div class="kv"><span>Brawl Fighters: the $BRAWL locked inside each one plus its unclaimed Fighter Rewards.</span></div>
@@ -2197,6 +2216,8 @@ document.addEventListener('click', async e => {
   else if (a === 'board-period') { board.period = b.dataset.k; render(); }
   else if (a === 'board-mode') { board.mode = b.dataset.k; render(); }
   else if (a === 'lp-mode') { lpMode = b.dataset.k; render(); }
+  else if (a === 'explain') openExplain();
+  else if (a === 'explain-close') document.querySelector('.explain-modal')?.remove();
   else if (a === 'share-x') { const pics = S.team.map(k => S.fighters[k]).filter(f => f && isBrawlNft(f.contract)).map(f => pixelUrl(f.tokenId));
     toast('Making your result card…'); shareResult(S.last, pics).then(w => { if (w === 'saved') toast('Result card saved: attach it to your post on X.', 6000); }).catch(() => toast('Couldn\'t share this time.')); }
   else if (a === 'zap-finish') doZapFinish();

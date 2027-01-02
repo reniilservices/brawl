@@ -1,0 +1,30 @@
+/* Arena banner (v1.37): pixel Brawl Fighters behind a challenger-vs-champion face-off */
+.arena-banner{position:relative;width:100%;height:100%;min-height:220px;overflow:hidden;background:radial-gradient(70% 90% at 50% 60%,#2a1155 0,#0b0716 75%);isolation:isolate}
+.ab-rows{position:absolute;inset:-6% -2%;display:flex;flex-direction:column;justify-content:center;gap:10px;transform:rotate(-4deg);opacity:.5}
+.ab-row{display:flex;gap:10px;width:max-content;animation:abScroll 60s linear infinite}
+.ab-row.rev{animation-direction:reverse;animation-duration:70s}
+.ab-row img{width:clamp(64px,9vw,110px);aspect-ratio:1;image-rendering:pixelated;border-radius:8px;box-shadow:0 0 0 3px #0b0716;display:block}
+@keyframes abScroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+.ab-shade{position:absolute;inset:0;background:radial-gradient(55% 70% at 50% 50%,rgba(11,7,22,.2),rgba(11,7,22,.85) 100%)}
+.ab-fight{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:clamp(6px,2vw,24px);padding-bottom:22px}
+.ab-card{position:relative;width:clamp(110px,30%,210px);display:flex;flex-direction:column;align-items:center;gap:4px;animation:abBob 2.4s ease-in-out infinite}
+.ab-card.r{animation-delay:-1.2s}
+.ab-pic{width:100%;aspect-ratio:1;border-radius:14px;overflow:hidden;background:#0b0716;border:3px solid transparent;background-clip:padding-box;box-shadow:0 0 0 3px var(--c,#00def9),0 14px 40px rgba(0,0,0,.6)}
+.ab-card.l .ab-pic{--c:#00def9;transform:rotate(-4deg)}
+.ab-card.r .ab-pic{--c:#f40b74;transform:rotate(4deg)}
+.ab-pic img,.ab-pic svg,.ab-pic .pic{width:100%;height:100%;object-fit:cover;display:block}
+.ab-pic img.px{image-rendering:pixelated}
+.ab-name{font:800 clamp(11px,1.6vw,14px)/1.1 Inter,system-ui,sans-serif;color:#fff;background:rgba(7,6,12,.8);padding:3px 8px;border-radius:6px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ab-side{font:800 10px/1 Inter,system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--c2,#00def9)}
+.ab-card.r .ab-side{--c2:#ffd23d}
+.ab-burst{width:clamp(70px,16%,120px);flex:none;animation:abPulse 1.7s ease-in-out infinite;filter:drop-shadow(0 6px 18px rgba(244,11,116,.5))}
+.ab-tag{position:absolute;left:0;right:0;bottom:8px;text-align:center;font:400 clamp(13px,2.2vw,20px)/1 Anton,Impact,sans-serif;letter-spacing:.06em;color:#f3f0ff;text-shadow:0 2px 10px #000}
+.ab-tag b{font-weight:400;color:#ffd23d}
+@keyframes abBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes abPulse{0%,100%{transform:scale(1) rotate(0)}50%{transform:scale(1.08) rotate(4deg)}}
+/* the champion steps in: the challenger takes a hit */
+.arena-banner.hit .ab-card.r{animation:abLunge .45s ease-out}
+.arena-banner.hit .ab-card.l .ab-pic{animation:abHurt .45s ease-out}
+@keyframes abLunge{0%{transform:translateX(0)}35%{transform:translateX(-28%) scale(1.06)}100%{transform:translateX(0)}}
+@keyframes abHurt{0%,100%{filter:none}30%{filter:brightness(2.2) saturate(0)}45%{transform:rotate(-4deg) translateX(-8px)}60%{transform:rotate(-4deg) translateX(5px)}}
+@media (prefers-reduced-motion:reduce){.ab-row,.ab-card,.ab-burst{animation:none}.arena-banner.hit .ab-card.r,.arena-banner.hit .ab-card.l .ab-pic{animation:none}}
