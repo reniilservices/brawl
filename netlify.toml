@@ -98,6 +98,11 @@
     Content-Type = "application/json"
     Cache-Control = "public, max-age=3600"
 
+[[redirects]]
+  from = "/nft/img/:id"
+  to = "/nft/img/:id.png"
+  status = 200
+
 [[headers]]
   for = "/nft/img/*"
   [headers.values]

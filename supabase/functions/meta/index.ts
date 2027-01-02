@@ -2,7 +2,7 @@
 // The NFT's tokenURI is https://brawlonpulse.xyz/meta/<id>.json, which the website forwards here.
 // Everything is worked out on each request from the chain and the game: class, skill and stats come from
 // the same code as the game (stats.js), the tier from the $BRAWL locked inside the NFT, and the record and
-// stamina from the server's bf_fighters table. The picture is fixed (brawlonpulse.xyz/nft/img/<id>.svg).
+// stamina from the server's bf_fighters table. The picture is fixed (brawlonpulse.xyz/nft/img/<id>.png, also .svg).
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { makeFighter, finalStats, brawlMeta, brawlStyle, stakeTier, staminaNow, STATS } from './stats.js';
 import { CONFIG } from './config.js';
@@ -36,7 +36,7 @@ async function meta(id: number) {
     name: `Brawl Fighter #${id}`,
     description: `Brawl Fighter #${id} plays in Brawl (brawlonpulse.xyz), the PulseChain NFT auto-battler. Anyone can fight with it as a guest; its owner gets its power tier, its stamina and its share of Fighter Rewards. ` +
       `The $BRAWL locked inside it sets its tier and moves with it when it is sold. Stats update live from the game.`,
-    image: FX.art + id + '.svg',
+    image: FX.art + id + '.png',
     external_url: `https://brawlonpulse.xyz/play#fighter-${id}`,
     attributes: [
       { trait_type: 'Class', value: f.cls },

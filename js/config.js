@@ -1,6 +1,6 @@
 // Brawl game settings. Change numbers here to tune the game.
 export const CONFIG = {
-  version: '1.34.0',
+  version: '1.34.1',
   formula: 'Power v2',
   // WalletConnect / Reown project ID (free at dashboard.reown.com). Add your site's
   // domain to the project's allowed domains. Leave empty to use browser wallets only.
@@ -63,7 +63,7 @@ export const CONFIG = {
     stamina: { max: 100, cost: 20, refillHours: 24 },
     rewards: '0x5a4A3385DBE57c3ff2F0429588FAfeefB730f1a1',  // BrawlFighterRewards (deployed 2 Jan 2027)
     meta: 'https://brawlonpulse.xyz/meta/',         // live metadata: tokenURI = meta + id + '.json'
-    art: 'https://brawlonpulse.xyz/nft/img/',       // fighter pictures: art + id + '.svg'
+    art: 'https://brawlonpulse.xyz/nft/img/',       // fighter pictures: art + id + '.png' (or .svg)
     guestRoster: 9                                  // Brawl Fighters a guest gets to pick from
   },
   // $BRAWL staking (contracts/BrawlStaking.sol, from launched.json): perk tiers plus treasury-funded rewards.
