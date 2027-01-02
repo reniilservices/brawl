@@ -353,6 +353,17 @@ async function renderFighters() {
   html += metaOk ? '<p class="ok">Live metadata is on: marketplaces read each fighter\'s tier, stats, stamina and record.</p>'
     : isOwner ? `<p>Point the metadata at <b>${META_URL}</b> so marketplaces show live stats. Don't press "freeze" on the contract afterwards: freezing would stop the stats from updating.</p><div class="row"><button class="btn" id="fxMeta" type="button">Set live metadata</button></div>`
     : `<p class="muted">Connect the NFT owner wallet (${owner ? short(owner) : 'the launch wallet'}) to switch on live metadata.</p>`;
+  // Public sale cap: 258 for the public, 111 (30%) kept for the treasury. The contract has no cap of its own,
+  // so the NFT owner closes the sale when the public share is gone.
+  const [minted, open] = await Promise.all([nft.totalSupply().then(Number).catch(() => 0), nft.saleOpen().catch(() => false)]);
+  const CAP = 258, left = CAP - minted;
+  html += `<hr><div class="kv"><span>Public sale</span><b>${minted} / ${CAP} minted · ${open ? 'open' : 'closed'}</b></div>`;
+  html += !open ? `<p class="muted">The sale is closed.${minted < CAP ? ' Open it again only to continue the public sale, or to mint the treasury\'s fighters (then close it straight after).' : ' The remaining ' + (369 - minted) + ' are kept for the treasury.'}</p>`
+    : minted >= CAP ? `<p class="err">The public share is sold out (${minted} minted): close the sale now so no one else can mint.</p>`
+    : left <= 10 ? `<p class="err">Only ${left} public fighters left. Close the sale as soon as #${CAP} is minted (the site already stops at ${CAP}, but the contract doesn't).</p>`
+    : `<p class="muted">${left} public fighters left. The site stops selling at ${CAP}; when it gets there, close the sale here.</p>`;
+  if (isOwner) html += `<div class="row"><button class="btn ${open && minted >= CAP - 10 ? '' : 'ghost'}" id="fxSale" type="button">${open ? 'Close the sale' : 'Open the sale'}</button></div>`;
+  else if (open && minted >= CAP - 10) html += `<p class="muted">Connect the NFT owner wallet (${owner ? short(owner) : 'the launch wallet'}) to close the sale.</p>`;
   html += '<hr>';
   if (!a.rewards) html += `<p>Fighter Rewards is not deployed yet. It splits the $BRAWL the treasury adds equally over all 369 fighters; whoever holds a fighter claims its share. It has no owner: only the treasury (${short(a.treasury)}) can add rewards, and nobody can take them back.</p><div class="row"><button class="btn" id="fxDeploy" type="button">Deploy Fighter Rewards</button></div>`;
   else {
@@ -368,6 +379,7 @@ ${!LIVE.fighterRewards ? `<p class="ok">Put this address in js/config.js as <cod
   }
   box.innerHTML = html;
   const amt = () => { S.fxAmt = $('fxAmt').value.replace(/[, ]/g, ''); S.fxDays = $('fxDays').value; save(); return [E(S.fxAmt), Number(S.fxDays)]; };
+  if ($('fxSale')) $('fxSale').onclick = () => { if (!open && !confirm('Open the sale again? Anyone can mint while it is open.')) return; runFx('fxSale', () => send('fxSale', call(nft, 'setSale', !open))).then(ok => { delete S.done.fxSale; save(); if (ok) log(open ? 'Sale closed' : 'Sale opened'); }); };
   if ($('fxMeta')) $('fxMeta').onclick = () => runFx('fxMeta', () => send('fxMeta', call(nft, 'setBaseURI', META_URL))).then(ok => { delete S.done.fxMeta; save(); if (ok) log('Live metadata switched on'); });
   if ($('fxDeploy')) $('fxDeploy').onclick = () => runFx('fighterRewards', () => deploy('fighterRewards', 'BrawlFighterRewards', 'fighterRewards', [a.token, a.nft, a.treasury])).then(ok => { if (ok) log('Fighter Rewards deployed: send this address to be added to the game config'); });
   if ($('fxApprove')) $('fxApprove').onclick = () => runFx('fxApprove', () => send('fxApprove', call(C('BrawlToken', a.token), 'approve', a.rewards, amt()[0]))).then(ok => { delete S.done.fxApprove; save(); if (ok) log('Fighter Rewards may now take the $BRAWL'); });

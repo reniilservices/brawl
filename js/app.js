@@ -440,7 +440,8 @@ ${m.positions.length ? `<div style="display:flex;flex-direction:column;gap:10px"
 <div class="kv"><span>A stake can't be withdrawn: the tokens stay locked in the stake contract for good. Holding the NFT means holding that share of Brawl.</span></div>
 <div class="kv"><span>On top of that, half of what you pay buys $BRAWL on PulseX straight into your NFT's own stake, locked for good. The other half goes into the $BRAWL/PLS pool, and that liquidity is locked for good too. Nothing goes to the treasury.</span></div>
 <div class="kv"><span>Every $BRAWL transfer burns 1%.</span></div>
-${live && info ? `<div class="kv"><span>Minted</span><b>${info.minted} / ${N.supply}</b></div><div class="kv"><span>Streamed so far</span><b>${fmt(info.streamed)} BRAWL</b></div>` : ''}</section>
+<div class="kv"><span>${fmt(pubCap())} for the public · ${fmt(N.supply - pubCap())} kept for the treasury (30%). The treasury's fighters are minted later, at the going price, like anyone's.</span></div>
+${live && info ? `<div class="kv"><span>Minted</span><b>${info.minted} / ${pubCap()} public</b></div><div class="kv"><span>Streamed so far</span><b>${fmt(info.streamed)} BRAWL</b></div>` : ''}</section>
 <section class="card"><h2 style="font-size:20px">Holder perks</h2>
 <div class="kv"><span>⚔️ Your Brawl Fighters join your roster and fight for you in Versus and tournaments.</span><b class="tag">Live</b></div>
 <div class="kv"><span>📈 A power tier from the $BRAWL inside: Bronze at 1M up to Diamond at 50M, +2% to +10% to every stat. The stake only grows, so your fighter only gets stronger.</span><b class="tag">Live</b></div>
@@ -452,9 +453,9 @@ ${live && info ? `<div class="kv"><span>Minted</span><b>${info.minted} / ${N.sup
 </section>
 ${live ? `<section class="card" style="display:flex;flex-direction:column;gap:10px"><h2 style="font-size:20px">Mint</h2>
 <div class="kv"><span>Price now</span><b>${fmt(nftStage(info?.minted || 0).price)} PLS each · stage ${nftStage(info?.minted || 0).n} of 3${info ? ` · ${nftStage(info.minted).left} left at this price` : ''}</b></div>
-<div class="stages">${N.prices.map((p, i) => `<div class="${nftStage(info?.minted || 0).n === i + 1 ? 'on' : ''}"><b>Stage ${i + 1}</b><span>NFTs ${i * N.stageSize + 1}-${(i + 1) * N.stageSize}</span><span>${fmt(p)} PLS</span></div>`).join('')}</div>
+<div class="stages">${N.prices.map((p, i) => `<div class="${nftStage(info?.minted || 0).n === i + 1 ? 'on' : ''}"><b>Stage ${i + 1}</b><span>NFTs ${i * N.stageSize + 1}-${Math.min((i + 1) * N.stageSize, pubCap())}</span><span>${fmt(p)} PLS</span></div>`).join('')}</div>
 ${info?.raised ? `<div class="kv"><span>Raised so far (all of it into $BRAWL)</span><b>${fmt(info.raised)} PLS</b></div>` : ''}
-${info?.saleOpen ? `<div class="row">${[1, 3, 10].map(n => `<button class="btn ${n === 1 ? 'y' : 'alt'}" data-act="nft-mint" data-n="${n}" ${S.wallet ? '' : 'disabled'}>Mint ${n}</button>`).join('')}</div>${S.wallet ? '' : '<p class="muted" style="margin:0">Connect a wallet to mint.</p>'}` : '<p class="muted" style="margin:0">The sale isn\'t open yet.</p>'}</section>` : `<p class="card dark" style="margin:0;font-weight:800">Minting isn't open yet. Follow <a href="https://x.com/BrawlonPulse" target="_blank" rel="noopener">@BrawlonPulse</a> for the date.</p>`}
+${info && info.minted >= pubCap() ? '<p style="margin:0;font-weight:800">The public sale is sold out. The last 111 are kept for the treasury. Buy one from a holder on a marketplace.</p>' : info?.saleOpen ? `<div class="row">${[1, 3, 10].filter(n => !info || n <= pubCap() - info.minted || n === 1).map(n => `<button class="btn ${n === 1 ? 'y' : 'alt'}" data-act="nft-mint" data-n="${n}" ${S.wallet ? '' : 'disabled'}>Mint ${n}</button>`).join('')}</div>${S.wallet ? '' : '<p class="muted" style="margin:0">Connect a wallet to mint.</p>'}` : '<p class="muted" style="margin:0">The sale isn\'t open yet.</p>'}</section>` : `<p class="card dark" style="margin:0;font-weight:800">Minting isn't open yet. Follow <a href="https://x.com/BrawlonPulse" target="_blank" rel="noopener">@BrawlonPulse</a> for the date.</p>`}
 ${mine.length ? (() => { const ids = mine.map(f => Number(f.tokenId)), rw = rewardsInfo(ids); FT.loadRows(ids).then(ok => ok && view === 'brawlnft' && !live && render()).catch(() => {});
   return `<section class="sec"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2>Yours</h2>${rw && rw.total > 0n ? `<button class="chip" data-act="bf-claim" data-ids="${ids.join(',')}">Claim all · ${fmt(brawlWei(rw.total))} $BRAWL</button>` : ''}</div><div class="list">${mine.map((f, k) => { const st = FT.stamina(Number(f.tokenId));
   return `<button class="item" data-act="fighter" data-k="${esc(f.key)}">${pic(f)}<span><span class="nm">${esc(f.name)}</span> ${tierChip(Number(f.tokenId))}<br><span style="font-size:12px;font-weight:800">${stakeAll[f.tokenId] != null ? fmt(stakeAll[f.tokenId]) + ' $BRAWL inside' : 'Reading stake…'} · stamina ${st.left}/${st.max}${rw ? ' · ' + fmt(brawlWei(rw.out[k])) + ' to claim' : ''}</span></span><span class="pw">${withStats(f).s.power}</span></button>`; }).join('')}</div></section>`; })() : ''}
@@ -1198,7 +1199,8 @@ function guestCard() {
 }
 
 // ---------- Brawl Fighters (house NFTs) ----------
-const nftStage = minted => { const N = CONFIG.brawlNft, i = Math.min(2, Math.floor(minted / N.stageSize)); return { n: i + 1, price: N.prices[i], left: Math.max(0, (i + 1) * N.stageSize - minted) }; };
+const pubCap = () => Math.min(CONFIG.brawlNft.supply, CONFIG.brawlNft.publicCap || CONFIG.brawlNft.supply);
+const nftStage = minted => { const N = CONFIG.brawlNft, i = Math.min(2, Math.floor(minted / N.stageSize)); return { n: i + 1, price: N.prices[i], left: Math.max(0, Math.min((i + 1) * N.stageSize, pubCap()) - minted) }; };
 let houseSet = null, nftData = null, nftAt = 0; const nftStakes = {};
 function houseSample() {
   if (!houseSet) { houseSet = []; Promise.all([7, 42, 69, 101, 222, 369].map(id => houseFighter(id, 1))).then(fs => { houseSet = fs.map(withStats); if (view === 'brawlnft' && !live) render(); }); }
@@ -1221,7 +1223,8 @@ async function mintBrawl(n) {
   const N = CONFIG.brawlNft, info = nftInfo();
   if (!chain.isAddr(N.address) || !info?.saleOpen) return toast("The sale isn't open yet.");
   if (!S.wallet) return toast('Connect a wallet first.');
-  if (info.minted + n > N.supply) return toast(`Only ${N.supply - info.minted} left.`);
+  if (info.minted >= pubCap()) return toast('The public sale is sold out. The rest are kept for the treasury.');
+  if (info.minted + n > pubCap()) return toast(`Only ${pubCap() - info.minted} left in the public sale.`);
   if (!chain.isAddr(N.token) || !chain.isAddr(N.router)) return toast('The sale needs the $BRAWL address first.');
   try {
     // The contract sets the price (stages), and the least $BRAWL the stake must get: PulseX's quote for half, less slippage and the 1% burn.

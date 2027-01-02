@@ -1,6 +1,6 @@
 // Brawl game settings. Change numbers here to tune the game.
 export const CONFIG = {
-  version: '1.31.0',
+  version: '1.31.1',
   formula: 'Power v2',
   // WalletConnect / Reown project ID (free at dashboard.reown.com). Add your site's
   // domain to the project's allowed domains. Leave empty to use browser wallets only.
@@ -38,6 +38,9 @@ export const CONFIG = {
   // Brawl Fighters NFT (369). Fill in from contracts/launched.json after the launch; until then the page says "coming soon".
   // Sale: 3 stages of 123 at 500K / 750K / 1M PLS. Each sale: 50% buys $BRAWL into that NFT's stake, 50% goes into the PulseX pool.
   brawlNft: { address: '0xdD873D3D206c021240c0B0b6544cF56a9A4E5b35', stakePool: '0x2a854c968395Bafa43A0F77441FA39098911323C', token: '0x19468c535270920C87fbCc4A9D3C5fD4bF8191E7', supply: 369, stageSize: 123, prices: [500000, 750000, 1000000], slippage: 0.03,
+    // 30% kept for the treasury: the site sells NFTs up to publicCap; the launch wallet then closes the sale
+    // (setSale(false) from /deploy). The other 111 stay unminted for the treasury to mint later at the going price.
+    publicCap: 258,
     router: '0x165C3410fC91EF562C50559f7d2289fEbed552d9', wpls: '0xa1077a294dde1b09bb078844df40758a5d0f9a27' },
   // Brawl Fighters in the game (v1.31): anyone can play them as a guest; owners get power tiers, stamina,
   // a fight record, live metadata and Fighter Rewards. Tiers go by the $BRAWL locked inside the NFT
