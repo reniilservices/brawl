@@ -17,7 +17,9 @@ import * as chain from './chain.js';
 import * as escrow from './escrow.js';
 import { imageCandidates } from './images.js';
 import { logVisit } from './visit.js';
+import * as WORTH from './worth.js';
 logVisit('play');
+setTimeout(() => { try { if (S.wallet) WORTH.seen(S.wallet); } catch { /* not loaded yet */ } }, 3000);
 import { tourneyAt, tourneyById, today, field, isUnmatched, playPod } from './tourney.js';
 
 const S = load();
@@ -720,6 +722,8 @@ ${g ? `<section class="card" style="display:flex;flex-direction:column;gap:8px">
   },
 
   leaders() {
+    const modeSeg = `<div class="seg" role="group" aria-label="Board">${[['worth', '💰 Richest'], ['fights', '⚔️ Fighters']].map(([k, l]) => `<button class="${board.mode === k ? 'on' : ''}" data-act="board-mode" data-k="${k}">${l}</button>`).join('')}</div>`;
+    if (board.mode === 'worth') return worthBoard(modeSeg);
     boardLoad(); awardsLoad();
     const sz = seasonInfo(), past = [...new Set((awards.rows || []).map(a => a.season))].slice(0, 6);
     const rows = board.rows[board.period], me = (S.wallet || '').toLowerCase();
@@ -729,8 +733,9 @@ ${g ? `<section class="card" style="display:flex;flex-direction:column;gap:8px">
     return `
 <section class="win" style="text-align:left;padding:20px 16px">
   <h1 style="font-size:40px">Leaders</h1>
-  <p>Players ranked by fight wins in tournaments and Versus${FEES.paidLive ? ', then PLS won' : ''}. <a href="stats" target="_blank" rel="noopener">See the open stats</a></p>
+  <p>Fighters: players ranked by fight wins in tournaments and Versus${FEES.paidLive ? ', then PLS won' : ''}. <a href="stats" target="_blank" rel="noopener">See the open stats</a></p>
 </section>
+${modeSeg}
 <section class="card season-card"><span><span class="tag">${esc(sz.name)}</span><br><b style="font-size:22px">${esc(sz.month)}</b><br><span class="muted">${sz.daysLeft} day${sz.daysLeft === 1 ? '' : 's'} left · the top 10 earn a season badge that stays on their name for good</span></span><span class="season-prize">🏆<small>Season prizes join when $BRAWL launches</small></span></section>
 <div class="seg" role="group" aria-label="Period">${[['season', sz.n >= 1 ? sz.name : 'This month'], ['week', 'This week'], ['all', 'All time']].map(([k, l]) => `<button class="${board.period === k ? 'on' : ''}" data-act="board-period" data-k="${k}">${l}</button>`).join('')}</div>
 ${!cloud.enabled() ? '<section class="card dark"><b>The leaderboard needs the online game.</b></section>'
@@ -861,7 +866,7 @@ function badgesOf(wallet) { const w = String(wallet || '').toLowerCase(); return
 const badgeChips = (wallet, max = 3) => badgesOf(wallet).slice(0, max).map(a => `<span class="sbadge" title="${esc(seasonName(a.season).label)} (${esc(seasonName(a.season).month)}): #${a.place}">${medal(a.place)} S${seasonName(a.season).n}</span>`).join('');
 
 // ---------- player leaderboard ----------
-const board = { period: 'season', rows: {}, at: {}, err: '' };
+const board = { mode: 'worth', period: 'season', rows: {}, at: {}, err: '' };
 const weekStart = () => { const d = new Date(); const day = (d.getUTCDay() + 6) % 7; return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day); };
 function boardLoad() {
   if (!cloud.enabled()) return;
@@ -873,6 +878,38 @@ function boardLoad() {
     .catch(e => { board.err = e.message; if (view === 'leaders' && !live) render(); });
 }
 const playerName = r => r.name ? esc(r.name) : esc(r.wallet.slice(0, 6) + '…' + r.wallet.slice(-4));
+
+// ---------- Richest board: every connected wallet, by what it holds ----------
+const pls = v => v >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : v >= 1e6 ? (v / 1e6).toFixed(v >= 1e7 ? 1 : 2) + 'M' : v >= 1e3 ? Math.round(v / 1e3) + 'K' : String(Math.round(v));
+function worthBoard(modeSeg) {
+  if (cloud.enabled()) WORTH.load({ call: call_, rpc: readRpc, me: S.wallet, onStep: () => { if (view === 'leaders' && board.mode === 'worth' && !live) render(); } });
+  const W = WORTH.W, rows = WORTH.ranked(), me = (S.wallet || '').toLowerCase(), mine = rows.find(r => r.wallet === me), top = rows.slice(0, 100);
+  const parts = r => [r.pls >= 1 && `${pls(r.pls)} PLS`, r.brawl >= 1 && `${pls(r.brawl)} BRAWL`, r.staked >= 1 && `${pls(r.staked)} staked`,
+    (r.poolPls >= 1 || r.poolRw >= 1) && `pool ${pls(r.poolPls + r.poolRw * W.price)} PLS`, r.fighters?.length && `${r.fighters.length} Brawl Fighter${r.fighters.length > 1 ? 's' : ''} (${pls(r.fightersBrawl)} BRAWL inside)`,
+    r.nfts != null && r.nfts > 0 && `${fmt(r.nfts)}${r.nftsMore ? '+' : ''} NFT${r.nfts === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
+  const row = r => { const isMe = r.wallet === me;
+    return `<div class="tr lb worth ${isMe ? 'me' : ''}"><b>${r.rank}</b><span><a href="${esc(CONFIG.info.owner.replace('{address}', r.wallet))}" target="_blank" rel="noopener" title="See their NFTs on ${esc(CONFIG.info.name)}">${playerName(r)}</a>${r.signed ? ' <span class="sbadge" title="Signed in to Brawl with this wallet">✓</span>' : ''} ${badgeChips(r.wallet)}${holderBadge(r.wallet)}${stakerBadge(r.wallet)}${isMe ? ' <span class="tag">You</span>' : ''}<br><span class="muted" style="font-size:12px">${parts(r) || 'Counting…'}</span></span><span class="n">${pls(r.worth)}</span></div>`; };
+  return `
+<section class="win" style="text-align:left;padding:20px 16px">
+  <h1 style="font-size:40px">Leaders</h1>
+  <p>Richest: every wallet that has connected to Brawl, ranked by what it holds on PulseChain, in PLS. <a href="stats" target="_blank" rel="noopener">See the open stats</a></p>
+</section>
+${modeSeg}
+${!cloud.enabled() ? '<section class="card dark"><b>The board needs the online game.</b></section>'
+  : W.err && !rows.length ? `<section class="card dark"><b>Couldn't count the wallets.</b><p class="muted" style="margin:4px 0 0">${esc(W.err)} Trying again shortly.</p></section>`
+  : !W.list ? '<section class="card dark"><b>Loading the wallets…</b></section>'
+  : `${W.busy && W.done < W.total ? `<p class="muted" style="margin:0"><span class="pulse-dot"></span> Reading PulseChain: ${W.done} of ${W.total} wallets…</p>` : ''}
+${!rows.length ? '<section class="card dark"><b>Nothing counted yet.</b></section>' : `<div class="table lbt worth"><div class="tr lb worth head"><span>#</span><span>Wallet</span><span class="n">Worth (PLS)</span></div>
+${top.map(row).join('')}
+${mine && mine.rank > 100 ? `<div class="tr lb worth gap"><span></span><span class="muted">…</span></div>${row(mine)}` : ''}</div>`}`}
+${!S.wallet ? '<p class="muted" style="margin:0">Connect your wallet to join the board.</p>' : ''}
+<section class="card"><h2 style="font-size:20px">How worth is counted</h2>
+<div class="kv"><span>PLS in the wallet, plus $BRAWL in the wallet, staked $BRAWL and unclaimed staking rewards.</span></div>
+<div class="kv"><span>Pool liquidity, loose or locked in the Brawl pools, at its share of the PulseX pool, plus unclaimed pool rewards.</span></div>
+<div class="kv"><span>Brawl Fighters: the $BRAWL locked inside each one plus its unclaimed Fighter Rewards.</span></div>
+<div class="kv"><span>$BRAWL is priced from the PulseX pool${W.price ? ` (now ${W.price < 0.01 ? W.price.toPrecision(2) : W.price.toFixed(4)} PLS per BRAWL)` : ''}. Other NFTs are counted from PulseScan but not priced.</span></div>
+<div class="kv"><span>✓ means the wallet signed in to Brawl. Project contracts and the treasury are left out. Numbers refresh every 5 minutes.</span></div></section>`;
+}
 
 function cupLiveCard() {
   if (!cloud.enabled()) return '';
@@ -1966,7 +2003,7 @@ async function disconnectWallet() {
 }
 async function useWallet(addr) {
   guestEnd();
-  S.wallet = addr.toLowerCase();
+  S.wallet = addr.toLowerCase(); WORTH.seen(S.wallet);
   const st = S.stash?.[S.wallet];
   if (st) { Object.assign(S.fighters, st.fighters); S.team = [...new Set([...st.team, ...S.team])].filter(k => S.fighters[k]).slice(0, 3); S.pods = st.pods || []; delete S.stash[S.wallet]; }
   persist();
@@ -2079,6 +2116,7 @@ document.addEventListener('click', async e => {
   else if (a === 'tier') { S.tier = b.dataset.t; persist(); render(); }
   else if (a === 'claim') { claimNow(); }
   else if (a === 'board-period') { board.period = b.dataset.k; render(); }
+  else if (a === 'board-mode') { board.mode = b.dataset.k; render(); }
   else if (a === 'refund') { refundNow(Number(b.dataset.s), b.dataset.t); }
   else if (a === 'vs-size') { vsSize = Number(b.dataset.n); vsPick = (vsPick || []).slice(0, vsSize); render(); }
   else if (a === 'vs-stake') { vsStake = b.dataset.n; render(); }

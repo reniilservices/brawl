@@ -330,6 +330,7 @@ button,.btn,.chip{touch-action:manipulation;-webkit-tap-highlight-color:transpar
 .tr.lb.me{background:rgba(0,222,249,.08);box-shadow:inset 3px 0 0 var(--c)}
 .tr.lb.gap{padding:2px 12px;min-height:0}
 @media (max-width:560px){.lbt.paid .tr.lb{grid-template-columns:28px minmax(0,1fr) 44px 48px 64px;font-size:13px}}
+.lbt.worth .tr.lb{grid-template-columns:36px minmax(0,1fr) 92px}
 /* 3D battle arena */
 .a3d{position:relative;width:100%;height:100%;min-height:300px;overflow:hidden;background:#07060c}
 .a3d canvas{display:block;width:100%;height:100%}
