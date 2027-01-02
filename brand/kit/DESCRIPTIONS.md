@@ -49,13 +49,13 @@ Hosted once this version is live: https://brawlonpulse.xyz/brand/kit/<file name>
 
 **Long**
 
-> Brawl Fighters are the 369 house fighters of Brawl (brawlonpulse.xyz), the PulseChain auto-battler where any NFT can fight.
+> Brawl Fighters are 369 one-of-one pixel brawlers, the house fighters of Brawl (brawlonpulse.xyz), the PulseChain auto-battler where any NFT can fight.
 >
 > Every Brawl Fighter holds $BRAWL locked inside it for good: its share of a 3-year stream plus the $BRAWL bought with half of its mint price. That stake sets its power tier, from Bronze to Diamond, adding up to +10% to every stat, and it moves with the NFT when it's sold. The other half of every mint goes into the $BRAWL/PLS pool.
 >
 > Holders get stamina for Versus and tournaments, a public fight record and an equal share of Fighter Rewards, paid in $BRAWL and claimable by whoever holds the fighter. Anyone can play any Brawl Fighter as a guest, and every pick and win shows on its record. Stats in the metadata update live.
 >
-> Each fighter shows a mystery egg until its final art is revealed; the metadata will switch to the new picture then.
+> Every fighter is a one-of-one 32×32 pixel brawler drawn from its on-chain DNA: class gear (helmets, hoods, wizard hats, mohawks), boxing gloves, backgrounds and rare Zombie, Alien, Robot and Gold skins. All traits show in the metadata.
 >
 > Brawl Fighters are game items with a locked token stake, not an investment.
 

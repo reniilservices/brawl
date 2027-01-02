@@ -1,6 +1,6 @@
 # Brawl Fighters pixel art generator (Brawl's own art, 2 Jan 2027).
 # Draws a 32x32 pixel brawler for each of the 369 fighters from its DNA (tools/pixel/fighters.json, written by export-dna.mjs),
-# so the picture matches the fighter's class in the game. Writes nft/pixel/<id>.png (512x512), nft/pixel/traits.json
+# so the picture matches the fighter's class in the game. Writes nft/img/<id>.png (512x512), nft/pixel/traits.json
 # and a preview sheet. Run from the repo root: python3 tools/pixel/brawl_pixels.py [--preview-only]
 import json, os, sys, hashlib
 from PIL import Image
@@ -213,11 +213,12 @@ if __name__ == '__main__':
     root = os.path.dirname(os.path.abspath(__file__))
     fighters = json.load(open(os.path.join(root, 'fighters.json')))
     out = os.path.join(root, '..', '..', 'nft', 'pixel'); os.makedirs(out, exist_ok=True)
+    img = os.path.join(root, '..', '..', 'nft', 'img'); os.makedirs(img, exist_ok=True)
     only_preview = '--preview-only' in sys.argv
     traits, tiles = {}, []
     for f in fighters:
         im, T = draw(f); traits[f['id']] = T
-        if not only_preview: im.save(os.path.join(out, f"{f['id']}.png"), optimize=True)
+        if not only_preview: im.save(os.path.join(img, f"{f['id']}.png"), optimize=True)
         if f['id'] <= 48: tiles.append(im.resize((160, 160), Image.NEAREST))
     sheet = Image.new('RGB', (8 * 164 + 4, 6 * 164 + 4), (12, 8, 20))
     for i, t in enumerate(tiles): sheet.paste(t, (4 + (i % 8) * 164, 4 + (i // 8) * 164))

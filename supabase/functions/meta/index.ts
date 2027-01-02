@@ -20,6 +20,13 @@ async function calls(list: [string, string][]) {
   return out;
 }
 
+// Pixel picture traits (tools/pixel/brawl_pixels.py), read from the site and kept for an hour.
+const PIXEL_KEYS = ['Background', 'Skin', 'Outfit', 'Head', 'Eyes', 'Mouth', 'Extra', 'Gloves'];
+let PX: any = null, PXat = 0;
+async function pixelTraits() {
+  if (!PX || Date.now() - PXat > 36e5) { try { PX = await (await fetch('https://brawlonpulse.xyz/nft/pixel/traits.json', { signal: AbortSignal.timeout(5000) })).json(); PXat = Date.now(); } catch { /* keep the last copy */ } }
+  return PX || {};
+}
 async function meta(id: number) {
   const [chain, row] = await Promise.all([
     calls([[N.address, '0x18160ddd'], [N.stakePool, '0x24a66539' + pad(id)]]).catch(() => [null, null]),
@@ -30,18 +37,18 @@ async function meta(id: number) {
   const tier = stakeTier(stake);
   const f: any = await makeFighter({ contract: 'bot:brawl', tokenId: id, meta: brawlMeta(id), collection: 'Brawl Fighters' });
   f.stakeBonus = tier.bonus;
-  const s = finalStats(f), st = staminaNow(row?.used, row?.used_at);
+  const s = finalStats(f), st = staminaNow(row?.used, row?.used_at), px = (await pixelTraits())[id] || {};
   const num = (trait_type: string, value: number, max?: number) => ({ trait_type, value, display_type: 'number', ...(max ? { max_value: max } : {}) });
   return {
     name: `Brawl Fighter #${id}`,
-    description: `Brawl Fighter #${id} plays in Brawl (brawlonpulse.xyz), the PulseChain NFT auto-battler. Anyone can fight with it as a guest; its owner gets its power tier, its stamina and its share of Fighter Rewards. ` +
+    description: `Brawl Fighter #${id} is a one-of-one pixel brawler that plays in Brawl (brawlonpulse.xyz), the PulseChain NFT auto-battler. Anyone can fight with it as a guest; its owner gets its power tier, its stamina and its share of Fighter Rewards. ` +
       `The $BRAWL locked inside it sets its tier and moves with it when it is sold. Stats update live from the game.`,
     image: FX.art + id + '.png',
     external_url: `https://brawlonpulse.xyz/play#fighter-${id}`,
     attributes: [
       { trait_type: 'Class', value: f.cls },
       { trait_type: 'Skill', value: f.skill },
-      { trait_type: 'Style', value: brawlStyle(id) },
+      ...PIXEL_KEYS.filter(k => px[k]).map(k => ({ trait_type: k, value: px[k] })),
       { trait_type: 'Tier', value: tier.name },
       num('$BRAWL inside', stake),
       num('Tier bonus %', tier.bonus),

@@ -1,9 +1,7 @@
-// Brand kit v2 (2 Jan 2027): banners and the collection logo drawn from many random Brawl fighter portraits
-// (the game's own fighterSVG art, one per Brawl Fighter id) instead of the temporary eggs.
+// Brand kit v3 (2 Jan 2027): banners and the collection logo built from the pixel Brawl Fighters (nft/img/<id>.png,
+// made by tools/pixel/brawl_pixels.py). Run that first.
 // Writes brand/kit/*.html; screenshot to PNG with: python3 tools/shoot-brand-kit.py
 import fs from 'fs';
-import { houseFighter } from '../js/bots.js';
-import { fighterSVG } from '../js/art.js';
 const out = new URL('../brand/kit/', import.meta.url).pathname;
 fs.mkdirSync(out, { recursive: true });
 for (const f of ['anton.woff2', 'inter-800.woff2', 'inter-600.woff2']) fs.copyFileSync(new URL('../brand/collection/' + f, import.meta.url).pathname, out + f);
@@ -12,7 +10,8 @@ const coin = fs.readFileSync(new URL('../brand/brawl-token-512.png', import.meta
 // A fixed random order of the 369 ids, so the kit looks the same every time it's built.
 let seed = 369; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
 const ids = Array.from({ length: 369 }, (_, i) => i + 1).sort(() => rnd() - 0.5);
-const portrait = async (id, size) => { const f = await houseFighter(id, 1); return fighterSVG(f.dna, f.cls, size); };
+const img = new URL('../nft/img/', import.meta.url).pathname;
+const portrait = async (id, size) => `<img src="file://${img}${id}.png" width="${size}" height="${size}" alt="">`;
 
 const fonts = `@font-face{font-family:Anton;src:url(anton.woff2) format('woff2')}@font-face{font-family:Inter;font-weight:800;src:url(inter-800.woff2) format('woff2')}@font-face{font-family:Inter;font-weight:600;src:url(inter-600.woff2) format('woff2')}`;
 const base = `*{margin:0;box-sizing:border-box}body{background:#07060c;overflow:hidden}${fonts}
@@ -24,20 +23,20 @@ async function wall(w, h, tile, start, fadeMid = true) {
   const cols = Math.ceil(w / tile) + 2, rows = Math.ceil(h / tile) + 2, cells = [];
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     const id = ids[(start + r * cols + c) % ids.length];
-    cells.push(`<div style="left:${c * tile - tile / 2 + (r % 2) * tile / 2}px;top:${r * tile - tile / 2}px;width:${tile - 6}px;height:${tile - 6}px">${await portrait(id, tile - 6)}</div>`);
+    cells.push(`<div style="left:${c * tile - tile / 3}px;top:${r * tile - tile / 3}px;width:${tile - 6}px;height:${tile - 6}px">${await portrait(id, tile - 6)}</div>`);
   }
-  return `<div class="wall" style="position:absolute;inset:0;transform:rotate(-6deg) scale(1.15);transform-origin:50% 50%">${cells.join('')}</div>
+  return `<div class="wall" style="position:absolute;inset:0">${cells.join('')}</div>
 <div style="position:absolute;inset:0;background:${fadeMid ? `radial-gradient(ellipse 48% 62% at 50% 50%,rgba(7,6,12,.93) 0,rgba(7,6,12,.82) 45%,rgba(7,6,12,.25) 100%)` : 'rgba(7,6,12,.55)'}"></div>`;
 }
-const wallCss = `.wall div{position:absolute;border-radius:14px;overflow:hidden;box-shadow:0 0 0 3px #0b0716}.wall svg{width:100%;height:100%;display:block}`;
+const wallCss = `.wall div{position:absolute;overflow:hidden;box-shadow:0 0 0 3px #0b0716}.wall img{width:100%;height:100%;display:block;image-rendering:pixelated}`;
 
-// 1. Brawl Fighters collection logo: four fighters in the gradient ring
+// 1. Brawl Fighters collection logo: #36 (the crowned Tank) in the gradient ring
 fs.writeFileSync(out + 'fighters-logo.html', `<!doctype html><meta charset="utf-8"><style>${base}
 .l{width:512px;height:512px;position:relative;display:grid;place-items:center;background:radial-gradient(circle at 50% 45%,#2a1550 0,#07060c 70%)}
 .ring{position:absolute;inset:22px;border-radius:50%;padding:12px;background:linear-gradient(135deg,#00def9,#ac0ded,#f40b74)}
-.ring i{display:grid;grid-template-columns:1fr 1fr;gap:6px;width:100%;height:100%;border-radius:50%;background:#0b0716;overflow:hidden}
-.ring svg{width:100%;height:100%;display:block}
-</style><div class="l"><div class="ring"><i>${(await Promise.all([ids[3], ids[8], ids[5], ids[12]].map(id => portrait(id, 230)))).join('')}</i></div></div>`);
+.ring i{display:block;width:100%;height:100%;border-radius:50%;overflow:hidden;background:#0b0716}
+.ring img{width:100%;height:100%;display:block;image-rendering:pixelated}
+</style><div class="l"><div class="ring"><i>${await portrait(36, 444)}</i></div></div>`);
 
 // 2. Collection banners
 async function fightersBanner(w, h) {

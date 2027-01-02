@@ -49,7 +49,9 @@ ${gear}
 </svg>`;
 }
 
-// Brawl Fighters (the house NFTs) before their art is revealed: a mystery egg with the
+// Brawl Fighters' pixel pictures (v1.35): served from the site, one PNG per fighter (tools/pixel/brawl_pixels.py).
+export const pixelUrl = id => `/nft/img/${Number(id)}.png`;
+// Old art, kept for reference: Brawl Fighters (the house NFTs) before their art was revealed: a mystery egg with the
 // Brawl B. The egg's colour comes from the fighter's DNA, so each one looks a little different.
 const EGG = [['#00def9', '#0198ff'], ['#ac0ded', '#7311c8'], ['#f40b74', '#b3075a'], ['#4736f8', '#2a1fb0'], ['#ffd23d', '#e8a313'], ['#2bd67b', '#119a52'], ['#d716df', '#8f0e96'], ['#ff8a3d', '#d4561a']];
 export function houseSVG(dnaHex, size = 160, id = null) {

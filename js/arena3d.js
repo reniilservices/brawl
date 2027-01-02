@@ -5,7 +5,7 @@
 // Three.js and the body load only when a 3D battle is opened.
 import { imageCandidates } from './images.js';
 import { CONFIG } from './config.js';
-import { fighterSVG, houseSVG, traitHints, colourIn } from './art.js';
+import { fighterSVG, houseSVG, traitHints, colourIn, pixelUrl } from './art.js';
 
 const CLS = { Warrior: '#00def9', Mage: '#ac0ded', Assassin: '#f40b74', Tank: '#4736f8' };
 const RANGED = new Set(['Fireball', 'Pulse Nova', 'Hex Bolt']);
@@ -49,8 +49,10 @@ const relayPic = async (u, ms) => {
     return await loadImg(URL.createObjectURL(blob), false, 5000);
   } finally { clearTimeout(t); }
 };
+const isBrawl = f => { const c = String(f.contract || '').toLowerCase(); return c === 'bot:brawl' || (!!CONFIG.brawlNft?.address && c === CONFIG.brawlNft.address.toLowerCase()); };
 const artNotes = [];          // why pictures failed, for the fighter page and for debugging
 async function artOf(f) {
+  if (isBrawl(f)) { try { const img = await loadImg(pixelUrl(f.tokenId), false, 8000); if (readable(img)) return { img, own: true }; } catch { /* fall back below */ } }
   const urls = imageCandidates([...(f.images || []), f.image].filter(Boolean));
   const data = urls.filter(u => u.startsWith('data:')), web = urls.filter(u => /^https:/.test(u) && !(CONFIG.imgRelay && u.startsWith(CONFIG.imgRelay)));
   const why = [];

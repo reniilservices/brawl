@@ -3,7 +3,7 @@ import { CONFIG } from './config.js';
 import { STATS, SKILL_TEXT, makeFighter, finalStats, powerParts, powerBits, collectionBits, openRarity, cupScore, isBrawlNft, stakeTier } from './stats.js';
 import * as FT from './fighters.js';
 import { simulate } from './battle.js';
-import { fighterSVG, houseSVG, traitHints } from './art.js';
+import { fighterSVG, houseSVG, traitHints, pixelUrl } from './art.js';
 import { music } from './music.js';
 import { makeArena, makeViewer, webglOK, THEMES, THEME_IDS } from './arena3d.js';
 import { posterSVG } from './body.js';
@@ -222,7 +222,7 @@ function pic(f, cls = '') {
   if (!f.dna) f = { ...f, dna: fakeDna(f.key || f.name || 'brawl'), cls: f.cls || 'Warrior' };
   const urls = [...(f.images || []), f.image].filter(Boolean);
   const hints = traitHints(f.traits);
-  return `<div class="pic ${cls}">${isBrawlNft(f.contract) ? houseSVG(f.dna, 160, f.tokenId) : urls.length ? imgTag(urls, f.dna, f.cls, hints, f) : f.demo || /^(bot|demo):/.test(String(f.contract)) ? fighterSVG(f.dna, f.cls) : imgTag([], f.dna, f.cls, hints, f)}</div>`;
+  return `<div class="pic ${cls}">${isBrawlNft(f.contract) ? `<img class="px" src="${pixelUrl(f.tokenId)}" alt="${esc(f.name || 'Brawl Fighter')}" loading="lazy">` : urls.length ? imgTag(urls, f.dna, f.cls, hints, f) : f.demo || /^(bot|demo):/.test(String(f.contract)) ? fighterSVG(f.dna, f.cls) : imgTag([], f.dna, f.cls, hints, f)}</div>`;
 }
 // Pictures found late (slow gateway, re-read link) for each element, so a page
 // redraw doesn't lose them: remembered by NFT for this visit.
@@ -465,7 +465,7 @@ ${info?.raised ? `<div class="kv"><span>Raised so far (all of it into $BRAWL)</s
 ${info && info.minted >= pubCap() ? '<p style="margin:0;font-weight:800">The public sale is sold out. The last 111 are kept for the treasury. Buy one from a holder on a marketplace.</p>' : !info ? '<p class="muted" style="margin:0"><span class="pulse-dot"></span> Checking the sale on PulseChain…</p>' : info.saleOpen ? `<div class="row">${[1, 3, 10].filter(n => !info || n <= pubCap() - info.minted || n === 1).map(n => `<button class="btn ${n === 1 ? 'y' : 'alt'}" data-act="nft-mint" data-n="${n}" ${S.wallet ? '' : 'disabled'}>Mint ${n}</button>`).join('')}</div>${S.wallet ? '' : '<p class="muted" style="margin:0">Connect a wallet to mint.</p>'}` : '<p class="muted" style="margin:0">The sale isn\'t open yet.</p>'}</section>` : `<p class="card dark" style="margin:0;font-weight:800">Minting isn't open yet. Follow <a href="https://x.com/BrawlonPulse" target="_blank" rel="noopener">@BrawlonPulse</a> for the date.</p>`}
 <section class="card"><h2 style="font-size:20px">A stake in $BRAWL inside every NFT</h2>
 <div class="kv"><span>30% of all $BRAWL is set aside for the 369 NFTs. It streams into them evenly over 3 years, starting at the first mint.</span></div>
-<div class="kv"><span>An NFT starts earning the moment it's minted, even before its art is out. Its stake moves with it when it's sold.</span></div>
+<div class="kv"><span>An NFT starts earning the moment it's minted. Its stake moves with it when it's sold.</span></div>
 <div class="kv"><span>A stake can't be withdrawn: the tokens stay locked in the stake contract for good. Holding the NFT means holding that share of Brawl.</span></div>
 <div class="kv"><span>On top of that, half of what you pay buys $BRAWL on PulseX straight into your NFT's own stake, locked for good. The other half goes into the $BRAWL/PLS pool, and that liquidity is locked for good too. Nothing goes to the treasury.</span></div>
 <div class="kv"><span>Every $BRAWL transfer burns 1%.</span></div>
@@ -478,7 +478,7 @@ ${live && info ? `<div class="kv"><span>Minted</span><b>${info.minted} / ${pubCa
 <div class="kv"><span>🎮 Anyone can play your fighter as a guest, no wallet needed. Every pick and every win shows on its record.</span><b class="tag">Live</b></div>
 <div class="kv"><span>💰 Fighter Rewards: $BRAWL from the treasury split equally over all 369 fighters. Whoever holds a fighter claims it, any time.</span><b class="tag">${FT.rewardsOn() ? 'Live' : 'Coming soon'}</b></div>
 <div class="kv"><span>🏷️ Live metadata: marketplaces show each fighter's current tier, stats, stamina and record.</span><b class="tag">Live</b></div>
-<div class="kv"><span>🥚 A Brawl holder badge next to your name on the leaderboard.</span><b class="tag">Live</b></div>
+<div class="kv"><span>🥊 A Brawl holder badge next to your name on the leaderboard.</span><b class="tag">Live</b></div>
 </section>
 
 ${mine.length ? (() => { const ids = mine.map(f => Number(f.tokenId)), rw = rewardsInfo(ids); FT.loadRows(ids).then(ok => ok && onMint() && !live && render()).catch(() => {});
@@ -486,7 +486,7 @@ ${mine.length ? (() => { const ids = mine.map(f => Number(f.tokenId)), rw = rewa
   return `<button class="item" data-act="fighter" data-k="${esc(f.key)}">${pic(f)}<span><span class="nm">${esc(f.name)}</span> ${tierChip(Number(f.tokenId))}<br><span style="font-size:12px;font-weight:800">${stakeAll[f.tokenId] != null ? fmt(stakeAll[f.tokenId]) + ' $BRAWL inside' : 'Reading stake…'} · stamina ${st.left}/${st.max}${rw ? ' · ' + fmt(brawlWei(rw.out[k])) + ' to claim' : ''}</span></span><span class="pw">${withStats(f).s.power}</span></button>`; }).join('')}</div></section>`; })() : ''}
 <section class="sec"><h2>Some of the House</h2><div class="strip">${sample.map(({ f, s }) => `<button class="sf" data-act="bf-open" data-id="${esc(f.tokenId)}">${pic(f)}<b>${esc(f.name)}</b><span>${f.cls} · ${s.power}</span></button>`).join('') || '<p class="muted">Loading…</p>'}</div>
 <form data-form="bf-find" class="row" style="margin-top:8px"><input class="addr" name="n" inputmode="numeric" placeholder="Fighter # (1-369)" aria-label="Brawl Fighter number"><button class="btn alt" type="submit">Show</button></form>
-<p class="muted" style="margin:8px 0 0">Unrevealed: each Brawl Fighter shows its egg until the art is revealed.</p></section>
+<p class="muted" style="margin:8px 0 0">Every Brawl Fighter is a one-of-one pixel brawler, drawn from its DNA: class, gear, gloves and rare skins.</p></section>
 <p class="muted" style="margin:0">Brawl Fighters are game items with a locked token stake. They are not an investment and carry no promise of value.</p>`;
   },
   home() {
@@ -1168,7 +1168,7 @@ function holderBadge(wallet) {
   if (!c || Date.now() - c.at > 600e3) { holdCache[k] = { n: c?.n || 0, at: Date.now() };
     call_(N.address, '0x70a08231' + addrWord(k)).then(h => { holdCache[k] = { n: Number(BigInt(h || '0x0')), at: Date.now() }; if (!live && (view === 'leaders' || onMint())) render(); }).catch(() => {}); }
   const n = holdCache[k].n;
-  return n ? `<span class="sbadge holder" title="Holds ${n} Brawl Fighter${n > 1 ? 's' : ''}">🥚 Brawl${n > 1 ? ' ×' + n : ''}</span>` : '';
+  return n ? `<span class="sbadge holder" title="Holds ${n} Brawl Fighter${n > 1 ? 's' : ''}">🥊 Brawl${n > 1 ? ' ×' + n : ''}</span>` : '';
 }
 async function doStake(amt, lock) {
   const K = CONFIG.staking, T = CONFIG.brawlNft.token, me = stakeMe();
