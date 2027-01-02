@@ -460,7 +460,7 @@ ${FT.rewardsOn() && info && info.minted < pubCap() && (earnedOf(info.minted + 1)
 <div class="kv"><span>Price now</span><b>${fmt(nftStage(info?.minted || 0).price)} PLS each · stage ${nftStage(info?.minted || 0).n} of 3${info ? ` · ${nftStage(info.minted).left} left at this price` : ''}</b></div>
 <div class="stages">${N.prices.map((p, i) => `<div class="${nftStage(info?.minted || 0).n === i + 1 ? 'on' : ''}"><b>Stage ${i + 1}</b><span>NFTs ${i * N.stageSize + 1}-${Math.min((i + 1) * N.stageSize, pubCap())}</span><span>${fmt(p)} PLS</span></div>`).join('')}</div>
 ${info?.raised ? `<div class="kv"><span>Raised so far (all of it into $BRAWL)</span><b>${fmt(info.raised)} PLS</b></div>` : ''}
-${info && info.minted >= pubCap() ? '<p style="margin:0;font-weight:800">The public sale is sold out. The last 111 are kept for the treasury. Buy one from a holder on a marketplace.</p>' : info?.saleOpen ? `<div class="row">${[1, 3, 10].filter(n => !info || n <= pubCap() - info.minted || n === 1).map(n => `<button class="btn ${n === 1 ? 'y' : 'alt'}" data-act="nft-mint" data-n="${n}" ${S.wallet ? '' : 'disabled'}>Mint ${n}</button>`).join('')}</div>${S.wallet ? '' : '<p class="muted" style="margin:0">Connect a wallet to mint.</p>'}` : '<p class="muted" style="margin:0">The sale isn\'t open yet.</p>'}</section>` : `<p class="card dark" style="margin:0;font-weight:800">Minting isn't open yet. Follow <a href="https://x.com/BrawlonPulse" target="_blank" rel="noopener">@BrawlonPulse</a> for the date.</p>`}
+${info && info.minted >= pubCap() ? '<p style="margin:0;font-weight:800">The public sale is sold out. The last 111 are kept for the treasury. Buy one from a holder on a marketplace.</p>' : !info ? '<p class="muted" style="margin:0"><span class="pulse-dot"></span> Checking the sale on PulseChain…</p>' : info.saleOpen ? `<div class="row">${[1, 3, 10].filter(n => !info || n <= pubCap() - info.minted || n === 1).map(n => `<button class="btn ${n === 1 ? 'y' : 'alt'}" data-act="nft-mint" data-n="${n}" ${S.wallet ? '' : 'disabled'}>Mint ${n}</button>`).join('')}</div>${S.wallet ? '' : '<p class="muted" style="margin:0">Connect a wallet to mint.</p>'}` : '<p class="muted" style="margin:0">The sale isn\'t open yet.</p>'}</section>` : `<p class="card dark" style="margin:0;font-weight:800">Minting isn't open yet. Follow <a href="https://x.com/BrawlonPulse" target="_blank" rel="noopener">@BrawlonPulse</a> for the date.</p>`}
 <section class="card"><h2 style="font-size:20px">A stake in $BRAWL inside every NFT</h2>
 <div class="kv"><span>30% of all $BRAWL is set aside for the 369 NFTs. It streams into them evenly over 3 years, starting at the first mint.</span></div>
 <div class="kv"><span>An NFT starts earning the moment it's minted, even before its art is out. Its stake moves with it when it's sold.</span></div>
@@ -1357,7 +1357,7 @@ function nftInfo() {
     if (chain.isAddr(N.stakePool)) for (const f of fighters().filter(f => String(f.contract).toLowerCase() === N.address.toLowerCase()))
       stakeAll[f.tokenId] = nftStakes[f.tokenId] = Math.floor(escrow.weiToPls(big(await call(N.stakePool, '0x24a66539' + word(f.tokenId)))));
     if (onMint() && !live) render();
-  })().catch(() => {}); }
+  })().catch(() => { nftAt = Date.now() - 27e3; if (onMint() && !live) render(); }); }   // failed: try again in 3 s
   return nftData;
 }
 async function mintBrawl(n) {
