@@ -54,7 +54,7 @@ await esbuild.build({ entryPoints: [FN + '/index.ts'], bundle: true, format: 'es
     b.onLoad({ filter: /config\.js$/ }, a => ({ loader: 'js', contents: fs.readFileSync(a.path, 'utf8')
       .replace(/escrow: \{ address: '[^']*', chainId: 369, rpc: 'https:\/\/rpc\.pulsechain\.com' \}/, `escrow: { address: '${ESCROW}', chainId: 369, rpc: '${RPC}' }`)
       .replace('paidLive: false', 'paidLive: true')
-      .replace(/brawlNft: \{ address: '[^']*', stakePool: '[^']*', token: '[^']*'/, `brawlNft: { address: '', stakePool: '', token: '${TOKEN}'`) }));
+      .replace(/brawlNft: \{ address: '[^']*', stakePool: '[^']*', token: '[^']*'/, `brawlNft: { address: '0x00000000000000000000000000000000000b4a31', stakePool: '', token: '${TOKEN}'`) }));
   } }] });
 // Stand-in for the server's NFT checks (the real ones read PulseChain and PulseScan; see power-test.mjs).
 const NOT_MINE = new Set(); let CHAIN_DOWN = false;
@@ -213,6 +213,45 @@ const bJoin = await vsPay(players[2], E.vsJoinData(bref));
 const bt = await call(players[2].tok, { action: 'vs_take', id: bp.entry.id, keys: keysOf(players[2], 0).slice(0, 1), tx: bJoin });
 ok(bt.status === 200 && Math.abs(bt.payout - 1_980_000 * 2 * 0.9) < 1e-3, '$BRAWL Versus winner takes 90% of both stakes (as received): ' + (bt.error || bt.payout));
 
+
+// ---- Brawl Fighters: stake tier in the fight snapshot, stamina spent and refunded, guest picks ----
+{
+  const BR = '0x00000000000000000000000000000000000b4a31', p = players[0], key = `${BR}:7`;
+  (DB.tables.versus_entries || []).forEach(e => { if (e.owner === p.id && e.status === 'open') e.status = 'cancelled'; });
+  DB.tables.fighters.push({ owner: p.id, key, contract: BR, token_id: '7', level: 1, xp: 0, data: { key, contract: BR, tokenId: '7', name: 'Brawl #7', collection: 'Brawl Fighters', images: [], traits: [] } });
+  DB.tables.bf_fighters = [{ id: 7, plays: 0, wins: 0, losses: 0, guest_picks: 0, used: 95, used_at: new Date(realNow()).toISOString() }];
+  globalThis.__power.brawlStake = async () => 7_000_000;   // Silver: +4%
+  const { houseFighter } = await import('../../js/bots.js'), { finalStats } = await import('../../js/stats.js');
+  const h = await houseFighter(7, 1); h.stakeBonus = 4; const want = finalStats(h);
+  // a fresh tournament window, paid bronze entry with the Brawl Fighter and two other NFTs
+  START = Math.ceil(NOW / CYCLE) * CYCLE + CYCLE; NOW = START + 20 * 60e3; await setChainTime(NOW);
+  const others = DB.tables.fighters.filter(f => f.owner === p.id && f.contract !== BR).slice(-2).map(f => f.key), keys = [key, ...others];
+  DB.rpcOut = { bf_use: null }; DB.rpcs.length = 0;
+  const miss = await call(p.tok, { action: 'tour_enter', tier: 'bronze', pod_id: 'podB', pod_name: 'b', keys });
+  ok(miss.status === 400 && DB.rpcs.some(([n, x]) => n === 'bf_use' && x.ids.join() === '7' && x.cost === 20) && DB.rpcs.some(([n]) => n === 'bf_refund'), 'an entry that fails after stamina was spent gives it back: ' + miss.error);
+  DB.rpcs.length = 0;
+  const r = await call(p.tok, { action: 'tour_enter', tier: 'bronze', pod_id: 'podB', pod_name: 'b', keys, tx: await pay(p, 1, E.newRef(), price[0]) });
+  ok(r.status === 200, 'a Brawl Fighter can enter a tournament: ' + (r.error || ''));
+  const m = r.entry?.snap?.find(x => x.f.key === key);
+  ok(m && m.f.cls === h.cls && m.f.skill === h.skill, 'the owned Brawl Fighter has the same class and skill as its house copy');
+  ok(m && m.s.power === want.power && m.s.bonus === 4, `its Silver tier (+4%) is in the fight stats: ${m?.s.power} vs ${want.power}`);
+  ok(DB.rpcs.some(([n, x]) => n === 'bf_use' && x.ids.join() === '7') && !DB.rpcs.some(([n]) => n === 'bf_refund'), 'entering spends 20 stamina from Brawl #7 only');
+  DB.rpcOut = { bf_use: 7 };
+  (DB.tables.versus_entries || []).forEach(e => { if (e.owner === p.id && e.status === 'open') e.status = 'cancelled'; });
+  DB.tables.bf_fighters[0].used_at = new Date(NOW).toISOString();
+  const tired = await call(p.tok, { action: 'vs_post', size: 1, stake: 'bronze', keys: [key] });
+  ok(tired.status === 400 && /Brawl #7 needs rest: 5 of 20 stamina/.test(tired.error || ''), 'a tired fighter is turned away: ' + tired.error);
+  DB.rpcOut = { bf_use: null }; DB.rpcs.length = 0;
+  await call(p.tok, { action: 'tour_enter', tier: 'bronze', pod_id: 'podD', pod_name: 'd', keys: DB.tables.fighters.filter(f => f.owner === p.id && f.contract !== BR).slice(-6, -4).concat(DB.tables.fighters.filter(f => f.owner === p.id && f.contract !== BR).slice(0, 1)).map(f => f.key) });
+  ok(!DB.rpcs.some(([n]) => n === 'bf_use'), 'other NFTs use no stamina');
+  DB.rpcOut = {}; DB.rpcs.length = 0;
+  const g = await call(null, { action: 'guest_play', ids: [7, 42, 42, 999], vid: 'abcdefgh1234' });
+  ok(g.status === 200 && g.counted === true, 'a guest can log a practice fight without signing in');
+  const gr = DB.rpcs.find(([n]) => n === 'bf_guest');
+  ok(gr && gr[1].ids.join() === '7,42' && gr[1].lim === 60 && /^[0-9a-f]{24}$/.test(gr[1].p_net), 'guest picks: real fighter ids only, no repeats, network hashed, 60 a day');
+  ok((await call(null, { action: 'guest_play', ids: [7] })).status === 400, 'a guest fight needs a visitor id');
+  ok((await call(null, { action: 'vs_post', size: 1, stake: 'free', keys: [key] })).status === 401, 'everything else still needs a sign-in');
+}
 console.log(`${pass} passed, ${fail} failed`);
 await server.close();
 process.exit(fail ? 1 : 0);

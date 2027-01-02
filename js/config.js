@@ -1,6 +1,6 @@
 // Brawl game settings. Change numbers here to tune the game.
 export const CONFIG = {
-  version: '1.30.1',
+  version: '1.31.0',
   formula: 'Power v2',
   // WalletConnect / Reown project ID (free at dashboard.reown.com). Add your site's
   // domain to the project's allowed domains. Leave empty to use browser wallets only.
@@ -39,6 +39,25 @@ export const CONFIG = {
   // Sale: 3 stages of 123 at 500K / 750K / 1M PLS. Each sale: 50% buys $BRAWL into that NFT's stake, 50% goes into the PulseX pool.
   brawlNft: { address: '0xdD873D3D206c021240c0B0b6544cF56a9A4E5b35', stakePool: '0x2a854c968395Bafa43A0F77441FA39098911323C', token: '0x19468c535270920C87fbCc4A9D3C5fD4bF8191E7', supply: 369, stageSize: 123, prices: [500000, 750000, 1000000], slippage: 0.03,
     router: '0x165C3410fC91EF562C50559f7d2289fEbed552d9', wpls: '0xa1077a294dde1b09bb078844df40758a5d0f9a27' },
+  // Brawl Fighters in the game (v1.31): anyone can play them as a guest; owners get power tiers, stamina,
+  // a fight record, live metadata and Fighter Rewards. Tiers go by the $BRAWL locked inside the NFT
+  // (BrawlStakePool.stakeOf), in whole $BRAWL; the bonus lifts every stat, on top of the power-bonus cap.
+  fighters: {
+    tiers: [
+      { id: 'rookie', name: 'Rookie', min: 0, bonus: 0, colour: '#8a8aa0' },
+      { id: 'bronze', name: 'Bronze', min: 1000000, bonus: 2, colour: '#cd7f32' },
+      { id: 'silver', name: 'Silver', min: 5000000, bonus: 4, colour: '#c0c4d6' },
+      { id: 'gold', name: 'Gold', min: 10000000, bonus: 6, colour: '#ffd23d' },
+      { id: 'platinum', name: 'Platinum', min: 25000000, bonus: 8, colour: '#9ef7ff' },
+      { id: 'diamond', name: 'Diamond', min: 50000000, bonus: 10, colour: '#00def9' }
+    ],
+    // Owned Brawl Fighters spend stamina in server fights (Versus, tournaments); practice and guest play are free.
+    stamina: { max: 100, cost: 20, refillHours: 24 },
+    rewards: '',                                    // BrawlFighterRewards address, set after it's deployed from /deploy
+    meta: 'https://brawlonpulse.xyz/meta/',         // live metadata: tokenURI = meta + id + '.json'
+    art: 'https://brawlonpulse.xyz/nft/img/',       // fighter pictures: art + id + '.svg'
+    guestRoster: 9                                  // Brawl Fighters a guest gets to pick from
+  },
   // $BRAWL staking (contracts/BrawlStaking.sol, from launched.json): perk tiers plus treasury-funded rewards.
   // Weight = staked × 1 (30 days), × 2 (90 days) or × 3 (180 days) while locked. Tiers by weight, in whole $BRAWL.
   staking: { address: '0x2d1ea5A262e9351552E857505A4aEa3FA8bFF8a4', tiers: [

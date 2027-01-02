@@ -302,7 +302,7 @@ async function renderTreasury() {
 function renderResult() {
   const a = S.addr, box = $('resultBox');
   if (!a.token) { box.innerHTML = '<p class="muted">Addresses appear here as the steps finish.</p>'; return; }
-  const rows = [['$BRAWL token', a.token], ['PulseX pool', a.pair], ['NFT stake pool', a.pool], ['Team lock', a.lock], ['Staking', a.staking], ['liquidity locker', a.farm], ['Brawl Fighters NFT', a.nft], ['Game escrow', a.escrow]].filter(r => r[1]);
+  const rows = [['$BRAWL token', a.token], ['PulseX pool', a.pair], ['NFT stake pool', a.pool], ['Team lock', a.lock], ['Staking', a.staking], ['liquidity locker', a.farm], ['Brawl Fighters NFT', a.nft], ['Game escrow', a.escrow], ['Fighter Rewards', a.fighterRewards]].filter(r => r[1]);
   const launched = { chainId: 369, token: a.token, pair: a.pair, stakePool: a.pool, teamLock: a.lock, staking: a.staking, farm: a.farm, lpRewardsTo: lpTo(), launchLockDays: launchDays(), nft: a.nft, escrow: a.escrow, treasury: S.cfg.treasury, operator: S.cfg.operator, deployer: S.deployer, router: S.cfg.router, wpls: a.wpls };
   const snippet = `// js/config.js
 brawlNft: { address: '${a.nft || ''}', stakePool: '${a.pool || ''}', token: '${a.token}', ... }
@@ -323,7 +323,57 @@ fees.paidLive: true   // only after legal advice`;
   $('dl').onclick = () => { const b = new Blob([JSON.stringify(launched, null, 2)], { type: 'application/json' }); const u = URL.createObjectURL(b); const x = document.createElement('a'); x.href = u; x.download = 'launched.json'; x.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); };
   $('cp').onclick = () => navigator.clipboard?.writeText(JSON.stringify(launched, null, 2)).then(() => log('Addresses copied'));
 }
-function renderAll() { renderWallet(); renderSettings(); renderSteps(); renderTreasury(); renderResult(); }
+
+// ---------- Brawl Fighters (v1.31): Fighter Rewards and live metadata ----------
+// Works from the launched addresses even in a browser that didn't run the launch.
+const LIVE = { nft: '0xdD873D3D206c021240c0B0b6544cF56a9A4E5b35', token: '0x19468c535270920C87fbCc4A9D3C5fD4bF8191E7', treasury: '0x9b7aeF02a01CabA9Db46E4a831196618b7C6B9d0', fighterRewards: '' };
+const META_URL = 'https://brawlonpulse.xyz/meta/';
+const fx = () => ({ nft: S.addr.nft || LIVE.nft, token: S.addr.token || LIVE.token, treasury: S.cfg.treasury || LIVE.treasury, rewards: S.addr.fighterRewards || LIVE.fighterRewards });
+async function runFx(id, fn) {
+  if (busy) return false; busy = true; renderSteps();
+  let ok = false;
+  try {
+    if (!signer) throw new Error('Connect a wallet first.');
+    if (chainId !== 369 && !S.cfg.rehearsalChain) throw new Error('Switch the wallet to PulseChain first.');
+    if (S.pending) throw new Error('A transaction is still waiting to confirm. Wait for it, or reload the page.');
+    await bundle(); await fn(); ok = true;
+  } catch (e) { log(`${id}: ${e.shortMessage || e.reason || e.message}`); alertBox(e.shortMessage || e.reason || e.message); }
+  busy = false; renderAll();
+  return ok;
+}
+async function renderFighters() {
+  const box = $('fightersBox'); if (!box) return;
+  if (!signer) { box.innerHTML = '<p class="muted">Connect a wallet to see these.</p>'; return; }
+  await bundle();
+  const a = fx(), nft = C('BrawlNFT', a.nft);
+  const [owner, base] = await Promise.all([nft.owner().catch(() => ''), nft.baseURI().catch(() => '')]);
+  const isOwner = same(owner, me), isTreasury = same(a.treasury, me), metaOk = base === META_URL;
+  let html = `<div class="kv"><span>NFT contract owner</span><b>${owner ? short(owner) : '–'}${isOwner ? ' (you)' : ''}</b></div>
+<div class="kv"><span>Metadata address</span><b>${base ? esc(base) : 'placeholder (not set)'}</b></div>`;
+  html += metaOk ? '<p class="ok">Live metadata is on: marketplaces read each fighter\'s tier, stats, stamina and record.</p>'
+    : isOwner ? `<p>Point the metadata at <b>${META_URL}</b> so marketplaces show live stats. Don't press "freeze" on the contract afterwards: freezing would stop the stats from updating.</p><div class="row"><button class="btn" id="fxMeta" type="button">Set live metadata</button></div>`
+    : `<p class="muted">Connect the NFT owner wallet (${owner ? short(owner) : 'the launch wallet'}) to switch on live metadata.</p>`;
+  html += '<hr>';
+  if (!a.rewards) html += `<p>Fighter Rewards is not deployed yet. It splits the $BRAWL the treasury adds equally over all 369 fighters; whoever holds a fighter claims its share. It has no owner: only the treasury (${short(a.treasury)}) can add rewards, and nobody can take them back.</p><div class="row"><button class="btn" id="fxDeploy" type="button">Deploy Fighter Rewards</button></div>`;
+  else {
+    const R = C('BrawlFighterRewards', a.rewards);
+    const [daily, added, claimed, finish] = await Promise.all([R.dailyPerFighter().catch(() => 0n), R.totalAdded().catch(() => 0n), R.totalClaimed().catch(() => 0n), R.finish().catch(() => 0n)]);
+    html += `<div class="kv"><span>Fighter Rewards</span><b><a href="${SCAN}/address/${a.rewards}" target="_blank" rel="noopener">${short(a.rewards)}</a></b></div>
+<div class="kv"><span>Each fighter earns now</span><b>${fmt(ethers.formatEther(daily))} $BRAWL a day${finish > 0n ? ' until ' + new Date(Number(finish) * 1000).toLocaleDateString() : ''}</b></div>
+<div class="kv"><span>Added · claimed</span><b>${fmt(ethers.formatEther(added))} · ${fmt(ethers.formatEther(claimed))} $BRAWL</b></div>
+${!LIVE.fighterRewards ? `<p class="ok">Put this address in js/config.js as <code>fighters.rewards</code> so the game shows claims: <code>${a.rewards}</code></p>` : ''}`;
+    html += isTreasury ? `<p>Top up: <input id="fxAmt" value="${esc(S.fxAmt || '3690000')}" inputmode="numeric" size="12"> $BRAWL over <input id="fxDays" value="${esc(S.fxDays || '30')}" inputmode="numeric" size="4"> days (7 to 365), shared equally by all 369 fighters.</p>
+<div class="row"><button class="btn" id="fxApprove" type="button">1. Allow Fighter Rewards to take it</button><button class="btn" id="fxAdd" type="button">2. Add Fighter Rewards</button></div>`
+      : `<p class="muted">Connect the treasury wallet (${short(a.treasury)}) to add Fighter Rewards.</p>`;
+  }
+  box.innerHTML = html;
+  const amt = () => { S.fxAmt = $('fxAmt').value.replace(/[, ]/g, ''); S.fxDays = $('fxDays').value; save(); return [E(S.fxAmt), Number(S.fxDays)]; };
+  if ($('fxMeta')) $('fxMeta').onclick = () => runFx('fxMeta', () => send('fxMeta', call(nft, 'setBaseURI', META_URL))).then(ok => { delete S.done.fxMeta; save(); if (ok) log('Live metadata switched on'); });
+  if ($('fxDeploy')) $('fxDeploy').onclick = () => runFx('fighterRewards', () => deploy('fighterRewards', 'BrawlFighterRewards', 'fighterRewards', [a.token, a.nft, a.treasury])).then(ok => { if (ok) log('Fighter Rewards deployed: send this address to be added to the game config'); });
+  if ($('fxApprove')) $('fxApprove').onclick = () => runFx('fxApprove', () => send('fxApprove', call(C('BrawlToken', a.token), 'approve', a.rewards, amt()[0]))).then(ok => { delete S.done.fxApprove; save(); if (ok) log('Fighter Rewards may now take the $BRAWL'); });
+  if ($('fxAdd')) $('fxAdd').onclick = () => runFx('fxAdd', () => { const [v, d] = amt(); if (d < 7 || d > 365) throw new Error('Pick 7 to 365 days.'); return send('fxAdd', call(C('BrawlFighterRewards', a.rewards), 'addRewards', v, d)); }).then(ok => { delete S.done.fxAdd; save(); if (ok) log('Fighter Rewards added'); });
+}
+function renderAll() { renderWallet(); renderSettings(); renderSteps(); renderTreasury(); renderFighters().catch(e => log('fighters: ' + (e.shortMessage || e.message))); renderResult(); }
 
 // ---------- events ----------
 $('cfg').addEventListener('input', e => { if (e.target.name && !e.target.readOnly) { S.cfg[e.target.name] = e.target.value.trim(); save(); renderSteps(); } });

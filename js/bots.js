@@ -1,7 +1,7 @@
 // The Brawl House: the game's own fighters, the 369 Brawl Fighters NFTs (collection
 // "Brawl Fighters"). They fight in practice, in offline Versus, and stand in for missing
 // rivals in free tournaments. Fighter #n is always the same: same class, skill and look.
-import { makeFighter, finalStats } from './stats.js';
+import { makeFighter, finalStats, brawlMeta } from './stats.js';
 import { rng } from './battle.js';
 
 export const BOT_COLLECTIONS = [
@@ -22,8 +22,7 @@ export const HOUSE = { name: 'Brawl House', collection: 'Brawl Fighters', size: 
 // or with no wallet installed). They are clearly marked and never earn real $BRAWL.
 
 export async function houseFighter(id, level = 1) {
-  const c = BOT_COLLECTIONS[id % BOT_COLLECTIONS.length];   // flavour word only: shapes the class
-  const f = await makeFighter({ contract: HOUSE.contract, tokenId: id, meta: { name: `Brawl #${id}`, attributes: [{ trait_type: 'Style', value: c.words[id % 3] }] }, collection: HOUSE.collection });
+  const f = await makeFighter({ contract: HOUSE.contract, tokenId: id, meta: brawlMeta(id), collection: HOUSE.collection });   // style word shapes the class
   f.level = Math.max(1, Math.min(10, level));
   return f;
 }

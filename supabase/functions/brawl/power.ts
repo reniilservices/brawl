@@ -156,5 +156,11 @@ export function makePower(db: any, CONFIG: any) {
   }
 
   const classOf = (meta: any, d: Uint8Array) => pickClass(meta || {}, d).cls;
-  return { owns, nft, classOf };
+  // $BRAWL locked inside a Brawl Fighter (BrawlStakePool.stakeOf), whole tokens, cached 10 minutes.
+  async function brawlStake(id: string | number) {
+    const pool = CONFIG.brawlNft?.stakePool;
+    if (!/^0x[0-9a-fA-F]{40}$/.test(pool || '')) return 0;
+    return cached(`bstake:${id}`, 1 / 6, async () => { const r = await ethCall(pool, '0x24a66539' + pad(id)); return Number(BigInt(r === '0x' ? '0x0' : r) / 10n ** 18n); }).catch(() => 0);
+  }
+  return { owns, nft, classOf, brawlStake };
 }

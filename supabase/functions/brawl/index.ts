@@ -8,9 +8,10 @@
 //   vs_take  {id, keys, cur}               take someone's entry: fight runs now
 //   tour_enter {tier, pod_id, pod_name, keys, tx}  (tx: the escrow payment, for paid tiers)
 //   tick                                   group / settle due tournaments (safe to call any time)
+//   guest_play {ids, vid}                  a guest's practice picks (Brawl Fighters), counted for fame; no sign-in
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { simulate } from './battle.js';
-import { finalStats, dna, hex, STATS, CLASSES } from './stats.js';
+import { finalStats, dna, hex, STATS, CLASSES, isBrawlNft, brawlMeta, stakeTier } from './stats.js';
 import { CONFIG } from './config.js';
 import { makeEscrow } from './escrow.js';
 import { makePower } from './power.ts';
@@ -67,16 +68,53 @@ async function team(owner: string, keys: string[]) {
     const i = rows.findIndex(x => x.key === k), r = rows[i], pw = pws[i], f = { ...r.data };
     const d = await dna(r.contract, r.token_id);
     f.base = {}; STATS.forEach((s: string, i: number) => (f.base[s] = 40 + (((d[i * 2] << 8) | d[i * 2 + 1]) % 21)));
-    f.cls = POWER.classOf(pw.meta, d);
+    const brawl = isBrawlNft(r.contract);
+    f.cls = POWER.classOf(brawl ? brawlMeta(r.token_id) : pw.meta, d);
     f.skill = CLASSES[f.cls].skills[d[12] % 3];
     f.p2 = pw.p2; f.rarityBonus = 0; f.traits = pw.traits;
     f.level = r.level; f.xp = r.xp; f.demo = false;
+    // Brawl Fighters: power tier from the $BRAWL locked inside the NFT (read on PulseChain, never from the player).
+    f.stakeBonus = brawl ? stakeTier(await POWER.brawlStake?.(r.token_id) ?? 0).bonus : 0;
+    if (brawl) f.p2 = { ...pw.p2, rarity: 0, rarityPct: null, rank: null };   // every Brawl Fighter shares one style list: no rarity edge
     const s = finalStats(f, pw.col);
     snap.push({ f: { key: f.key, contract: f.contract, tokenId: f.tokenId, name: f.name, collection: f.collection, image: f.image, images: (f.images || []).slice(0, 4), cls: f.cls, skill: f.skill, level: f.level, dna: f.dna, traits: f.traits }, s, owner });
   }
   return snap;
 }
 const power = (snap: any[]) => snap.reduce((a, m) => a + m.s.power, 0);
+
+// ---------- Brawl Fighters: stamina (kept per fighter, so it moves with the NFT) ----------
+const ST = CONFIG.fighters.stamina;
+const brawlIds = (snap: any[]) => snap.filter(m => m.owner && isBrawlNft(m.f.contract)).map(m => Number(m.f.tokenId));
+// Spends stamina for every Brawl Fighter in the snapshot; returns an undo for when the entry fails later.
+async function spend(snap: any[]) {
+  const ids = brawlIds(snap);
+  if (!ids.length) return async () => {};
+  const short = must(await db.rpc('bf_use', { ids, cost: ST.cost, mx: ST.max, refill_h: ST.refillHours })) as number | null;
+  if (short) {
+    const row = must(await db.from('bf_fighters').select('used,used_at').eq('id', short).single()) as any;
+    const back = row.used_at ? (Date.now() - Date.parse(row.used_at)) / 36e5 * ST.max / ST.refillHours : 0;
+    const left = Math.max(0, ST.max - Math.max(0, Number(row.used) - back)), wait = Math.ceil((ST.cost - left) / ST.max * ST.refillHours * 60);
+    throw new Fail(`Brawl #${short} needs rest: ${Math.floor(left)} of ${ST.cost} stamina. Ready in about ${wait >= 60 ? Math.ceil(wait / 60) + ' h' : wait + ' min'}.`);
+  }
+  return async () => { await db.rpc('bf_refund', { ids, cost: ST.cost, mx: ST.max, refill_h: ST.refillHours }); };
+}
+const refundSnap = async (snap: any[]) => { const ids = brawlIds(snap || []); if (ids.length) await db.rpc('bf_refund', { ids, cost: ST.cost, mx: ST.max, refill_h: ST.refillHours }); };
+async function guarded<T>(undo: () => Promise<void>, fn: () => Promise<T>): Promise<T> {
+  try { return await fn(); } catch (e) { await undo().catch(() => {}); throw e; }
+}
+
+// A guest's practice fight with Brawl Fighters: counts each pick (fame only, no rewards), rate-limited.
+async function guestPlay(req: Request, b: any) {
+  const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).map(Number))].filter(n => Number.isInteger(n) && n >= 1 && n <= 369).slice(0, 3);
+  const vid = String(b.vid || '').replace(/[^\w-]/g, '').slice(0, 64);
+  if (!ids.length || vid.length < 8) throw new Fail('Nothing to count.');
+  const ip = (req.headers.get('x-forwarded-for') || '').split(',')[0].trim();
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('brawl-guest:' + ip)));
+  const net = [...h.slice(0, 12)].map(x => x.toString(16).padStart(2, '0')).join('');
+  const ok = must(await db.rpc('bf_guest', { ids, p_vid: vid, p_net: net, lim: 60 })) as boolean;
+  return { counted: !!ok };
+}
 
 const walletOf = async (uid: string) => {
   const prof = must(await db.from('profiles').select('wallet').eq('id', uid).single()) as any;
@@ -89,6 +127,7 @@ async function award(snap: any[], won: boolean) {
   const week = weekId();
   for (const m of snap) {
     if (!m.owner) continue;   // bot
+    if (isBrawlNft(m.f.contract)) await db.rpc('bf_result', { p_id: Number(m.f.tokenId), won });
     await db.rpc('fighter_result', { p: m.owner, k: m.f.key, won, xp_win: CONFIG.xp.win, xp_loss: CONFIG.xp.loss, per_level: CONFIG.xpPerLevel, max_level: CONFIG.maxLevel });
     if (won && /^0x[0-9a-f]{40}:/i.test(m.f.key)) await db.rpc('cup_win_for', { p: m.owner, k: m.f.key, p_power: m.s.power, p_week: week });
   }
@@ -102,6 +141,8 @@ async function vsPost(uid: string, b: any) {
   if (open.length) throw new Fail('You already have an open Versus entry.');
   if (!CONFIG.versus.stakes.includes(b.stake)) throw new Fail(F.paidLive ? 'Pick a stake.' : 'Unknown stake.');
   const snap = await team(uid, b.keys);
+  const undo = await spend(snap);
+  return guarded(undo, async () => {
   const t = b.stake === 'free' ? null : tierOf(b.stake);
   if (b.stake !== 'free' && !paidTier(t)) throw new Fail('Unknown stake.');
   let paid = null;
@@ -118,6 +159,7 @@ async function vsPost(uid: string, b: any) {
     paid = { cur: t.cur, amt: toWhole(v.amount), tx, ref };
   }
   return must(await db.from('versus_entries').insert({ owner: uid, size, stake: b.stake, snap, power: power(snap), paid }).select().single());
+  });
 }
 
 async function vsCancel(uid: string, b: any) {
@@ -132,6 +174,7 @@ async function vsCancel(uid: string, b: any) {
   }
   const rows = must(await db.from('versus_entries').update({ status: 'cancelled' }).eq('id', e.id).eq('status', 'open').select()) as any[];
   if (!rows.length) throw new Fail('That entry is no longer open.');
+  await refundSnap(e.snap);   // the fight never happened: its stamina comes back
   return rows[0];
 }
 
@@ -141,7 +184,9 @@ async function vsTake(uid: string, b: any) {
   if (e.owner === uid) throw new Fail("That's your own entry.");
   if (b.keys?.length !== e.size) throw new Fail(`This is a ${e.size}v${e.size}: pick ${e.size} NFT${e.size > 1 ? 's' : ''}.`);
   const mine = await team(uid, b.keys);
+  const undo = await spend(mine);
   let takerWallet = '', joinIn = 0n;
+  const claimed = await guarded(undo, async () => {
   if (e.paid?.ref) {
     // Paid: the taker has already joined the offer on the escrow; check that payment first.
     if (!ESC) throw new Fail('Paid Versus is not open yet.');
@@ -149,8 +194,10 @@ async function vsTake(uid: string, b: any) {
     let v; try { v = await ESC.verifyVs(String(b.tx || '').toLowerCase(), { ref: e.paid.ref, player: takerWallet, kind: 'join' }); } catch (err) { throw new Fail((err as Error).message); }
     joinIn = v.amount;
   }
-  const claimed = must(await db.from('versus_entries').update({ status: 'matched' }).eq('id', e.id).eq('status', 'open').select()) as any[];
-  if (!claimed.length) throw new Fail('That entry was just taken by someone else.');
+  const c = must(await db.from('versus_entries').update({ status: 'matched' }).eq('id', e.id).eq('status', 'open').select()) as any[];
+  if (!c.length) throw new Fail('That entry was just taken by someone else.');
+  return c;
+  });
   const seed = `vs:${e.id}:${Date.now()}`;
   const res = simulate(e.snap, mine, seed);
   const match = must(await db.from('matches').insert({ kind: 'versus', seed, a_owner: e.owner, b_owner: uid, a_snap: e.snap, b_snap: mine, winner: res.winner, a_entry: e.id }).select().single()) as any;
@@ -182,6 +229,8 @@ async function tourEnter(uid: string, b: any) {
   const used = new Set(mineAlready.flatMap(x => x.snap.map((m: any) => m.f.key)));
   if (b.keys.some((k: string) => used.has(k))) throw new Fail('One of those NFTs is already entered in another pod.');
   const snap = await team(uid, b.keys);
+  const undo = await spend(snap);
+  return guarded(undo, async () => {
   let paid = null;
   if (paidTier(t)) {
     // Paid tier: the player has already paid the escrow from their own wallet; check that payment.
@@ -197,6 +246,7 @@ async function tourEnter(uid: string, b: any) {
   }
   await db.from('tournaments').upsert({ id, status: 'open' }, { onConflict: 'id', ignoreDuplicates: true });
   return must(await db.from('tour_entries').insert({ tournament_id: id, tier: t.id, owner: uid, pod_id: b.pod_id, pod_name: b.pod_name, snap, power: power(snap), paid, rate }).select().single());
+  });
 }
 
 
@@ -407,6 +457,7 @@ Deno.serve(async req => {
   try {
     const b = await req.json().catch(() => ({}));
     if (b.action === 'tick') return out({ ok: true, done: await tick() });
+    if (b.action === 'guest_play') return out(await guestPlay(req, b));
     const u = await userOf(req);
     if (!u) return out({ error: 'Sign in with your wallet first.' }, 401);
     switch (b.action) {

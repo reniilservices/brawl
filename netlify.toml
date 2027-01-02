@@ -83,3 +83,16 @@
   from = "/play/*"
   to = "/play.html"
   status = 200
+
+# Live Brawl Fighter metadata: the NFT's tokenURI is https://brawlonpulse.xyz/meta/<id>.json,
+# answered by the Supabase "meta" function (stats, tier, stamina and record, updated live).
+[[redirects]]
+  from = "/meta/*"
+  to = "https://cozufbqnjgmmaeluslza.supabase.co/functions/v1/meta/:splat"
+  status = 200
+  force = true
+[[headers]]
+  for = "/nft/img/*"
+  [headers.values]
+    Cache-Control = "public, max-age=86400"
+    Access-Control-Allow-Origin = "*"

@@ -41,8 +41,27 @@ export const SKILL_TEXT = {
   'Hex Bolt': 'Hits for 120% and cuts the target\'s defence by 30% for 2 turns.'
 };
 
+// Brawl Fighters are the same fighter whether a guest plays the house copy ("bot:brawl") or an owner
+// plays the minted NFT: same DNA, same style word, so same class, skill, stats and look.
+const STYLE_WORDS = [['laser', 'glow', 'cosmic'], ['gold', 'armor', 'crown'], ['mask', 'shadow', 'katana'], ['bat', 'club', 'hood'], ['gun', 'vest', 'steel'], ['ice', 'halo', 'wings'], ['helmet', 'gem', 'fist']];
+export const brawlStyle = id => STYLE_WORDS[Number(id) % STYLE_WORDS.length][Number(id) % 3];
+export const isBrawlNft = c => { const x = String(c || '').toLowerCase(); return x === 'bot:brawl' || (!!CONFIG.brawlNft?.address && x === String(CONFIG.brawlNft.address).toLowerCase()); };
+export const brawlMeta = id => ({ name: `Brawl #${id}`, attributes: [{ trait_type: 'Style', value: brawlStyle(id) }] });
+// Power tier from the $BRAWL locked inside a Brawl Fighter (whole $BRAWL).
+export function stakeTier(stake) {
+  const T = CONFIG.fighters.tiers, v = Number(stake) || 0;
+  let i = 0; T.forEach((t, k) => { if (v >= t.min) i = k; });
+  return { ...T[i], i, stake: v, next: T[i + 1] || null };
+}
+// Stamina left now, from the stored amount used and when it was last used (refills in a straight line).
+export function staminaNow(used, usedAt, now = Date.now()) {
+  const S = CONFIG.fighters.stamina, back = usedAt ? (now - Date.parse(usedAt)) / 36e5 * S.max / S.refillHours : 0;
+  const u = Math.max(0, (Number(used) || 0) - back);
+  return { left: Math.round(S.max - u), max: S.max, fullIn: u > 0 ? Math.ceil(u / S.max * S.refillHours * 36e5) : 0 };
+}
+
 export async function dna(contract, id) {
-  const data = new TextEncoder().encode(`369:${String(contract).toLowerCase()}:${id}`);
+  const data = new TextEncoder().encode(`369:${isBrawlNft(contract) ? 'bot:brawl' : String(contract).toLowerCase()}:${id}`);
   return new Uint8Array(await crypto.subtle.digest('SHA-256', data));
 }
 export const hex = a => [...a].map(x => x.toString(16).padStart(2, '0')).join('');
@@ -107,6 +126,7 @@ export function openRarity(meta, table) {
 
 // Builds the locked base record for one NFT. Level and form are applied later.
 export async function makeFighter({ contract, tokenId, meta, image, images, collection, table, supply, mintedAt }) {
+  if (isBrawlNft(contract)) { meta = { ...brawlMeta(tokenId), ...(meta?.name ? { name: meta.name } : {}) }; collection = 'Brawl Fighters'; table = null; }
   const d = await dna(contract, tokenId);
   const base = {};
   STATS.forEach((s, i) => (base[s] = 40 + (((d[i * 2] << 8) | d[i * 2 + 1]) % 21)));
@@ -174,8 +194,10 @@ export function powerParts(f, col) {
 }
 
 export function finalStats(f, col) {
-  const pp = powerParts(f, col);
-  const bonus = pp ? pp.total : (f.rarityBonus || 0);   // demo NFTs and computer rivals
+  // Brawl Fighters skip the collection power bonus: every copy of a fighter is the same, and only
+  // its tier (the $BRAWL inside), its level and its stamina set an owned one apart.
+  const pp = isBrawlNft(f.contract) ? null : powerParts(f, col);
+  const bonus = (pp ? pp.total : (f.rarityBonus || 0)) + (f.stakeBonus || 0);   // stake tier: Brawl Fighters only
   const lvl = 1 + CONFIG.levelBonus * (Math.min(f.level, CONFIG.maxLevel) - 1);
   const out = {};
   STATS.forEach(s => (out[s] = Math.round(f.base[s] * CLASSES[f.cls].mod[s] * (1 + bonus / 100) * lvl)));

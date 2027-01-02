@@ -363,5 +363,60 @@ const f = x => Number(ethers.formatEther(x)).toLocaleString('en-US');
   ok(got > POOL_PLS * 85n / 100n && got < POOL_PLS * 95n / 100n, `treasury removed the launch pool early and got ${f(got)} of the 5M PLS back`);
   ok(await F2.orphanLp() === pen && await P2.balanceOf(await F2.getAddress()) === pen, 'with nobody else locked, the penalty stays in the pool for good');
 }
+
+// ---- Fighter rewards: treasury-funded $BRAWL split equally over all 369 fighters, paid to the owner at claim ----
+{
+  const FR = await dep(A.BrawlFighterRewards, T, await nft.getAddress(), treasury.address), FRA = await FR.getAddress(), G2 = { gasLimit: 3_000_000 };
+  const tok = token.connect(treasury);
+  await reverts(FR.connect(bob).addRewards.staticCall(E(1000), 30), 'NotTreasury', 'only the treasury can add fighter rewards');
+  await (await tok.approve(FRA, E(36_900_000))).wait();
+  await reverts(FR.connect(treasury).addRewards.staticCall(E(1000), 3), 'BadDays', 'fighter rewards need 7 to 365 days');
+  await (await FR.connect(treasury).addRewards(E(36_900_000), 30, G2)).wait();
+  const got = await FR.totalAdded();
+  ok(got === E(36_900_000) * 99n / 100n, 'fighter rewards pot got 99% (1% burned on the way in)');
+  near(await FR.dailyPerFighter(), got / 369n / 30n, E(1), 'each fighter earns 1/369 of the daily stream');
+  await warp(10 * 86400);
+  const e1 = await FR.earned(1), e2 = await FR.earned(2);
+  near(e1, got / 369n / 3n, E(100), 'after 10 of 30 days a fighter has earned a third of its share');
+  ok(e1 === e2, 'every fighter earns the same');
+  await reverts(FR.connect(alice).claim.staticCall([1]), 'NotOwner', "you can't claim a fighter you don't own (bob owns #1)");
+  await reverts(FR.earned(0), 'BadId', 'fighter #0 does not exist');
+  await reverts(FR.earned(370), 'BadId', 'fighter #370 does not exist');
+  const b0 = await token.balanceOf(bob.address);
+  await (await FR.connect(bob).claim([1, 4, 5], G2)).wait();
+  const paid = await token.balanceOf(bob.address) - b0;
+  near(paid, e1 * 3n * 99n / 100n, E(300), 'bob claims fighters #1, #4 and #5 in one go (less the 1% burn)');
+  ok(await FR.earned(1) < E(50), 'a claimed fighter starts again from zero');
+  await reverts(FR.connect(bob).claim.staticCall([1]), 'Zero', 'nothing to claim twice');
+  // #1 is sold: the new owner gets what it earns from then on, unclaimed rewards travel with it
+  await warp(5 * 86400);
+  const before1 = await FR.earned(1);
+  await (await nft.connect(bob).transferFrom(bob.address, alice.address, 1)).wait();
+  await reverts(FR.connect(bob).claim.staticCall([1]), 'NotOwner', 'after selling #1, bob can no longer claim it');
+  const a0 = await token.balanceOf(alice.address);
+  await (await FR.connect(alice).claim([1], G2)).wait();
+  near(await token.balanceOf(alice.address) - a0, before1 * 99n / 100n, E(200), "#1's unclaimed rewards went to its new owner");
+  // top-up mid-stream: what's left is spread over the new period
+  const left = (await FR.finish() - BigInt(await now())) * await FR.rate();
+  await (await tok.approve(FRA, E(1_000_000))).wait();
+  await (await FR.connect(treasury).addRewards(E(1_000_000), 60, G2)).wait();
+  near(await FR.rate(), (left + E(990_000) * U) / (60n * 86400n), (await FR.rate()) / 1000n, 'a top-up adds the leftover to the new 60-day stream');
+  await warp(70 * 86400);
+  const all = [...Array(369).keys()].map(i => i + 1), owners = await Promise.all(all.map(i => nft.ownerOf(i)));
+  for (const s of S.slice(0, 6)) { const mine = all.filter((_, i) => owners[i] === s.address); for (let i = 0; i < mine.length; i += 120) { const part = mine.slice(i, i + 120); const [, tot] = await FR.earnedMany(part); if (tot > 0n) await (await FR.connect(s).claim(part, { gasLimit: 12_000_000 })).wait(); } }
+  ok(await token.balanceOf(FRA) < E(1) && await token.balanceOf(FRA) >= 0n, 'after the stream ends and every fighter claims, the pot is empty (only dust left)');
+  ok(await FR.totalClaimed() <= await FR.totalAdded(), 'never pays out more than was added');
+  ok(await FR.dailyPerFighter() === 0n, 'stream over: no more daily rewards until the next top-up');
+}
+{
+  // a fighter that isn't minted yet keeps earning; its share waits for the first owner
+  const L3 = await launch({ signer: deployer, A, router: await router.getAddress(), supply: SUPPLY, poolPls: POOL_PLS, treasury: treasury.address, team: team.address, teamLockDays: 365, nftPrices: PRICES, openSale: false, placeholder: 'ipfs://p.json', log: () => {} });
+  const T3 = await L3.token.getAddress(), FR = await dep(A.BrawlFighterRewards, T3, await L3.nft.getAddress(), treasury.address);
+  await (await L3.token.connect(treasury).approve(await FR.getAddress(), E(3_690_000))).wait();
+  await (await FR.connect(treasury).addRewards(E(3_690_000), 7, { gasLimit: 1_000_000 })).wait();
+  await warp(86400);
+  ok(await FR.earned(77) > 0n, 'an unminted fighter still earns its share');
+  await reverts(FR.connect(bob).claim.staticCall([77]), 'NoToken', 'nobody can claim an unminted fighter; its share waits for its first owner');
+}
 console.log(`launch tests: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

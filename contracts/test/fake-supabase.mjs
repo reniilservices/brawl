@@ -36,7 +36,7 @@ class Q {
 export function createClient() {
   return {
     from: t => new Q(t),
-    rpc: async (name, args) => { DB.rpcs.push([name, args]); return { data: name === 'bal_ensure' ? { pls: 0, brawl: 0 } : true, error: null }; },
+    rpc: async (name, args) => { DB.rpcs.push([name, args]); const o = DB.rpcOut || {}; return { data: name in o ? o[name] : name === 'bal_ensure' ? { pls: 0, brawl: 0 } : true, error: null }; },
     auth: { getUser: async tok => ({ data: { user: DB.users[tok] || null } }) }
   };
 }
